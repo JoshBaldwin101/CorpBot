@@ -18,6 +18,8 @@ Browser  ->  corpbot.app    ->  Netlify Functions
 
 A Discord server is a universe. Wallets, companies, and settings do not cross servers.
 
+The landing-page chart is drawn by `apps/web/src/components/MarketBackdrop.tsx`. The angle, speed, and the shape of the runs live in `DEFAULT_MARKET_CONFIG` in `apps/web/src/lib/market.ts`. `trendAngleDeg` is the long-run uptrend (default 30). The green line is independent straight runs around that trend: rallies, selloffs, and flat stretches. Pass a partial config into `<MarketBackdrop config={...} />`. Set `showTrendLine` while tuning.
+
 ## Local commands
 
 Node 24 and pnpm 10.
