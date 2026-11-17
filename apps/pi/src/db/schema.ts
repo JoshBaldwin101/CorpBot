@@ -1,0 +1,16 @@
+import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
+
+export const guildSettings = sqliteTable("guild_settings", {
+  guildId: text("guild_id").primaryKey(),
+  workEnabled: integer("work_enabled", { mode: "boolean" }).notNull(),
+  workMin: integer("work_min").notNull(),
+  workMax: integer("work_max").notNull(),
+  workCooldownSeconds: integer("work_cooldown_seconds").notNull(),
+  transfersEnabled: integer("transfers_enabled", { mode: "boolean" }).notNull(),
+  companiesEnabled: integer("companies_enabled", { mode: "boolean" }).notNull(),
+  currencyName: text("currency_name").notNull(),
+  currencySymbol: text("currency_symbol").notNull(),
+  updatedAt: text("updated_at").notNull(),
+});
+
+export const schema = { guildSettings };

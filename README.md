@@ -1,0 +1,132 @@
+# CorpBot
+
+CorpBot is a Discord economy for one server at a time. Play balances, companies, and settings live on a Raspberry Pi. The website on Netlify never holds the ledger.
+
+## Layout
+
+- `apps/pi` — Discord bot and Fastify API. This is the only writer. SQLite is on the Pi.
+- `apps/web` — React site and Netlify Functions. The browser only calls same-origin `/api/*`.
+- `packages/shared` — Zod contracts shared by the Pi and the site.
+- `deploy` — systemd unit and Pi install script.
+
+```text
+Discord  ->  bot on the Pi  ->  SQLite
+Browser  ->  corpbot.app    ->  Netlify Functions
+                              ->  Cloudflare Access + Tunnel
+                              ->  http://127.0.0.1:8787 on the Pi
+```
+
+A Discord server is a universe. Wallets, companies, and settings do not cross servers.
+
+## Local commands
+
+Node 24 and pnpm 10.
+
+```text
+pnpm install --frozen-lockfile
+pnpm dev
+pnpm typecheck
+pnpm lint
+pnpm test
+pnpm build
+pnpm db:migrate
+pnpm db:backup
+pnpm bot:register
+```
+
+`pnpm dev` is only for this workstation. Copy `.env.example` to `.env` and fill the Pi section. Do not commit `.env`.
+
+The site expects Discord's redirect `http://localhost:8888/api/auth/discord/callback` when you run `netlify dev` from `apps/web` (port 8888). Production redirects are `https://corpbot.app/api/auth/discord/callback` and the `*.netlify.app` host once that URL exists.
+
+## Pi
+
+SSH: `ssh josh@joshpi5.local`. The service runs as `josh`.
+
+| Path | Use |
+|---|---|
+| `/opt/corpbot` | code |
+| `/etc/corpbot/corpbot.env` | secrets, mode 0600 |
+| `/var/lib/corpbot/corpbot.sqlite` | database |
+| `/var/lib/corpbot/backups` | SQLite online backups |
+
+From this PC:
+
+```powershell
+powershell -File deploy/pi-deploy.ps1
+```
+
+That builds under `/home/josh/corpbot` and does not touch other services. Installing the system unit needs the Pi password, typed on the Pi, not in chat:
+
+```text
+sudo sh /home/josh/corpbot/deploy/root-setup.sh
+```
+
+Then edit `/etc/corpbot/corpbot.env` and run `sudo systemctl enable --now corpbot.service`.
+
+On the Pi:
+
+```text
+systemctl status corpbot
+sudo systemctl restart corpbot
+journalctl -u corpbot -n 50 --no-pager
+```
+
+The API listens on `127.0.0.1:8787` only. Do not port-forward it.
+
+### Backup and restore
+
+WAL mode is on, so do not copy the `.sqlite` file while the service is running.
+
+```text
+sudo systemctl stop corpbot
+DATABASE_PATH=/var/lib/corpbot/corpbot.sqlite /usr/bin/node /opt/corpbot/apps/pi/dist/cli/backup.js
+sudo systemctl start corpbot
+```
+
+Backups land in `/var/lib/corpbot/backups`. Seven are kept. To restore, stop the service, move the live `corpbot.sqlite`, `corpbot.sqlite-wal`, and `corpbot.sqlite-shm` aside, copy one backup to `/var/lib/corpbot/corpbot.sqlite`, and start the service.
+
+There is no off-Pi backup until you pick a destination.
+
+## Netlify
+
+Package directory: `apps/web`. Base directory: unset. Node 24.
+
+Function environment, not `VITE_` variables:
+
+- `PI_API_BASE_URL` = `https://api.corpbot.app`
+- `PI_INTERNAL_API_TOKEN`
+- `CF_ACCESS_CLIENT_ID`
+- `CF_ACCESS_CLIENT_SECRET`
+- `DISCORD_CLIENT_ID`
+- `DISCORD_CLIENT_SECRET`
+- `SESSION_SIGNING_SECRET`
+- `PUBLIC_ORIGIN` = `https://corpbot.app`
+- `PUBLIC_ORIGIN_ALIASES` = the `https://<site>.netlify.app` origin
+
+Attach `corpbot.app` as the custom domain. Add that site's callback URL in the Discord application if it is not already there.
+
+## Cloudflare
+
+`api.corpbot.app` should be a published application on the `corpbot` tunnel, service `http://127.0.0.1:8787`.
+
+The Access application for that hostname should have one policy: action **Service Auth**, include the Netlify service token. No Allow or Bypass policy.
+
+`cloudflared` runs on the Pi. Its install token stays out of git and out of chat.
+
+## Discord
+
+Slash commands: `/work`, `/w`, `/balance`, `/bal`, `/pay`, `/company`, `/setup`, `/status`.
+
+Prefix, only when the Message Content intent is on: `!work` and `!w`.
+
+Invite scopes: `bot` and `applications.commands`.
+
+## Still needing a person
+
+Code and local tests are not the live service. These still need the dashboards:
+
+1. Tunnel route: hostname `api`, domain `corpbot.app`, service `http://127.0.0.1:8787`.
+2. Access service token named `corpbot-netlify-bff`, and a self-hosted Access app for `api.corpbot.app` whose only policy is Service Auth for that token.
+3. Secrets in `/etc/corpbot/corpbot.env` and in Netlify's function environment. Do not paste them here.
+4. Invite the bot into the test server after it is running.
+5. Create the Netlify site from `https://github.com/JoshBaldwin101/CorpBot.git` and send back the site URL.

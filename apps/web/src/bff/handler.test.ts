@@ -1,0 +1,128 @@
+import { createHash } from "node:crypto";
+import { describe, expect, it } from "vitest";
+import { isAllowed } from "./allowlist.js";
+import { handleApi, type BffDeps, type OauthTxn } from "./handler.js";
+import { readCookies, signJson, type BffEnv } from "./http.js";
+
+const env: BffEnv = {
+  piBaseUrl: "https://api.corpbot.app",
+  piToken: "pi-token",
+  cfId: "cf-id",
+  cfSecret: "cf-secret",
+  discordClientId: "100000000000000001",
+  discordClientSecret: "oauth-secret",
+  sessionSecret: "session-secret",
+  origins: ["https://corpbot.app", "http://localhost:8888"],
+};
+
+function deps(fetchImpl: typeof fetch, now = () => Date.parse("2026-01-01T00:00:00.000Z")): BffDeps {
+  return { env, fetchImpl, now };
+}
+
+describe("bff boundary", () => {
+  it("rejects paths that are not on the allowlist without calling upstream", async () => {
+    let called = false;
+    const fetchImpl: typeof fetch = async () => {
+      called = true;
+      return new Response("{}");
+    };
+    expect(isAllowed("POST", "/api/health")).toBe(false);
+    const response = await handleApi(new Request("https://corpbot.app/api/v1/sessions"), deps(fetchImpl));
+    expect(response.status).toBe(404);
+    expect(called).toBe(false);
+    const sneaky = await handleApi(new Request("https://corpbot.app/api/guilds/not-a-guild/overview"), deps(fetchImpl));
+    expect(sneaky.status).toBe(404);
+    expect(called).toBe(false);
+  });
+
+  it("rejects a mismatched, expired, or missing oauth state before token exchange", async () => {
+    const calls: string[] = [];
+    const fetchImpl: typeof fetch = async (input) => {
+      calls.push(String(input));
+      return new Response("{}");
+    };
+    const txn: OauthTxn = { state: "expected", verifier: "verifier", exp: Date.parse("2026-01-01T00:05:00.000Z"), origin: "https://corpbot.app" };
+    const cookie = `corpbot_oauth=${encodeURIComponent(signJson(txn, env.sessionSecret))}`;
+    const mismatch = await handleApi(
+      new Request("https://corpbot.app/api/auth/discord/callback?code=abc&state=other", { headers: { cookie } }),
+      deps(fetchImpl),
+    );
+    expect(mismatch.status).toBe(302);
+    expect(mismatch.headers.get("location")).toContain("error=signin");
+    const expired = await handleApi(
+      new Request("https://corpbot.app/api/auth/discord/callback?code=abc&state=expected", { headers: { cookie } }),
+      deps(fetchImpl, () => Date.parse("2026-01-01T00:20:00.000Z")),
+    );
+    expect(expired.status).toBe(302);
+    expect(calls).toEqual([]);
+  });
+
+  it("requires origin and csrf on mutations and strips unexpected settings fields", async () => {
+    const calls: { url: string; init: RequestInit }[] = [];
+    const fetchImpl: typeof fetch = async (input, init) => {
+      calls.push({ url: String(input), init: init ?? {} });
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    };
+    const authed = { cookie: "corpbot_session=raw-session; corpbot_csrf=csrf-1" };
+    const open = await handleApi(
+      new Request("https://corpbot.app/api/auth/logout", { method: "POST", headers: authed }),
+      deps(fetchImpl),
+    );
+    expect(open.status).toBe(403);
+    expect(calls).toHaveLength(0);
+    const wrongOrigin = await handleApi(
+      new Request("https://corpbot.app/api/guilds/100000000000000001/settings", {
+        method: "PATCH",
+        headers: { ...authed, origin: "https://evil.example", "x-csrf-token": "csrf-1", "content-type": "application/json" },
+        body: JSON.stringify({ workMin: 4 }),
+      }),
+      deps(fetchImpl),
+    );
+    expect(wrongOrigin.status).toBe(403);
+    const saved = await handleApi(
+      new Request("https://corpbot.app/api/guilds/100000000000000001/settings", {
+        method: "PATCH",
+        headers: { ...authed, origin: "https://corpbot.app", "x-csrf-token": "csrf-1", "content-type": "application/json" },
+        body: JSON.stringify({ workMin: 4, evil: "no" }),
+      }),
+      deps(fetchImpl),
+    );
+    expect(saved.status).toBe(200);
+    const call = calls[0];
+    expect(call?.url).toBe("https://api.corpbot.app/v1/guilds/100000000000000001/settings");
+    const headers = new Headers(call?.init.headers);
+    expect(headers.get("authorization")).toBe("Bearer pi-token");
+    expect(headers.get("cf-access-client-id")).toBe("cf-id");
+    expect(headers.get("x-session-hash")).toBe(createHash("sha256").update("raw-session").digest("hex"));
+    expect(headers.get("x-session-hash")).not.toBe("raw-session");
+    expect(JSON.parse(String(call?.init.body))).toEqual({ workMin: 4 });
+  });
+
+  it("exchanges a valid callback without putting the discord token in the browser cookie", async () => {
+    const fetchImpl: typeof fetch = async (input) => {
+      const url = String(input);
+      if (url.endsWith("/oauth2/token")) return new Response(JSON.stringify({ access_token: "discord-access" }));
+      if (url.endsWith("/users/@me")) return new Response(JSON.stringify({ id: "200000000000000001", username: "ada", global_name: "Ada" }));
+      if (url.endsWith("/users/@me/guilds")) {
+        return new Response(JSON.stringify([{ id: "100000000000000001", name: "Alpha", icon: null, owner: true, permissions: "8" }]));
+      }
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    };
+    const txn: OauthTxn = { state: "expected", verifier: "verifier", exp: Date.parse("2026-01-01T00:05:00.000Z"), origin: "https://corpbot.app" };
+    const response = await handleApi(
+      new Request("https://corpbot.app/api/auth/discord/callback?code=abc&state=expected", {
+        headers: { cookie: `corpbot_oauth=${encodeURIComponent(signJson(txn, env.sessionSecret))}` },
+      }),
+      deps(fetchImpl),
+    );
+    expect(response.status).toBe(302);
+    expect(response.headers.get("location")).toBe("https://corpbot.app/app");
+    const setCookies = response.headers.getSetCookie?.() ?? [];
+    const joined = setCookies.join(";");
+    expect(joined).toContain("__Host-corpbot_session=");
+    expect(joined).not.toContain("discord-access");
+    expect(joined).not.toContain("oauth-secret");
+    const session = readCookies(setCookies.find((cookie) => cookie.startsWith("__Host-corpbot_session=")) ?? "");
+    expect(session["__Host-corpbot_session"]).toBeTruthy();
+  });
+});

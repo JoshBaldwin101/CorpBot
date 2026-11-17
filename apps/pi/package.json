@@ -1,0 +1,31 @@
+{
+  "name": "@corpbot/pi",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/main.ts",
+    "build": "pnpm --filter @corpbot/shared build && tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "pnpm --filter @corpbot/shared build && vitest run",
+    "db:migrate": "tsx src/cli/migrate.ts",
+    "db:backup": "tsx src/cli/backup.ts",
+    "bot:register": "tsx src/register-commands.ts",
+    "start": "node dist/main.js"
+  },
+  "dependencies": {
+    "@corpbot/shared": "workspace:*",
+    "better-sqlite3": "^12.4.1",
+    "discord.js": "^14.24.2",
+    "drizzle-orm": "^0.44.7",
+    "fastify": "^5.6.1",
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^7.6.13",
+    "@types/node": "^24.10.1",
+    "tsx": "^4.20.6",
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.4"
+  }
+}

@@ -1,0 +1,196 @@
+import { DEFAULT_GUILD_SETTINGS, parseGuildSettings, parseGuildSettingsPatch, snowflakeSchema, type GuildSettings } from "@corpbot/shared";
+import { eq } from "drizzle-orm";
+import { drizzle, type BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
+import type { SqliteDatabase } from "../db/connection.js";
+import { guildSettings, schema } from "../db/schema.js";
+import { withImmediate } from "../db/tx.js";
+import { AppError } from "../errors.js";
+import { newId, nowIso } from "../ids.js";
+
+export type Orm = BetterSQLite3Database<typeof schema>;
+
+type GuildRow = { guild_id: string; status: "pending_setup" | "active" | "removed"; name: string | null };
+
+export function createUniverse(sqlite: SqliteDatabase) {
+  const orm: Orm = drizzle(sqlite, { schema });
+
+  function requireGuildId(guildId: string): void {
+    if (!snowflakeSchema.safeParse(guildId).success) {
+      throw new AppError("INVALID", "That server id is not valid.", 422);
+    }
+  }
+
+  function getGuild(guildId: string): GuildRow | undefined {
+    return sqlite.prepare("SELECT guild_id, status, name FROM guilds WHERE guild_id = ?").get(guildId) as GuildRow | undefined;
+  }
+
+  function settingsFromRow(row: typeof guildSettings.$inferSelect): GuildSettings {
+    const parsed = parseGuildSettings({
+      workEnabled: row.workEnabled,
+      workMin: row.workMin,
+      workMax: row.workMax,
+      workCooldownSeconds: row.workCooldownSeconds,
+      transfersEnabled: row.transfersEnabled,
+      companiesEnabled: row.companiesEnabled,
+      currencyName: row.currencyName,
+      currencySymbol: row.currencySymbol,
+    });
+    if (!parsed.ok) throw new AppError("INVALID", parsed.message, 422);
+    return parsed.value;
+  }
+
+  function getSettingsUnlocked(guildId: string): GuildSettings {
+    const row = orm.select().from(guildSettings).where(eq(guildSettings.guildId, guildId)).get();
+    if (!row) throw new AppError("NOT_FOUND", "This server is not set up.", 404);
+    return settingsFromRow(row);
+  }
+
+  function ensureUniverseUnlocked(guildId: string, name?: string | null): { created: boolean } {
+    requireGuildId(guildId);
+    const existing = getGuild(guildId);
+    const timestamp = nowIso();
+    if (!existing) {
+      sqlite
+        .prepare("INSERT INTO guilds (guild_id, status, installed_at, removed_at, name) VALUES (?, 'pending_setup', ?, NULL, ?)")
+        .run(guildId, timestamp, name ?? null);
+      const defaults = DEFAULT_GUILD_SETTINGS;
+      sqlite
+        .prepare(
+          `INSERT INTO guild_settings (
+            guild_id, work_enabled, work_min, work_max, work_cooldown_seconds, transfers_enabled, companies_enabled,
+            currency_name, currency_symbol, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          guildId,
+          defaults.workEnabled ? 1 : 0,
+          defaults.workMin,
+          defaults.workMax,
+          defaults.workCooldownSeconds,
+          defaults.transfersEnabled ? 1 : 0,
+          defaults.companiesEnabled ? 1 : 0,
+          defaults.currencyName,
+          defaults.currencySymbol,
+          timestamp,
+        );
+      const insertAccount = sqlite.prepare(
+        "INSERT INTO accounts (guild_id, id, kind, owner_user_id, owner_company_id, balance) VALUES (?, ?, ?, NULL, NULL, 0)",
+      );
+      insertAccount.run(guildId, "sys_issue", "system_issuance");
+      insertAccount.run(guildId, "sys_sink", "system_sink");
+      return { created: true };
+    }
+    if (existing.status === "removed") {
+      sqlite
+        .prepare("UPDATE guilds SET status = 'active', removed_at = NULL, name = COALESCE(?, name) WHERE guild_id = ?")
+        .run(name ?? null, guildId);
+    } else if (name) {
+      sqlite.prepare("UPDATE guilds SET name = ? WHERE guild_id = ?").run(name, guildId);
+    }
+    return { created: false };
+  }
+
+  function ensurePersonUnlocked(guildId: string, userId: string, username: string, globalName?: string | null): void {
+    if (!snowflakeSchema.safeParse(userId).success) {
+      throw new AppError("INVALID", "That user id is not valid.", 422);
+    }
+    const timestamp = nowIso();
+    sqlite
+      .prepare(
+        `INSERT INTO discord_users (user_id, username, global_name, updated_at)
+         VALUES (?, ?, ?, ?)
+         ON CONFLICT(user_id) DO UPDATE SET
+           username = excluded.username,
+           global_name = excluded.global_name,
+           updated_at = excluded.updated_at`,
+      )
+      .run(userId, username, globalName ?? null, timestamp);
+    sqlite
+      .prepare(
+        `INSERT INTO universe_members (guild_id, user_id, created_at) VALUES (?, ?, ?)
+         ON CONFLICT(guild_id, user_id) DO NOTHING`,
+      )
+      .run(guildId, userId, timestamp);
+    sqlite
+      .prepare(
+        `INSERT INTO accounts (guild_id, id, kind, owner_user_id, owner_company_id, balance)
+         VALUES (?, ?, 'user_wallet', ?, NULL, 0)
+         ON CONFLICT(guild_id, id) DO NOTHING`,
+      )
+      .run(guildId, walletId(userId), userId);
+  }
+
+  return {
+    orm,
+    getGuild,
+    getSettingsUnlocked,
+    ensureUniverseUnlocked,
+    ensurePersonUnlocked,
+    ensureUniverse(guildId: string, name?: string | null) {
+      return withImmediate(sqlite, () => ensureUniverseUnlocked(guildId, name));
+    },
+    getSettings(guildId: string) {
+      requireGuildId(guildId);
+      return getSettingsUnlocked(guildId);
+    },
+    markRemoved(guildId: string) {
+      requireGuildId(guildId);
+      sqlite
+        .prepare("UPDATE guilds SET status = 'removed', removed_at = ? WHERE guild_id = ? AND status <> 'removed'")
+        .run(nowIso(), guildId);
+    },
+    updateSettings(guildId: string, actorUserId: string, patch: unknown): GuildSettings {
+      requireGuildId(guildId);
+      return withImmediate(sqlite, () => {
+        const guild = getGuild(guildId);
+        if (!guild) throw new AppError("NOT_FOUND", "CorpBot is not in this server.", 404);
+        if (guild.status === "removed") throw new AppError("FORBIDDEN", "CorpBot is not active in this server.", 403);
+        const current = getSettingsUnlocked(guildId);
+        const parsed = parseGuildSettingsPatch(current, patch);
+        if (!parsed.ok) throw new AppError("INVALID", parsed.message, 422);
+        const next = parsed.value;
+        const timestamp = nowIso();
+        sqlite
+          .prepare(
+            `UPDATE guild_settings SET
+              work_enabled = ?, work_min = ?, work_max = ?, work_cooldown_seconds = ?,
+              transfers_enabled = ?, companies_enabled = ?, currency_name = ?, currency_symbol = ?, updated_at = ?
+             WHERE guild_id = ?`,
+          )
+          .run(
+            next.workEnabled ? 1 : 0,
+            next.workMin,
+            next.workMax,
+            next.workCooldownSeconds,
+            next.transfersEnabled ? 1 : 0,
+            next.companiesEnabled ? 1 : 0,
+            next.currencyName,
+            next.currencySymbol,
+            timestamp,
+            guildId,
+          );
+        sqlite.prepare("UPDATE guilds SET status = 'active' WHERE guild_id = ? AND status = 'pending_setup'").run(guildId);
+        sqlite
+          .prepare(
+            `INSERT INTO audit_events (guild_id, id, actor_user_id, action, subject_type, subject_id, detail_json, created_at)
+             VALUES (?, ?, ?, 'settings.update', 'guild_settings', ?, ?, ?)`,
+          )
+          .run(guildId, newId("a"), actorUserId, guildId, JSON.stringify({ before: current, after: next }), timestamp);
+        return next;
+      });
+    },
+  };
+}
+
+export type UniverseDomain = ReturnType<typeof createUniverse>;
+
+export function walletId(userId: string): string {
+  return `w${userId}`;
+}
+
+export function displayUser(sqlite: SqliteDatabase, userId: string): string {
+  const row = sqlite
+    .prepare("SELECT username, global_name FROM discord_users WHERE user_id = ?")
+    .get(userId) as { username: string | null; global_name: string | null } | undefined;
+  return row?.global_name || row?.username || "Member";
+}

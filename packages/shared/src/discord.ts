@@ -1,0 +1,28 @@
+export const BOT_INVITE_PERMISSIONS = "2147568640";
+
+export function discordInviteUrl(clientId: string): string {
+  const url = new URL("https://discord.com/oauth2/authorize");
+  url.searchParams.set("client_id", clientId);
+  url.searchParams.set("permissions", BOT_INVITE_PERMISSIONS);
+  url.searchParams.set("scope", "bot applications.commands");
+  return url.toString();
+}
+
+export function formatDuration(totalSeconds: number): string {
+  const seconds = Math.max(0, Math.floor(totalSeconds));
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+  const rest = seconds % 60;
+  if (hours > 0) return `${hours}h ${minutes}m`;
+  if (minutes > 0) return `${minutes}m ${rest}s`;
+  return `${rest}s`;
+}
+
+export function canManageGuild(owner: boolean, permissions: string): boolean {
+  if (owner) return true;
+  if (!/^[0-9]+$/.test(permissions)) return false;
+  const bits = BigInt(permissions);
+  const administrator = 0x8n;
+  const manageGuild = 0x20n;
+  return (bits & administrator) === administrator || (bits & manageGuild) === manageGuild;
+}

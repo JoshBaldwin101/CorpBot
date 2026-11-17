@@ -1,0 +1,37 @@
+import { describe, expect, it } from "vitest";
+import { DEFAULT_GUILD_SETTINGS, parseGuildSettings, parseGuildSettingsPatch } from "./settings.js";
+import { canManageGuild, discordInviteUrl } from "./discord.js";
+
+describe("guild settings", () => {
+  it("accepts the seeded defaults", () => {
+    const parsed = parseGuildSettings(DEFAULT_GUILD_SETTINGS);
+    expect(parsed.ok).toBe(true);
+  });
+
+  it("rejects an inverted payout range and a negative cooldown", () => {
+    expect(parseGuildSettings({ ...DEFAULT_GUILD_SETTINGS, workMin: 30, workMax: 10 }).ok).toBe(false);
+    expect(parseGuildSettings({ ...DEFAULT_GUILD_SETTINGS, workCooldownSeconds: -1 }).ok).toBe(false);
+  });
+
+  it("allows a zero cooldown and merges a partial patch", () => {
+    const parsed = parseGuildSettingsPatch(DEFAULT_GUILD_SETTINGS, { workCooldownSeconds: 0, workMin: 1, workMax: 1 });
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) expect(parsed.value.currencySymbol).toBe("CR");
+  });
+});
+
+describe("discord helpers", () => {
+  it("builds an invite url without embedding a token", () => {
+    const url = discordInviteUrl("100000000000000001");
+    expect(url).toContain("client_id=100000000000000001");
+    expect(url).toContain("applications.commands");
+    expect(url).not.toContain("secret");
+  });
+
+  it("treats owner, administrator, and manage guild as managers", () => {
+    expect(canManageGuild(true, "0")).toBe(true);
+    expect(canManageGuild(false, "8")).toBe(true);
+    expect(canManageGuild(false, "32")).toBe(true);
+    expect(canManageGuild(false, "2048")).toBe(false);
+  });
+});

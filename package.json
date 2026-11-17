@@ -1,0 +1,28 @@
+{
+  "name": "corpbot",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.33.0",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "pnpm --parallel --filter @corpbot/pi --filter @corpbot/web dev",
+    "typecheck": "pnpm --filter @corpbot/shared build && pnpm -r --filter !@corpbot/shared typecheck",
+    "lint": "eslint .",
+    "test": "pnpm -r test",
+    "build": "pnpm -r build",
+    "db:migrate": "pnpm --filter @corpbot/pi db:migrate",
+    "db:backup": "pnpm --filter @corpbot/pi db:backup",
+    "bot:register": "pnpm --filter @corpbot/pi bot:register"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.1",
+    "eslint": "^9.39.1",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.46.4"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": ["better-sqlite3", "esbuild"]
+  }
+}

@@ -1,0 +1,41 @@
+import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { backupDatabase } from "../src/db/backup.js";
+import { openDatabase } from "../src/db/connection.js";
+import { defaultMigrationsDir, migrate } from "../src/db/migrate.js";
+
+const dirs: string[] = [];
+
+afterEach(() => {
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+describe("sqlite", () => {
+  it("opens in WAL with foreign keys and applies migrations once", () => {
+    const dir = mkdtempSync(join(tmpdir(), "corpbot-db-"));
+    dirs.push(dir);
+    const sqlite = openDatabase(join(dir, "corpbot.sqlite"));
+    expect(sqlite.pragma("journal_mode", { simple: true })).toBe("wal");
+    expect(Number(sqlite.pragma("foreign_keys", { simple: true }))).toBe(1);
+    expect(Number(sqlite.pragma("synchronous", { simple: true }))).toBe(2);
+    const first = migrate(sqlite, defaultMigrationsDir());
+    const second = migrate(sqlite, defaultMigrationsDir());
+    expect(first).toEqual(["0001_init.sql"]);
+    expect(second).toEqual([]);
+    sqlite.prepare("INSERT INTO guilds (guild_id, status, installed_at, name) VALUES ('100000000000000009', 'pending_setup', ?, 'Backup')").run(new Date().toISOString());
+    const backupDir = join(dir, "backups");
+    return backupDatabase(sqlite, backupDir, 7).then(async (firstBackup) => {
+      for (let index = 0; index < 7; index += 1) await backupDatabase(sqlite, backupDir, 7);
+      const files = readdirSync(backupDir).filter((file) => file.endsWith(".sqlite"));
+      expect(files).toHaveLength(7);
+      expect(files).not.toContain(firstBackup.split(/[/\\]/).pop());
+      sqlite.close();
+      const restored = openDatabase(join(backupDir, files[files.length - 1] ?? ""));
+      const row = restored.prepare("SELECT name FROM guilds WHERE guild_id = '100000000000000009'").get() as { name: string };
+      expect(row.name).toBe("Backup");
+      restored.close();
+    });
+  });
+});
