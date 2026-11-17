@@ -79,7 +79,7 @@ WAL mode is on, so do not copy the `.sqlite` file while the service is running.
 
 ```text
 sudo systemctl stop corpbot
-DATABASE_PATH=/var/lib/corpbot/corpbot.sqlite /usr/bin/node /opt/corpbot/apps/pi/dist/cli/backup.js
+sudo -u josh env DATABASE_PATH=/var/lib/corpbot/corpbot.sqlite /opt/corpbot/node/bin/node /opt/corpbot/apps/pi/dist/cli/backup.js
 sudo systemctl start corpbot
 ```
 

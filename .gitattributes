@@ -1,0 +1,2 @@
+*.sh text eol=lf
+deploy/corpbot.service text eol=lf
