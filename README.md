@@ -36,6 +36,8 @@ pnpm db:backup
 pnpm bot:register
 ```
 
+`pnpm bot:register` registers global slash commands. Guild registration and the cleanup command are under Discord below.
+
 `pnpm dev` is only for this workstation. Copy `.env.example` to `.env` and fill the Pi section. Do not commit `.env`.
 
 The site expects Discord's redirect `http://localhost:8888/api/auth/discord/callback` when you run `netlify dev` from `apps/web` (port 8888). Production redirects are `https://corpbot.app/api/auth/discord/callback` and the `*.netlify.app` host once that URL exists.
@@ -119,7 +121,45 @@ The Access application for that hostname should have one policy: action **Servic
 
 Slash commands: `/work`, `/w`, `/balance`, `/bal`, `/pay`, `/company`, `/setup`, `/status`.
 
+`/work` and `/w` are separate commands, as are `/balance` and `/bal`.
+
 Prefix, only when the Message Content intent is on: `!work` and `!w`.
+
+Production registration is global:
+
+```text
+pnpm bot:register
+```
+
+Leave `REGISTER_GUILD_ID` unset. Registration stops when that variable is set.
+
+A guild test shows commands immediately, and Discord lists them again next to the global commands. Set both variables, then run the same command. PowerShell:
+
+```text
+$env:REGISTER_SCOPE = "guild"
+$env:REGISTER_GUILD_ID = "<server id>"
+pnpm bot:register
+```
+
+On the Pi:
+
+```text
+REGISTER_SCOPE=guild REGISTER_GUILD_ID=<server id> pnpm bot:register
+```
+
+When that server should use the global commands again, compare the two lists by name and type and delete only the guild commands that match. Global commands stay, including the aliases.
+
+```text
+$env:REGISTER_SCOPE = "clear-guild"
+$env:REGISTER_GUILD_ID = "<server id>"
+pnpm bot:register
+```
+
+```text
+REGISTER_SCOPE=clear-guild REGISTER_GUILD_ID=<server id> pnpm bot:register
+```
+
+Guild commands with a different name or type stay registered. When the lists share no name and type, the script deletes nothing and prints any other application installed on that server. Remove that other integration in Discord.
 
 Invite scopes: `bot` and `applications.commands`.
 

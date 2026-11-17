@@ -632,7 +632,7 @@ pnpm lint
 pnpm test
 pnpm build
 pnpm db:migrate          # explicit safe DB migration path
-pnpm bot:register        # guild dev scope during development; prod scope when approved
+pnpm bot:register        # global production registration; REGISTER_SCOPE=guild only for a deliberate test
 ```
 
 For Pi production, supply the real service start/restart/log commands consistent with the installed unit, for example `systemctl status corpbot`, `sudo systemctl restart corpbot`, and `journalctl -u corpbot -n 50 --no-pager`. These are examples only; verify the service actually has that name. Never use restart operations to mask startup errors.
