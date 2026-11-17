@@ -99,11 +99,13 @@ describe("bff boundary", () => {
   });
 
   it("exchanges a valid callback without putting the discord token in the browser cookie", async () => {
-    const fetchImpl: typeof fetch = async (input) => {
+    const calls: { url: string; init?: RequestInit }[] = [];
+    const fetchImpl: typeof fetch = async (input, init) => {
       const url = String(input);
-      if (url.endsWith("/oauth2/token")) return new Response(JSON.stringify({ access_token: "discord-access" }));
-      if (url.endsWith("/users/@me")) return new Response(JSON.stringify({ id: "200000000000000001", username: "ada", global_name: "Ada" }));
-      if (url.endsWith("/users/@me/guilds")) {
+      calls.push({ url, init });
+      if (url === "https://discord.com/api/oauth2/token") return new Response(JSON.stringify({ access_token: "discord-access" }));
+      if (url === "https://discord.com/api/v10/users/@me") return new Response(JSON.stringify({ id: "200000000000000001", username: "ada", global_name: "Ada" }));
+      if (url === "https://discord.com/api/v10/users/@me/guilds") {
         return new Response(JSON.stringify([{ id: "100000000000000001", name: "Alpha", icon: null, owner: true, permissions: "8" }]));
       }
       return new Response(JSON.stringify({ ok: true }), { status: 200 });
@@ -124,5 +126,15 @@ describe("bff boundary", () => {
     expect(joined).not.toContain("oauth-secret");
     const session = readCookies(setCookies.find((cookie) => cookie.startsWith("__Host-corpbot_session=")) ?? "");
     expect(session["__Host-corpbot_session"]).toBeTruthy();
+    expect(calls.map((call) => call.url)).toEqual([
+      "https://discord.com/api/oauth2/token",
+      "https://discord.com/api/v10/users/@me",
+      "https://discord.com/api/v10/users/@me/guilds",
+      "https://api.corpbot.app/v1/sessions",
+    ]);
+    const sessionCall = calls.find((call) => call.url === "https://api.corpbot.app/v1/sessions");
+    expect(JSON.parse(String(sessionCall?.init?.body)).guilds).toEqual([
+      { id: "100000000000000001", name: "Alpha", icon: null, owner: true, permissions: "8" },
+    ]);
   });
 });

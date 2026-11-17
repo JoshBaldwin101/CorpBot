@@ -109,8 +109,8 @@ async function finishLogin(request: Request, deps: BffDeps): Promise<Response> {
   if (!token.access_token) return fail("signin");
   const auth = { authorization: `Bearer ${token.access_token}` };
   const [userResponse, guildResponse] = await Promise.all([
-    deps.fetchImpl("https://discord.com/api/users/@me", { headers: auth }),
-    deps.fetchImpl("https://discord.com/api/users/@me/guilds", { headers: auth }),
+    deps.fetchImpl("https://discord.com/api/v10/users/@me", { headers: auth }),
+    deps.fetchImpl("https://discord.com/api/v10/users/@me/guilds", { headers: auth }),
   ]);
   if (!userResponse.ok || !guildResponse.ok) return fail("signin");
   const user = (await userResponse.json()) as { id?: string; username?: string; global_name?: string | null };
