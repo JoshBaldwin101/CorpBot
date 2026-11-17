@@ -4,6 +4,11 @@ set -euo pipefail
 root=/opt/corpbot-cd
 export PATH="/opt/corpbot/node/bin:$PATH"
 
+ready() {
+  curl -fsS --max-time 2 http://127.0.0.1:8787/readyz |
+    node -e 'const body = JSON.parse(require("node:fs").readFileSync(0, "utf8")); process.exit(body.ok === true && body.bot === "ready" ? 0 : 1)' 2>/dev/null
+}
+
 if [[ ! -L "$root/current" ]]; then
   echo "Run deploy/pi-cd-setup.sh on the Pi first." >&2
   exit 1
@@ -17,7 +22,7 @@ if [[ "$master" != "$revision" ]]; then
 fi
 previous=$(readlink "$root/current")
 if [[ -r "$previous/REVISION" && $(<"$previous/REVISION") == "$revision" ]]; then
-  curl -fsS --max-time 3 http://127.0.0.1:8787/readyz
+  ready
   exit 0
 fi
 
@@ -62,7 +67,7 @@ switched=true
 activate "$release"
 sudo -n /usr/bin/systemctl restart corpbot.service
 for (( attempt = 1; attempt <= 15; attempt++ )); do
-  if curl -fsS --max-time 2 http://127.0.0.1:8787/readyz; then
+  if ready; then
     echo "Deployed CorpBot $revision"
     for old_release in "$root"/releases/*; do
       if [[ "$old_release" != "$previous" && "$old_release" != "$release" ]]; then
