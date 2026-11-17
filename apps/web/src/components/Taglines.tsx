@@ -41,6 +41,14 @@ const PHRASES = [
 const HOLD_MS = 5000;
 const SWIPE_MS = 350;
 
+function phraseAt(i: number): string {
+  const phrase = PHRASES[i];
+  if (phrase !== undefined) return phrase;
+  const fallback = PHRASES[0];
+  if (fallback === undefined) throw new Error("PHRASES must not be empty");
+  return fallback;
+}
+
 function renderPhrase(text: string): ReactNode {
   return text.split("\n").map((line, i) => (
     <Fragment key={i}>
@@ -100,11 +108,11 @@ export function Taglines() {
         </div>
         {prev !== null ? (
           <p key={`out-${prev}`} className="tagline-line out" aria-hidden="true">
-            {renderPhrase(PHRASES[prev])}
+            {renderPhrase(phraseAt(prev))}
           </p>
         ) : null}
         <p key={index} className="tagline-line in">
-          {renderPhrase(PHRASES[index])}
+          {renderPhrase(phraseAt(index))}
         </p>
       </div>
     </div>
