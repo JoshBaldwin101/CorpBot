@@ -1,4 +1,4 @@
-export const BOT_INVITE_PERMISSIONS = "2147568640";
+export const BOT_INVITE_PERMISSIONS = "8";
 
 export function discordInviteUrl(clientId: string): string {
   const url = new URL("https://discord.com/oauth2/authorize");

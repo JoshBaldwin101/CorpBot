@@ -11,7 +11,7 @@ APP_ROOT=/opt/corpbot
 ENV_FILE=/etc/corpbot/corpbot.env
 DATA_ROOT=/var/lib/corpbot
 
-if [ ! -x "$SRC/node/bin/node" ] || [ ! -x "$SRC/apps/pi/dist/main.js" ]; then
+if [ ! -x "$SRC/node/bin/node" ] || [ ! -f "$SRC/apps/pi/dist/main.js" ]; then
   echo "Build the app first: sh $SRC/deploy/install-on-pi.sh" >&2
   exit 1
 fi
