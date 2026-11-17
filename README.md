@@ -77,6 +77,29 @@ journalctl -u corpbot -n 50 --no-pager
 
 The API listens on `127.0.0.1:8787` only. Do not port-forward it.
 
+### Automatic Pi deployment
+
+GitHub Actions tests and builds the Pi app on pull requests and pushes to `master`.
+A passing push to `master` deploys to the Pi. Netlify handles the web app separately.
+
+One-time setup:
+
+1. In this private repository, open **Settings → Actions → Runners → New self-hosted runner**.
+   Select Linux ARM64. Follow GitHub's download and registration instructions on the Pi as
+   `josh` and give the runner the additional label `corpbot-pi`. Install and start the runner's
+   service with `sudo ./svc.sh install josh` and `sudo ./svc.sh start` from its directory.
+2. From the CorpBot checkout on Windows, copy the setup script with
+   `scp deploy/pi-cd-setup.sh josh@joshpi5.local:/tmp/corpbot-pi-cd-setup.sh`.
+   On the Pi, run `sudo sh /tmp/corpbot-pi-cd-setup.sh`.
+3. Open **Actions → CorpBot Pi CI and deployment → Run workflow** on `master`.
+   Check for a successful deployment and run `/status` in Discord.
+
+The deployment builds each release on the Pi, restarts only `corpbot.service`, and checks
+local readiness. If readiness fails, it switches back to the previous code and restarts it.
+SQLite and the environment file stay at their existing paths. Code rollback does not undo
+SQLite migrations, so schema changes still need to support rollback.
+Keep runner access limited to trusted workflows in this private repository.
+
 ### Backup and restore
 
 WAL mode is on, so do not copy the `.sqlite` file while the service is running.
