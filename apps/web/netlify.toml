@@ -1,12 +1,12 @@
 [build]
-  command = "cd ../.. && pnpm install --frozen-lockfile && pnpm --filter @corpbot/shared build && pnpm --filter @corpbot/web build"
-  publish = "dist"
+  command = "pnpm install --frozen-lockfile && pnpm --filter @corpbot/shared build && pnpm --filter @corpbot/web build"
+  publish = "apps/web/dist"
 
 [build.environment]
   NODE_VERSION = "24"
 
 [functions]
-  directory = "netlify/functions"
+  directory = "apps/web/netlify/functions"
   node_bundler = "esbuild"
 
 [dev]
