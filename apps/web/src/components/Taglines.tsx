@@ -7,6 +7,7 @@ const PHRASES = [
   "John Corp founded Corp Inc. in 1999 when he realized Discords could be profitable.",
   "Your friends. Your employees. Your competitors. All in one place.",
   "John Corp had a dream to help large businesses grow.",
+  "We proudly thank Satan as our first angel investor.",
   "\"Have the quarterly report in my DMs by Friday or you're banned.\"",
   "Practice makes profit.",
   "Too big to fail, too small to regulate.",
