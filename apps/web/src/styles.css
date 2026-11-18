@@ -107,6 +107,10 @@ a { color: inherit; }
 .menu { z-index: 20; min-width: 240px; max-width: min(20rem, calc(100vw - 24px)); background: #1b1d1f; border: 1px solid #292c2e; padding: 6px; }
 .menu [role="menuitem"] { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 10px 12px; outline: none; cursor: pointer; }
 .menu [role="menuitem"][data-highlighted] { background: #101112; }
+.menu-row { display: flex; align-items: stretch; }
+.menu-row > [role="menuitem"] { flex: 1; }
+.menu .menu-cog { flex: none; width: 40px; min-width: 40px; justify-content: center; padding: 10px 0; color: #a6acaf; }
+.menu .menu-cog[data-highlighted] { color: #ffffff; }
 .trigger { border: 0; padding: 0; cursor: pointer; text-align: left; }
 .universe { font-size: 1rem; }
 .skeleton { height: 1.1rem; width: 40%; background: #1b1d1f; }

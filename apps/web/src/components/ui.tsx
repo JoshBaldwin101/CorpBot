@@ -1,7 +1,7 @@
 import type { GuildSummary, LedgerTransactionView, MoneyUnit } from "@corpbot/shared";
 import { discordGuildIconUrl, formatMoney, formatSignedMoney } from "@corpbot/shared";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import { ArrowDownRight, ArrowUpRight } from "lucide-react";
+import { ArrowDownRight, ArrowUpRight, Settings } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { useNavigate } from "react-router";
 import { installedGuilds } from "../lib/guilds";
@@ -77,10 +77,21 @@ export function ServerMenu({ guilds, currentId, canAdd }: { guilds: GuildSummary
       <DropdownMenu.Portal>
         <DropdownMenu.Content className="menu" align="end">
           {installed.map((guild) => (
-            <DropdownMenu.Item key={guild.id} onSelect={() => navigate(`/app/${guild.id}`)}>
-              <Avatar className="server-icon" src={discordGuildIconUrl(guild.id, guild.icon)} label={guild.name} />
-              <span className="truncate">{guild.name}</span>
-            </DropdownMenu.Item>
+            <div className="menu-row" key={guild.id}>
+              <DropdownMenu.Item onSelect={() => navigate(`/app/${guild.id}`)}>
+                <Avatar className="server-icon" src={discordGuildIconUrl(guild.id, guild.icon)} label={guild.name} />
+                <span className="truncate">{guild.name}</span>
+              </DropdownMenu.Item>
+              {guild.canManage ? (
+                <DropdownMenu.Item
+                  className="menu-cog"
+                  aria-label={`Settings for ${guild.name}`}
+                  onSelect={() => navigate(`/app/${guild.id}/settings`)}
+                >
+                  <Settings size={16} aria-hidden="true" />
+                </DropdownMenu.Item>
+              ) : null}
+            </div>
           ))}
           {canAdd ? (
             <DropdownMenu.Item onSelect={() => navigate("/app/add-server")}>
@@ -96,18 +107,7 @@ export function ServerMenu({ guilds, currentId, canAdd }: { guilds: GuildSummary
   );
 }
 
-export function ProfileMenu({
-  name,
-  avatarUrl,
-  settingsTo,
-  onLogout,
-}: {
-  name: string;
-  avatarUrl: string;
-  settingsTo: string | null;
-  onLogout: () => void;
-}) {
-  const navigate = useNavigate();
+export function ProfileMenu({ name, avatarUrl, onLogout }: { name: string; avatarUrl: string; onLogout: () => void }) {
   return (
     <DropdownMenu.Root>
       <DropdownMenu.Trigger className="trigger avatar-trigger" aria-label={`Account menu for ${name}`}>
@@ -116,7 +116,6 @@ export function ProfileMenu({
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
         <DropdownMenu.Content className="menu" align="end">
-          {settingsTo ? <DropdownMenu.Item onSelect={() => navigate(settingsTo)}>Settings</DropdownMenu.Item> : null}
           <DropdownMenu.Item onSelect={onLogout}>Sign out</DropdownMenu.Item>
         </DropdownMenu.Content>
       </DropdownMenu.Portal>

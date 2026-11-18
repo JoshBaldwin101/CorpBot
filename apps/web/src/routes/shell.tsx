@@ -71,7 +71,6 @@ export function AppShell() {
   const value: ShellValue = { me: me.data, guilds: guilds.data.guilds, inviteUrl: config.data?.inviteUrl ?? null };
   const signedInId = me.data.user.id;
   const name = me.data.user.globalName || me.data.user.username;
-  const settingsTo = current?.canManage && guildId ? `/app/${guildId}/settings` : null;
 
   return (
     <ShellContext.Provider value={value}>
@@ -97,7 +96,6 @@ export function AppShell() {
             <ProfileMenu
               name={name}
               avatarUrl={discordAvatarUrl(signedInId, me.data.user.avatar)}
-              settingsTo={settingsTo}
               onLogout={() => {
                 forgetGuild(signedInId, localStorage);
                 void apiSend("/api/auth/logout", "POST").finally(() => navigate("/"));
