@@ -369,7 +369,7 @@ export function Settings() {
           setSaving(true);
           setMessage(null);
           void apiSend(`/api/guilds/${guildId}/settings`, "PATCH", parsed.value)
-            .then(() => setMessage("Saved. The next /work uses this."))
+            .then(() => setMessage("Saved."))
             .catch((error: unknown) => setMessage(error instanceof Error ? error.message : "Not saved."))
             .finally(() => setSaving(false));
         }}
