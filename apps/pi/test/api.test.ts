@@ -38,12 +38,16 @@ describe("pi api", () => {
         userId: USER_A,
         username: "ada",
         globalName: "Ada",
+        avatar: "a1b2c3d4e5f6789012345678abcdef01",
         expiresAt: new Date(Date.now() + 60_000).toISOString(),
         guilds: [{ id: GUILD_A, name: "Alpha", icon: null, owner: false, permissions: "0" }],
       },
     });
     expect(created.statusCode).toBe(200);
     const auth = { authorization: "Bearer pi-test-token", "x-session-hash": hash };
+    const me = await server.inject({ method: "GET", url: "/v1/me", headers: auth });
+    expect(me.statusCode).toBe(200);
+    expect(me.json().user.avatar).toBe("a1b2c3d4e5f6789012345678abcdef01");
     const overview = await server.inject({ method: "GET", url: `/v1/guilds/${GUILD_A}/overview`, headers: auth });
     expect(overview.statusCode).toBe(200);
     expect(overview.json().balance).toBe(9);

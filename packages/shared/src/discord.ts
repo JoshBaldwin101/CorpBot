@@ -1,5 +1,26 @@
 export const BOT_INVITE_PERMISSIONS = "8";
 
+const AVATAR_HASH = /^(a_)?[0-9a-f]{32}$/i;
+
+export function discordAvatarHash(value: unknown): string | null {
+  return typeof value === "string" && AVATAR_HASH.test(value) ? value : null;
+}
+
+export function discordAvatarUrl(userId: string, avatar: string | null, size = 128): string {
+  const hash = discordAvatarHash(avatar);
+  if (hash && /^[0-9]+$/.test(userId)) {
+    const ext = hash.startsWith("a_") ? "gif" : "png";
+    return `https://cdn.discordapp.com/avatars/${userId}/${hash}.${ext}?size=${size}`;
+  }
+  let index = 0;
+  try {
+    index = Number((BigInt(userId) >> 22n) % 6n);
+  } catch {
+    index = 0;
+  }
+  return `https://cdn.discordapp.com/embed/avatars/${index}.png`;
+}
+
 export function discordInviteUrl(clientId: string, options?: { guildId?: string }): string {
   const url = new URL("https://discord.com/oauth2/authorize");
   url.searchParams.set("client_id", clientId);

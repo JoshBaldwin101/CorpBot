@@ -1,4 +1,4 @@
-import { discordInviteUrl } from "@corpbot/shared";
+import { discordAvatarHash, discordInviteUrl } from "@corpbot/shared";
 import { isAllowed, normalizeApiPath, settingsPatch, toPiPath } from "./allowlist.js";
 import {
   clearCookie,
@@ -113,7 +113,7 @@ async function finishLogin(request: Request, deps: BffDeps): Promise<Response> {
     deps.fetchImpl("https://discord.com/api/v10/users/@me/guilds", { headers: auth }),
   ]);
   if (!userResponse.ok || !guildResponse.ok) return fail("signin");
-  const user = (await userResponse.json()) as { id?: string; username?: string; global_name?: string | null };
+  const user = (await userResponse.json()) as { id?: string; username?: string; global_name?: string | null; avatar?: unknown };
   const guilds = (await guildResponse.json()) as { id?: string; name?: string; icon?: string | null; owner?: boolean; permissions?: string }[];
   if (!user.id || !user.username || !Array.isArray(guilds)) return fail("signin");
   const raw = randomToken(32);
@@ -124,6 +124,7 @@ async function finishLogin(request: Request, deps: BffDeps): Promise<Response> {
       userId: user.id,
       username: user.username,
       globalName: user.global_name ?? null,
+      avatar: discordAvatarHash(user.avatar),
       expiresAt: new Date(deps.now() + SESSION_SECONDS * 1000).toISOString(),
       guilds: guilds
         .filter((guild) => typeof guild.id === "string" && typeof guild.permissions === "string")

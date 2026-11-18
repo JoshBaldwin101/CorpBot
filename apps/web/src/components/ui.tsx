@@ -2,7 +2,7 @@ import type { GuildSummary, LedgerTransactionView, MoneyUnit } from "@corpbot/sh
 import { formatMoney, formatSignedMoney } from "@corpbot/shared";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { ArrowDownRight, ArrowUpRight } from "lucide-react";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { useNavigate } from "react-router";
 import { installedGuilds } from "../lib/guilds";
 
@@ -71,14 +71,29 @@ export function ServerMenu({ guilds, currentId, canAdd }: { guilds: GuildSummary
   );
 }
 
-export function ProfileMenu({ name, settingsTo, onLogout }: { name: string; settingsTo: string | null; onLogout: () => void }) {
+export function ProfileMenu({
+  name,
+  avatarUrl,
+  settingsTo,
+  onLogout,
+}: {
+  name: string;
+  avatarUrl: string;
+  settingsTo: string | null;
+  onLogout: () => void;
+}) {
   const navigate = useNavigate();
   const letter = name.trim().slice(0, 1).toUpperCase() || "?";
+  const [brokenUrl, setBrokenUrl] = useState<string | null>(null);
   return (
     <DropdownMenu.Root>
       <DropdownMenu.Trigger className="trigger avatar-trigger" aria-label={`Account menu for ${name}`}>
         <span className="avatar" aria-hidden="true">
-          {letter}
+          {brokenUrl === avatarUrl ? (
+            letter
+          ) : (
+            <img src={avatarUrl} alt="" width={32} height={32} onError={() => setBrokenUrl(avatarUrl)} />
+          )}
         </span>
         <span className="avatar-name">{name}</span>
       </DropdownMenu.Trigger>

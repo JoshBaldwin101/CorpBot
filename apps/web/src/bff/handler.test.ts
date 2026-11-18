@@ -104,7 +104,9 @@ describe("bff boundary", () => {
       const url = String(input);
       calls.push({ url, init });
       if (url === "https://discord.com/api/oauth2/token") return new Response(JSON.stringify({ access_token: "discord-access" }));
-      if (url === "https://discord.com/api/v10/users/@me") return new Response(JSON.stringify({ id: "200000000000000001", username: "ada", global_name: "Ada" }));
+      if (url === "https://discord.com/api/v10/users/@me") {
+        return new Response(JSON.stringify({ id: "200000000000000001", username: "ada", global_name: "Ada", avatar: "a1b2c3d4e5f6789012345678abcdef01" }));
+      }
       if (url === "https://discord.com/api/v10/users/@me/guilds") {
         return new Response(JSON.stringify([{ id: "100000000000000001", name: "Alpha", icon: null, owner: true, permissions: "8" }]));
       }
@@ -133,9 +135,9 @@ describe("bff boundary", () => {
       "https://api.corpbot.app/v1/sessions",
     ]);
     const sessionCall = calls.find((call) => call.url === "https://api.corpbot.app/v1/sessions");
-    expect(JSON.parse(String(sessionCall?.init?.body)).guilds).toEqual([
-      { id: "100000000000000001", name: "Alpha", icon: null, owner: true, permissions: "8" },
-    ]);
+    const sessionBody = JSON.parse(String(sessionCall?.init?.body));
+    expect(sessionBody.avatar).toBe("a1b2c3d4e5f6789012345678abcdef01");
+    expect(sessionBody.guilds).toEqual([{ id: "100000000000000001", name: "Alpha", icon: null, owner: true, permissions: "8" }]);
   });
 
   it("forwards a validated overview history range and drops anything else", async () => {

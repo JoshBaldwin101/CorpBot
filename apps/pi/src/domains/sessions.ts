@@ -17,6 +17,7 @@ export type SessionView = {
   userId: string;
   username: string;
   globalName: string | null;
+  avatar: string | null;
   expiresAt: string;
   guilds: SessionGuild[];
 };
@@ -26,6 +27,7 @@ type SessionRow = {
   user_id: string;
   username: string | null;
   global_name: string | null;
+  avatar: string | null;
   expires_at: string;
   revoked_at: string | null;
   guilds_json: string;
@@ -44,6 +46,7 @@ export function createSessions(sqlite: SqliteDatabase, universe: UniverseDomain)
       userId: row.user_id,
       username: row.username ?? "Member",
       globalName: row.global_name,
+      avatar: row.avatar,
       expiresAt: row.expires_at,
       guilds: parseGuilds(row.guilds_json),
     };
@@ -55,6 +58,7 @@ export function createSessions(sqlite: SqliteDatabase, universe: UniverseDomain)
       userId: string;
       username: string;
       globalName: string | null;
+      avatar?: string | null;
       expiresAt: string;
       guilds: SessionGuild[];
     }): SessionView {
@@ -71,15 +75,16 @@ export function createSessions(sqlite: SqliteDatabase, universe: UniverseDomain)
         .run(input.userId, input.username, input.globalName, timestamp);
       sqlite
         .prepare(
-          `INSERT INTO web_sessions (token_hash, user_id, issued_at, expires_at, revoked_at, username, global_name, guilds_json)
-           VALUES (?, ?, ?, ?, NULL, ?, ?, ?)`,
+          `INSERT INTO web_sessions (token_hash, user_id, issued_at, expires_at, revoked_at, username, global_name, avatar, guilds_json)
+           VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?)`,
         )
-        .run(input.tokenHash, input.userId, timestamp, input.expiresAt, input.username, input.globalName, JSON.stringify(guilds));
+        .run(input.tokenHash, input.userId, timestamp, input.expiresAt, input.username, input.globalName, input.avatar ?? null, JSON.stringify(guilds));
       return {
         tokenHash: input.tokenHash,
         userId: input.userId,
         username: input.username,
         globalName: input.globalName,
+        avatar: input.avatar ?? null,
         expiresAt: input.expiresAt,
         guilds,
       };

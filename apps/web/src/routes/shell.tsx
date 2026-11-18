@@ -1,4 +1,4 @@
-import type { GuildSummary, Me, PublicConfig } from "@corpbot/shared";
+import { discordAvatarUrl, type GuildSummary, type Me, type PublicConfig } from "@corpbot/shared";
 import { createContext, useContext, useEffect } from "react";
 import { NavLink, Navigate, Outlet, useNavigate, useParams } from "react-router";
 import { Brand, ProfileMenu, ServerMenu, StateMessage } from "../components/ui";
@@ -92,6 +92,7 @@ export function AppShell() {
             <ServerMenu guilds={value.guilds} currentId={guildId} canAdd={Boolean(value.inviteUrl)} />
             <ProfileMenu
               name={name}
+              avatarUrl={discordAvatarUrl(signedInId, me.data.user.avatar)}
               settingsTo={settingsTo}
               onLogout={() => {
                 forgetGuild(signedInId, localStorage);

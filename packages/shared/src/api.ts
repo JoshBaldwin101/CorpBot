@@ -16,6 +16,7 @@ export const meSchema = z.object({
     id: snowflakeSchema,
     username: z.string(),
     globalName: z.string().nullable(),
+    avatar: z.string().nullable(),
   }),
 });
 

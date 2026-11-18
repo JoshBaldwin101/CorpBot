@@ -11,6 +11,11 @@ const sessionBody = z.object({
   userId: snowflakeSchema,
   username: z.string().min(1).max(64),
   globalName: z.string().max(64).nullable(),
+  avatar: z
+    .string()
+    .regex(/^(a_)?[0-9a-f]{32}$/i)
+    .nullable()
+    .optional(),
   expiresAt: z.string().datetime(),
   guilds: z
     .array(
@@ -84,7 +89,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
 
   app.get("/v1/me", async (request) => {
     const session = requireSession(deps, request.headers["x-session-hash"]);
-    return { user: { id: session.userId, username: session.username, globalName: session.globalName } };
+    return { user: { id: session.userId, username: session.username, globalName: session.globalName, avatar: session.avatar } };
   });
 
   app.get("/v1/guilds", async (request) => {
