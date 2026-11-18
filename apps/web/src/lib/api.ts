@@ -39,9 +39,10 @@ export function readCsrf(): string {
 
 export function useGet<T>(path: string | null, refreshMs = 0) {
   const [tick, setTick] = useState(0);
-  const [state, setState] = useState<{ path: string | null; data?: T; error?: string; status?: number; loading: boolean }>({
+  const [state, setState] = useState<{ path: string | null; data?: T; error?: string; status?: number; loading: boolean; revision: number }>({
     path,
     loading: Boolean(path),
+    revision: 0,
   });
   const reload = useCallback(() => setTick((value) => value + 1), []);
 
@@ -59,10 +60,12 @@ export function useGet<T>(path: string | null, refreshMs = 0) {
   useEffect(() => {
     if (!path) return;
     let cancel = false;
-    setState((current) => (current.path === path && current.data ? current : { path, loading: true }));
+    setState((current) =>
+      current.path === path && current.data ? current : { path, loading: true, revision: current.path === path ? current.revision : 0 },
+    );
     apiGet<T>(path)
       .then((data) => {
-        if (!cancel) setState({ path, loading: false, data });
+        if (!cancel) setState((current) => ({ path, loading: false, data, revision: (current.path === path ? current.revision : 0) + 1 }));
       })
       .catch((error: unknown) => {
         if (cancel) return;
@@ -74,6 +77,7 @@ export function useGet<T>(path: string | null, refreshMs = 0) {
           data: current.path === path ? current.data : undefined,
           error: message,
           status,
+          revision: (current.path === path ? current.revision : 0) + 1,
         }));
       });
     return () => {
@@ -81,7 +85,7 @@ export function useGet<T>(path: string | null, refreshMs = 0) {
     };
   }, [path, tick]);
 
-  if (!path) return { loading: false, data: undefined, error: undefined, status: undefined, reload };
-  if (state.path !== path) return { loading: true, data: undefined, error: undefined, status: undefined, reload };
+  if (!path) return { loading: false, data: undefined, error: undefined, status: undefined, revision: 0, reload };
+  if (state.path !== path) return { loading: true, data: undefined, error: undefined, status: undefined, revision: 0, reload };
   return { ...state, reload };
 }

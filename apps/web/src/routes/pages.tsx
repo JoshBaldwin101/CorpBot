@@ -439,11 +439,27 @@ export function Settings() {
 
 function ForumField({ guildId, value, onChange }: { guildId: string; value: string | null; onChange: (value: string | null) => void }) {
   const forums = useGet<{ forums: { id: string; name: string; suitable: boolean; reason: string | null }[] }>(`/api/guilds/${guildId}/forums`);
+  const [awaiting, setAwaiting] = useState<number | null>(null);
+  const refreshing = forums.loading || (awaiting !== null && forums.revision <= awaiting);
   const parsed = forums.data && forumListSchema.safeParse(forums.data).success ? forums.data : null;
+  const selectId = `discord-forum-${guildId}`;
   return (
-    <label className="field">
-      <span>Discord forum</span>
-      <select value={value ?? ""} onChange={(event) => onChange(event.target.value || null)}>
+    <div className="field">
+      <div className="field-head">
+        <label htmlFor={selectId}>Discord forum</label>
+        <button
+          type="button"
+          className="linkish"
+          disabled={refreshing}
+          onClick={() => {
+            setAwaiting(forums.revision);
+            forums.reload();
+          }}
+        >
+          {refreshing ? "Refreshing" : "Refresh"}
+        </button>
+      </div>
+      <select id={selectId} value={value ?? ""} onChange={(event) => onChange(event.target.value || null)}>
         <option value="">Publication off</option>
         {(parsed?.forums ?? []).map((forum) => (
           <option key={forum.id} value={forum.id} disabled={!forum.suitable && forum.id !== value}>
@@ -460,7 +476,8 @@ function ForumField({ guildId, value, onChange }: { guildId: string; value: stri
       {parsed?.forums.find((forum) => forum.id === value && !forum.suitable)?.reason ? (
         <span>{parsed.forums.find((forum) => forum.id === value)?.reason}</span>
       ) : null}
-    </label>
+      {forums.error ? <p className="loss">{forums.error}</p> : null}
+    </div>
   );
 }
 

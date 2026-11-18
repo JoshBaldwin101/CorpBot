@@ -76,6 +76,7 @@ a { color: inherit; }
 .avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .view-all { display: inline-block; margin-top: 12px; color: #a8f07a; }
 .linkish { border: 0; padding: 0; color: #a8f07a; cursor: pointer; text-decoration: underline; }
+.linkish:disabled { opacity: 0.4; cursor: default; }
 .skeleton-block { height: 220px; width: 100%; background: #101112; }
 .balance { margin: 8px 0 0; font-size: clamp(4rem, 11vw, 6.6rem); line-height: 0.88; letter-spacing: -0.065em; font-weight: 520; font-variant-numeric: tabular-nums; }
 .unit { margin-left: 0.3em; color: #a6acaf; font-size: 0.28em; letter-spacing: 0; }
@@ -89,7 +90,8 @@ a { color: inherit; }
 .chart .line { height: 1px; background: #292c2e; margin-bottom: 14px; }
 .delta { display: inline-flex; align-items: center; gap: 2px; font-variant-numeric: tabular-nums; }
 .field { display: flex; flex-direction: column; gap: 8px; margin: 0 0 20px; }
-.field span { color: #a6acaf; font-size: 0.92rem; }
+.field-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.field span, .field-head label { color: #a6acaf; font-size: 0.92rem; }
 .field input[type="text"], .field input[type="number"], .field input[type="search"], .field select { border: 0; border-bottom: 1px solid #292c2e; border-radius: 0; padding: 12px 0; font-variant-numeric: tabular-nums; }
 .corp-logo { width: 40px; height: 40px; border-radius: 8px; object-fit: cover; background: #1b1d1f; display: inline-flex; align-items: center; justify-content: center; flex: none; font-size: 0.8rem; }
 .corp-logo.large { width: 72px; height: 72px; font-size: 1.1rem; }
