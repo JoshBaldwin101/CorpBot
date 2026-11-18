@@ -27,7 +27,7 @@ const PHRASES = [
   "Nitro subscription is not a deductible business expense.",
   "The board has authorized a strategic acquisition of your e-girl.",
   "I used my company card to buy a new profile decoration.",
-  "Our CEO is like 17, we're cooked.",
+  "The average age of the board is 17, we're cooked.",
   "This meeting could have been a ping.",
   "Voting for the server admins compensation packages starts tomorrow.",
   "Your shitpost has been recorded by management.",
