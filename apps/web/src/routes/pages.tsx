@@ -356,7 +356,7 @@ export function Settings() {
   if (!form) return <div className="skeleton" />;
   return (
     <section className="narrow">
-      <h1>Wage</h1>
+      <h1>Settings</h1>
       <p className="lede">These numbers are what /work pays in this server, starting with the next command.</p>
       <form
         onSubmit={(event) => {

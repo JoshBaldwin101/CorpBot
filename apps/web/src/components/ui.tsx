@@ -116,7 +116,7 @@ export function ProfileMenu({
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
         <DropdownMenu.Content className="menu" align="end">
-          {settingsTo ? <DropdownMenu.Item onSelect={() => navigate(settingsTo)}>Wage</DropdownMenu.Item> : null}
+          {settingsTo ? <DropdownMenu.Item onSelect={() => navigate(settingsTo)}>Settings</DropdownMenu.Item> : null}
           <DropdownMenu.Item onSelect={onLogout}>Sign out</DropdownMenu.Item>
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
