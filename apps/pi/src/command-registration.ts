@@ -65,6 +65,16 @@ export function readRegisteredCommands(value: unknown): RegisteredCommand[] {
   });
 }
 
+export const LEGACY_COMMAND_NAMES = ["company"] as const;
+
+export function planLegacyRemoval(commands: readonly RegisteredCommand[], applicationId: string): RegisteredCommand[] {
+  return commands.filter(
+    (command) =>
+      (LEGACY_COMMAND_NAMES as readonly string[]).includes(command.name) &&
+      (command.applicationId === null || command.applicationId === applicationId),
+  );
+}
+
 export function planGuildDuplicateRemoval(
   globalCommands: readonly RegisteredCommand[],
   guildCommands: readonly RegisteredCommand[],

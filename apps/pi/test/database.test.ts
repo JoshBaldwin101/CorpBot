@@ -22,7 +22,7 @@ describe("sqlite", () => {
     expect(Number(sqlite.pragma("synchronous", { simple: true }))).toBe(2);
     const first = migrate(sqlite, defaultMigrationsDir());
     const second = migrate(sqlite, defaultMigrationsDir());
-    expect(first).toEqual(["0001_init.sql", "0002_session_avatar.sql"]);
+    expect(first).toEqual(["0001_init.sql", "0002_session_avatar.sql", "0003_corporation_incorporation.sql"]);
     expect(second).toEqual([]);
     sqlite.prepare("INSERT INTO guilds (guild_id, status, installed_at, name) VALUES ('100000000000000009', 'pending_setup', ?, 'Backup')").run(new Date().toISOString());
     const backupDir = join(dir, "backups");

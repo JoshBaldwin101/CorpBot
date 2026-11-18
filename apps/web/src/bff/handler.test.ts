@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { isAllowed } from "./allowlist.js";
+import { isAllowed, publicationAction, toPiPath } from "./allowlist.js";
 import { handleApi, type BffDeps, type OauthTxn } from "./handler.js";
-import { readCookies, signJson, type BffEnv } from "./http.js";
+import { readCookies, signJson, verifyJson, type BffEnv } from "./http.js";
 
 const env: BffEnv = {
   piBaseUrl: "https://api.corpbot.app",
@@ -160,5 +160,36 @@ describe("bff boundary", () => {
     expect(rejected.status).toBe(404);
     expect(calls).toHaveLength(1);
     expect(isAllowed("POST", "/api/guilds/100000000000000001/overview/history")).toBe(false);
+  });
+
+  it("keeps a corporation path through sign-in and serves a logo without sniffing", async () => {
+    const next = "/app/100000000000000001/corporations/c0123456789abcdef01234567";
+    const start = await handleApi(new Request(`https://corpbot.app/api/auth/discord/start?next=${encodeURIComponent(next)}`), deps(async () => new Response("{}")));
+    const started = readCookies(start.headers.getSetCookie?.().find((cookie) => cookie.startsWith("corpbot_oauth=")) ?? "");
+    expect(verifyJson<OauthTxn>(started.corpbot_oauth ?? "", env.sessionSecret)?.next).toBe(next);
+    const rejected = await handleApi(
+      new Request("https://corpbot.app/api/auth/discord/start?next=https://evil.example/app"),
+      deps(async () => new Response("{}")),
+    );
+    const dropped = readCookies(rejected.headers.getSetCookie?.().find((cookie) => cookie.startsWith("corpbot_oauth=")) ?? "");
+    expect(verifyJson<OauthTxn>(dropped.corpbot_oauth ?? "", env.sessionSecret)?.next).toBeUndefined();
+
+    const png = Uint8Array.from([137, 80, 78, 71]);
+    const logo = await handleApi(
+      new Request("https://corpbot.app/api/guilds/100000000000000001/corporations/c0123456789abcdef01234567/logo?v=l0123456789abcdef01234567", {
+        headers: { cookie: "corpbot_session=raw-session" },
+      }),
+      deps(async () => new Response(png, { status: 200, headers: { "content-type": "image/png" } })),
+    );
+    expect(logo.status).toBe(200);
+    expect(logo.headers.get("content-type")).toBe("image/png");
+    expect(logo.headers.get("cache-control")).toContain("immutable");
+    expect(logo.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(new Uint8Array(await logo.arrayBuffer())).toEqual(png);
+    expect(toPiPath("/api/guilds/100000000000000001/corporations", new URLSearchParams("q=Acme"))).toBe(
+      "/v1/guilds/100000000000000001/corporations?q=Acme",
+    );
+    expect(publicationAction({ action: "retry", note: "no" })).toEqual({ action: "retry" });
+    expect(publicationAction({ action: "delete" })).toBeNull();
   });
 });

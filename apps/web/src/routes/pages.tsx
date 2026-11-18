@@ -1,10 +1,12 @@
 import {
   companyDetailSchema,
   companyListSchema,
+  forumListSchema,
   formatChangePercent,
   formatChartTime,
   formatMoney,
   formatSignedMoney,
+  publicationListSchema,
   overviewHistorySchema,
   overviewSchema,
   parseGuildSettings,
@@ -241,11 +243,21 @@ export function Companies() {
   const { guildId = "" } = useParams();
   const { guilds } = useShell();
   const guild = guilds.find((item) => item.id === guildId);
+  const [query, setQuery] = useState("");
+  const search = query.trim();
   const state = useGet<{
     moneyUnit: "usd" | "custom";
     currencySymbol: string;
-    companies: { id: string; name: string; treasury: number; isCeo: boolean; memberCount: number }[];
-  }>(guild?.botInstalled ? `/api/guilds/${guildId}/companies` : null);
+    companies: {
+      id: string;
+      name: string;
+      treasury: number;
+      isCeo: boolean;
+      memberCount: number;
+      logoVersion: string | null;
+      listingStatus: "private" | "public";
+    }[];
+  }>(guild?.botInstalled ? `/api/guilds/${guildId}/corporations${search ? `?q=${encodeURIComponent(search)}` : ""}` : null);
   if (!guild?.botInstalled) return <Install name={guild?.name ?? "This server"} inviteUrl={null} />;
   if (state.loading && !state.data) return <div className="skeleton" />;
   if (state.error || !state.data || !companyListSchema.safeParse(state.data).success) {
@@ -255,14 +267,30 @@ export function Companies() {
   return (
     <section className="narrow">
       <h1>Corporations</h1>
-      {listed.companies.length === 0 ? <p className="muted">No corporations yet. In Discord, use /company create.</p> : null}
+      <form
+        className="search"
+        onSubmit={(event) => {
+          event.preventDefault();
+        }}
+      >
+        <label className="field">
+          <span>Search this server</span>
+          <input type="search" value={query} maxLength={40} onChange={(event) => setQuery(event.target.value)} />
+        </label>
+      </form>
+      {listed.companies.length === 0 ? (
+        <p className="muted">{search ? "No corporation matches that name." : "No corporations yet. In Discord, use /corporation create."}</p>
+      ) : null}
       {listed.companies.map((company) => (
-        <Link className="row" key={company.id} to={`/app/${guildId}/companies/${company.id}`}>
-          <div>
+        <Link className="row" key={company.id} to={`/app/${guildId}/corporations/${company.id}`}>
+          <Logo guildId={guildId} companyId={company.id} name={company.name} version={company.logoVersion} />
+          <div className="grow">
             <strong>{company.name}</strong>
             <div className="muted">
+              {company.listingStatus === "public" ? "Publicly listed" : "Privately held"}
+              {" · "}
               {company.memberCount} {company.memberCount === 1 ? "member" : "members"}
-              {company.isCeo ? " · CEO" : ""}
+              {company.isCeo ? " · Chief executive" : ""}
             </div>
           </div>
           <span>{formatMoney(company.treasury, listed.moneyUnit, listed.currencySymbol)}</span>
@@ -274,25 +302,37 @@ export function Companies() {
 
 export function CompanyPage() {
   const { guildId = "", companyId = "" } = useParams();
-  const state = useGet<CompanyDetail>(`/api/guilds/${guildId}/companies/${companyId}`);
+  const state = useGet<CompanyDetail>(`/api/guilds/${guildId}/corporations/${companyId}`);
   if (state.loading && !state.data) return <div className="skeleton" />;
   if (state.error || !state.data || !companyDetailSchema.safeParse(state.data).success) {
-    return <StateMessage title="That company is not in this server.">{state.error}</StateMessage>;
+    return <StateMessage title="That corporation is not in this server.">{state.error}</StateMessage>;
   }
   const company = state.data;
   return (
     <section className="narrow">
       <p className="muted">{company.isCeo ? "Chief executive" : company.joined ? "Employee" : "Corporation"}</p>
-      <h1>{company.name}</h1>
+      <div className="identity">
+        <Logo guildId={guildId} companyId={company.id} name={company.name} version={company.logoVersion} large />
+        <h1>{company.name}</h1>
+      </div>
+      <p className="muted">{company.listingStatus === "public" ? "Publicly listed" : "Privately held"}. Private here means the shares are not listed.</p>
+      {company.intro ? <p>{company.intro}</p> : null}
       <Money amount={company.treasury} unit={company.moneyUnit} symbol={company.currencySymbol} />
       <p className="muted">
-        CEO {company.ceoName}. Founder holds {company.founderShares} of {company.issuedShares} common shares.
+        Chief executive {company.ceoName}. Founder holds {company.founderShares} of {company.issuedShares} common shares.
       </p>
+      {company.threadUrl ? (
+        <p>
+          <a href={company.threadUrl}>Discord listing</a>
+        </p>
+      ) : (
+        <p className="muted">{publicationLabel(company.publicationState)}</p>
+      )}
       <h2 className="section">Members</h2>
       {company.members.map((member) => (
         <div className="row" key={member.userId}>
           <strong>{member.name}</strong>
-          <span className="muted">{member.userId === company.ceoUserId ? "CEO" : "Member"}</span>
+          <span className="muted">{member.userId === company.ceoUserId ? "Chief executive" : "Member"}</span>
         </div>
       ))}
     </section>
@@ -359,6 +399,22 @@ export function Settings() {
           <span>Symbol</span>
           <input type="text" value={form.currencySymbol} maxLength={8} onChange={(event) => setForm({ ...form, currencySymbol: event.target.value })} />
         </label>
+        <h2 className="section">Incorporation</h2>
+        <p className="lede">Filing fee and opening capital are whole units of this server's currency. Zero is allowed. A new corporation is not posted to Discord until a forum is set.</p>
+        <label className="field">
+          <span>Filing fee</span>
+          <input type="number" value={form.filingFee} min={0} onChange={(event) => setForm({ ...form, filingFee: Number(event.target.value) })} />
+        </label>
+        <label className="field">
+          <span>Minimum starting capital</span>
+          <input
+            type="number"
+            value={form.minStartingCapital}
+            min={0}
+            onChange={(event) => setForm({ ...form, minStartingCapital: Number(event.target.value) })}
+          />
+        </label>
+        <ForumField guildId={guildId} value={form.forumChannelId} onChange={(forumChannelId) => setForm({ ...form, forumChannelId })} />
         <label className="field check">
           <input type="checkbox" checked={form.workEnabled} onChange={(event) => setForm({ ...form, workEnabled: event.target.checked })} />
           <span>Work enabled</span>
@@ -369,15 +425,152 @@ export function Settings() {
         </label>
         <label className="field check">
           <input type="checkbox" checked={form.companiesEnabled} onChange={(event) => setForm({ ...form, companiesEnabled: event.target.checked })} />
-          <span>New companies enabled</span>
+          <span>New corporations enabled</span>
         </label>
         {message ? <p className={message.startsWith("Saved") ? "gain" : "loss"}>{message}</p> : null}
         <button className="pill" type="submit" disabled={saving}>
           {saving ? "Saving" : "Save"}
         </button>
       </form>
+      <Publications guildId={guildId} />
     </section>
   );
+}
+
+function ForumField({ guildId, value, onChange }: { guildId: string; value: string | null; onChange: (value: string | null) => void }) {
+  const forums = useGet<{ forums: { id: string; name: string; suitable: boolean; reason: string | null }[] }>(`/api/guilds/${guildId}/forums`);
+  const parsed = forums.data && forumListSchema.safeParse(forums.data).success ? forums.data : null;
+  return (
+    <label className="field">
+      <span>Discord forum</span>
+      <select value={value ?? ""} onChange={(event) => onChange(event.target.value || null)}>
+        <option value="">Publication off</option>
+        {(parsed?.forums ?? []).map((forum) => (
+          <option key={forum.id} value={forum.id} disabled={!forum.suitable && forum.id !== value}>
+            {forum.name}
+            {forum.suitable ? "" : " (unavailable)"}
+          </option>
+        ))}
+      </select>
+      {value ? (
+        <span>Use Gallery View on that forum so a logo shows on the card.</span>
+      ) : (
+        <span>Discord publication is off. New corporations stay on the website until you choose a forum.</span>
+      )}
+      {parsed?.forums.find((forum) => forum.id === value && !forum.suitable)?.reason ? (
+        <span>{parsed.forums.find((forum) => forum.id === value)?.reason}</span>
+      ) : null}
+    </label>
+  );
+}
+
+function Publications({ guildId }: { guildId: string }) {
+  const state = useGet<{ publications: { companyId: string; name: string; state: string; threadUrl: string | null; errorMessage: string | null }[] }>(
+    `/api/guilds/${guildId}/publications`,
+  );
+  const [note, setNote] = useState<string | null>(null);
+  const [link, setLink] = useState<{ companyId: string; threadId: string; messageId: string } | null>(null);
+  const parsed = state.data && publicationListSchema.safeParse(state.data).success ? state.data : null;
+  if (!parsed) return null;
+  return (
+    <div>
+      <h2 className="section">Forum listings</h2>
+      <p className="muted">Changing the forum applies to future posts. A deleted or locked thread needs an explicit repair.</p>
+      {parsed.publications.map((item) => (
+        <div className="row" key={item.companyId}>
+          <div>
+            <strong>{item.name}</strong>
+            <div className="muted">
+              {publicationLabel(item.state)}
+              {item.errorMessage ? ` — ${item.errorMessage}` : ""}
+            </div>
+          </div>
+          <span className="actions">
+            {item.threadUrl ? <a href={item.threadUrl}>Open</a> : null}
+            <button
+              type="button"
+              className="linkish"
+              onClick={() => {
+                void apiSend(`/api/guilds/${guildId}/corporations/${item.companyId}/publication`, "POST", {
+                  action: item.state === "not_published" ? "publish" : "retry",
+                })
+                  .then(() => {
+                    setNote(`${item.name} is queued.`);
+                    state.reload();
+                  })
+                  .catch((error: unknown) => setNote(error instanceof Error ? error.message : "Not queued."));
+              }}
+            >
+              {item.state === "not_published" ? "Publish" : "Retry"}
+            </button>
+            <button
+              type="button"
+              className="linkish"
+              onClick={() => setLink({ companyId: item.companyId, threadId: "", messageId: "" })}
+            >
+              Link post
+            </button>
+          </span>
+        </div>
+      ))}
+      {link ? (
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            void apiSend(`/api/guilds/${guildId}/corporations/${link.companyId}/publication`, "POST", {
+              action: "link",
+              threadId: link.threadId,
+              messageId: link.messageId,
+            })
+              .then(() => {
+                setNote("Linked the existing post.");
+                setLink(null);
+                state.reload();
+              })
+              .catch((error: unknown) => setNote(error instanceof Error ? error.message : "Not linked."));
+          }}
+        >
+          <label className="field">
+            <span>Thread id</span>
+            <input value={link.threadId} onChange={(event) => setLink({ ...link, threadId: event.target.value })} />
+          </label>
+          <label className="field">
+            <span>Starter message id</span>
+            <input value={link.messageId} onChange={(event) => setLink({ ...link, messageId: event.target.value })} />
+          </label>
+          <button className="pill" type="submit">
+            Link
+          </button>
+        </form>
+      ) : null}
+      {note ? <p className="muted">{note}</p> : null}
+    </div>
+  );
+}
+
+function Logo({ guildId, companyId, name, version, large = false }: { guildId: string; companyId: string; name: string; version: string | null; large?: boolean }) {
+  if (!version) {
+    return (
+      <span className={large ? "corp-logo large" : "corp-logo"} aria-hidden="true">
+        {initials(name)}
+      </span>
+    );
+  }
+  return <img className={large ? "corp-logo large" : "corp-logo"} src={`/api/guilds/${guildId}/corporations/${companyId}/logo?v=${version}`} alt="" />;
+}
+
+function initials(name: string): string {
+  const parts = name.trim().split(/\s+/).slice(0, 2);
+  const letters = parts.map((part) => part[0] ?? "").join("");
+  return letters.toUpperCase() || "C";
+}
+
+function publicationLabel(state: string | null): string {
+  if (state === "published") return "Posted in the server forum.";
+  if (state === "pending" || state === "publishing") return "Discord publication is queued.";
+  if (state === "reconciling") return "CorpBot is checking whether the forum post already exists.";
+  if (state === "repair_required") return "The forum listing needs an admin to retry or link the existing post.";
+  return "Discord publication is off.";
 }
 
 function Install({ name, inviteUrl }: { name: string; inviteUrl: string | null }) {

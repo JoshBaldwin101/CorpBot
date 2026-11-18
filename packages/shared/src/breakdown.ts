@@ -3,6 +3,7 @@ export const CASH_MOVEMENTS = [
   { key: "received", label: "Payments received" },
   { key: "sent", label: "Payments sent" },
   { key: "deposits", label: "Deposits to corporations" },
+  { key: "founding", label: "Incorporation" },
   { key: "company_payments", label: "Payments from corporations" },
   { key: "other", label: "Other activity" },
 ] as const;
@@ -14,6 +15,7 @@ export function cashMovementKey(operation: string, delta: number): CashMovementK
   if (operation === "transfer" && delta > 0) return "received";
   if (operation === "transfer" && delta < 0) return "sent";
   if (operation === "company_deposit" && delta < 0) return "deposits";
+  if (operation === "corporation_founding" && delta < 0) return "founding";
   if (operation === "company_pay" && delta > 0) return "company_payments";
   return "other";
 }

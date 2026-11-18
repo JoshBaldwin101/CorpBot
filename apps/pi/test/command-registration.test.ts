@@ -4,6 +4,7 @@ import {
   otherInstalledApplications,
   parseRegisterScope,
   planGuildDuplicateRemoval,
+  planLegacyRemoval,
   readRegisteredCommands,
   type RegisteredCommand,
 } from "../src/command-registration.js";
@@ -64,6 +65,11 @@ describe("guild duplicate removal", () => {
       { id: "2", application_id: APP, name: "w", type: 1 },
     ]);
     expect(commands.map((entry) => entry.name)).toEqual(["work", "w"]);
+  });
+
+  it("removes a stale guild /company registration", () => {
+    const plan = planLegacyRemoval([command("old", "company"), command("kept", "corporation"), command("foreign", "company", 1, OTHER)], APP);
+    expect(plan.map((entry) => entry.id)).toEqual(["old"]);
   });
 
   it("lists integrations that are not this application", () => {

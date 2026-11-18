@@ -1,10 +1,15 @@
-import { ownershipPercent } from "@corpbot/shared";
+import { FOUNDING_SHARES, formatMoney, moneyUnitFor, ownershipPercent } from "@corpbot/shared";
+import { createHash } from "node:crypto";
 import type { SqliteDatabase } from "../db/connection.js";
 import { withImmediate } from "../db/tx.js";
 import { AppError } from "../errors.js";
 import { newId, nowIso, payloadHash } from "../ids.js";
+import { profilePath, threadUrl } from "../publish/message.js";
 import { accountBalance, postBalanced, readReceiptReplay, writeReceipt } from "./ledger.js";
+import { validateLogo } from "./logo.js";
 import { displayUser, walletId, type UniverseDomain } from "./universe.js";
+
+const DRAFT_TTL_MS = 10 * 60 * 1000;
 
 const RESERVED_NAMES = new Set(["corpbot", "corp inc", "corpinc", "system", "admin", "treasury", "corp"]);
 
@@ -15,7 +20,42 @@ export type CompanyCreated = {
   treasury: number;
   issuedShares: number;
   founderShares: number;
+  fee: number;
+  deposit: number;
+  profilePath: string;
+  publication: "pending" | "not_published";
 };
+
+export type ExpectedQuote = {
+  fee: number;
+  deposit: number;
+  forumChannelId: string | null;
+};
+
+export type FoundingPreview = {
+  name: string;
+  fee: number;
+  deposit: number;
+  total: number;
+  balance: number;
+  balanceAfter: number;
+  shortfall: number;
+  forumChannelId: string | null;
+  quoteHash: string;
+  currencySymbol: string;
+  currencyName: string;
+  foundingShares: number;
+};
+
+export class QuoteChangedError extends AppError {
+  readonly preview: FoundingPreview;
+
+  constructor(preview: FoundingPreview) {
+    super("QUOTE_CHANGED", "The filing terms changed. Confirm the new total.", 409);
+    this.name = "QuoteChangedError";
+    this.preview = preview;
+  }
+}
 
 type Person = { userId: string; username: string; globalName?: string | null; isBot?: boolean };
 
@@ -43,9 +83,9 @@ export function normalizeCompanyName(name: string): string {
 export function assertCompanyName(name: string): string {
   const display = name.trim().replace(/\s+/g, " ");
   if (display.length < 2 || display.length > 40 || hasControlCharacter(display)) {
-    throw new AppError("INVALID", "Company names must be 2 to 40 characters.", 422);
+    throw new AppError("INVALID", "Corporation names must be 2 to 40 characters.", 422);
   }
-  if (RESERVED_NAMES.has(display.toLowerCase())) throw new AppError("INVALID", "That company name is reserved.", 422);
+  if (RESERVED_NAMES.has(display.toLowerCase())) throw new AppError("INVALID", "That corporation name is reserved.", 422);
   return display;
 }
 
@@ -57,7 +97,7 @@ export function createCompanies(sqlite: SqliteDatabase, universe: UniverseDomain
     const byName = sqlite
       .prepare("SELECT * FROM companies WHERE guild_id = ? AND normalized_name = ?")
       .get(guildId, trimmed.toLowerCase()) as CompanyRow | undefined;
-    if (!byName) throw new AppError("NOT_FOUND", "That company is not in this server.", 404);
+    if (!byName) throw new AppError("NOT_FOUND", "That corporation is not in this server.", 404);
     return byName;
   }
 
@@ -67,23 +107,44 @@ export function createCompanies(sqlite: SqliteDatabase, universe: UniverseDomain
     }
   }
 
-  function create(input: { guildId: string; founder: Person; name: string; idempotencyKey: string }): CompanyCreated {
-    if (input.founder.isBot) throw new AppError("INVALID", "Bots cannot found a company.", 422);
+  function create(input: {
+    guildId: string;
+    founder: Person;
+    name: string;
+    idempotencyKey: string;
+    intro?: string;
+    deposit?: number;
+    logoId?: string | null;
+    draftId?: string;
+    expectedQuote?: ExpectedQuote;
+  }): CompanyCreated {
+    if (input.founder.isBot) throw new AppError("INVALID", "Bots cannot found a corporation.", 422);
     const display = assertCompanyName(input.name);
+    const intro = assertIntro(input.intro ?? "");
     const normalized = display.toLowerCase();
-    const hash = payloadHash({
-      op: "company.create",
-      guildId: input.guildId,
-      userId: input.founder.userId,
-      normalized,
-    });
+    const hash = input.draftId
+      ? payloadHash({ op: "company.create", guildId: input.guildId, userId: input.founder.userId, draftId: input.draftId })
+      : payloadHash({ op: "company.create", guildId: input.guildId, userId: input.founder.userId, normalized });
     return withImmediate(sqlite, () => {
       const replay = readReceiptReplay(sqlite, input.guildId, input.idempotencyKey, hash);
       if (replay) return replay as CompanyCreated;
       universe.ensureUniverseUnlocked(input.guildId);
       universe.ensurePersonUnlocked(input.guildId, input.founder.userId, input.founder.username, input.founder.globalName);
       const settings = universe.getSettingsUnlocked(input.guildId);
-      if (!settings.companiesEnabled) throw new AppError("FORBIDDEN", "Companies are turned off in this server.", 403);
+      if (!settings.companiesEnabled) throw new AppError("FORBIDDEN", "Corporations are turned off in this server.", 403);
+      const deposit = input.deposit ?? settings.minStartingCapital;
+      assertOpeningDeposit(deposit, settings.minStartingCapital);
+      const fee = settings.filingFee;
+      if (!Number.isSafeInteger(fee + deposit)) {
+        throw new AppError("INVALID", "That filing fee and deposit are too large together.", 422);
+      }
+      const forumChannelId = settings.forumChannelId;
+      if (
+        input.expectedQuote &&
+        (input.expectedQuote.fee !== fee || input.expectedQuote.deposit !== deposit || input.expectedQuote.forumChannelId !== forumChannelId)
+      ) {
+        throw new QuoteChangedError(buildPreview(input.guildId, input.founder.userId, display, fee, deposit, forumChannelId, settings));
+      }
       const companyId = newId("c");
       const timestamp = nowIso();
       try {
@@ -95,7 +156,7 @@ export function createCompanies(sqlite: SqliteDatabase, universe: UniverseDomain
           )
           .run(input.guildId, companyId, display, normalized, input.founder.userId, input.founder.userId, timestamp);
       } catch (error) {
-        if (isConstraint(error)) throw new AppError("CONFLICT", "A company with that name already exists.", 409);
+        if (isConstraint(error)) throw new AppError("CONFLICT", "A corporation with that name already exists.", 409);
         throw error;
       }
       sqlite
@@ -108,26 +169,47 @@ export function createCompanies(sqlite: SqliteDatabase, universe: UniverseDomain
       sqlite
         .prepare(
           `INSERT INTO company_share_classes (guild_id, id, company_id, class_name, issued, authorized_max)
-           VALUES (?, ?, ?, 'common', 100, NULL)`,
+           VALUES (?, ?, ?, 'common', ?, NULL)`,
         )
-        .run(input.guildId, shareClassId, companyId);
+        .run(input.guildId, shareClassId, companyId, FOUNDING_SHARES);
       sqlite
         .prepare(
           `INSERT INTO share_holdings (
             guild_id, id, company_id, share_class_id, holder_type, holder_user_id, holder_company_id, shares
-          ) VALUES (?, ?, ?, ?, 'user', ?, NULL, 100)`,
+          ) VALUES (?, ?, ?, ?, 'user', ?, NULL, ?)`,
         )
-        .run(input.guildId, newId("h"), companyId, shareClassId, input.founder.userId);
+        .run(input.guildId, newId("h"), companyId, shareClassId, input.founder.userId, FOUNDING_SHARES);
       sqlite
         .prepare(
           `INSERT INTO accounts (guild_id, id, kind, owner_user_id, owner_company_id, balance)
            VALUES (?, ?, 'company_treasury', NULL, ?, 0)`,
         )
         .run(input.guildId, treasuryId(companyId), companyId);
-      const issued = (
+      if (input.logoId) {
         sqlite
-          .prepare("SELECT issued FROM company_share_classes WHERE guild_id = ? AND company_id = ?")
-          .get(input.guildId, companyId) as { issued: number }
+          .prepare("UPDATE corporation_logos SET company_id = ? WHERE guild_id = ? AND id = ? AND company_id IS NULL")
+          .run(companyId, input.guildId, input.logoId);
+      }
+      sqlite
+        .prepare(
+          `INSERT INTO corporation_profiles (guild_id, company_id, intro, logo_id, revision, updated_by, updated_at)
+           VALUES (?, ?, ?, ?, 1, ?, ?)`,
+        )
+        .run(input.guildId, companyId, intro, input.logoId ?? null, input.founder.userId, timestamp);
+      const publication = forumChannelId ? "pending" : "not_published";
+      if (forumChannelId) {
+        sqlite
+          .prepare(
+            `INSERT INTO corporation_publications (
+              guild_id, company_id, forum_channel_id, state, published_revision, attempts, updated_at
+            ) VALUES (?, ?, ?, 'pending', 0, 0, ?)`,
+          )
+          .run(input.guildId, companyId, forumChannelId, timestamp);
+      }
+      const issued = (
+        sqlite.prepare("SELECT issued FROM company_share_classes WHERE guild_id = ? AND company_id = ?").get(input.guildId, companyId) as {
+          issued: number;
+        }
       ).issued;
       const held = (
         sqlite.prepare("SELECT COALESCE(SUM(shares), 0) AS shares FROM share_holdings WHERE guild_id = ? AND company_id = ?").get(
@@ -135,14 +217,50 @@ export function createCompanies(sqlite: SqliteDatabase, universe: UniverseDomain
           companyId,
         ) as { shares: number }
       ).shares;
-      if (issued !== 100 || held !== 100) throw new AppError("INVALID", "Share issuance did not balance.", 422);
+      if (issued !== FOUNDING_SHARES || held !== FOUNDING_SHARES) throw new AppError("INVALID", "Share issuance did not balance.", 422);
+      const wallet = walletId(input.founder.userId);
+      const total = fee + deposit;
+      if (total > 0) {
+        const entries = [{ accountId: wallet, delta: -total }];
+        if (fee > 0) entries.push({ accountId: "sys_sink", delta: fee });
+        if (deposit > 0) entries.push({ accountId: treasuryId(companyId), delta: deposit });
+        try {
+          postBalanced(sqlite, {
+            guildId: input.guildId,
+            idempotencyKey: input.idempotencyKey,
+            payloadHash: hash,
+            actorUserId: input.founder.userId,
+            operationType: "corporation_founding",
+            createdAt: timestamp,
+            context: { companyName: display, companyId, fee, deposit },
+            entries,
+            result: { companyId, name: display, fee, deposit },
+          });
+        } catch (error) {
+          if (error instanceof AppError && error.code === "INSUFFICIENT_FUNDS") {
+            const balance = accountBalance(sqlite, input.guildId, wallet);
+            const shortfall = total - balance;
+            const unit = moneyUnitFor(settings.currencyName, settings.currencySymbol);
+            throw new AppError(
+              "INSUFFICIENT_FUNDS",
+              `You are short ${formatMoney(shortfall, unit, settings.currencySymbol)}. Nothing was charged.`,
+              409,
+            );
+          }
+          throw error;
+        }
+      }
       const result: CompanyCreated = {
         companyId,
         name: display,
         ceoUserId: input.founder.userId,
-        treasury: 0,
-        issuedShares: 100,
-        founderShares: 100,
+        treasury: deposit,
+        issuedShares: FOUNDING_SHARES,
+        founderShares: FOUNDING_SHARES,
+        fee,
+        deposit,
+        profilePath: profilePath(input.guildId, companyId),
+        publication,
       };
       sqlite
         .prepare(
@@ -161,7 +279,7 @@ export function createCompanies(sqlite: SqliteDatabase, universe: UniverseDomain
     joined: boolean;
     already?: boolean;
   } {
-    if (input.person.isBot) throw new AppError("INVALID", "Bots cannot join a company.", 422);
+    if (input.person.isBot) throw new AppError("INVALID", "Bots cannot join a corporation.", 422);
     const hash = payloadHash({ op: "company.join", guildId: input.guildId, userId: input.person.userId, company: normalizeCompanyName(input.company) });
     return withImmediate(sqlite, () => {
       const replay = readReceiptReplay(sqlite, input.guildId, input.idempotencyKey, hash);
@@ -169,7 +287,7 @@ export function createCompanies(sqlite: SqliteDatabase, universe: UniverseDomain
       universe.ensureUniverseUnlocked(input.guildId);
       universe.ensurePersonUnlocked(input.guildId, input.person.userId, input.person.username, input.person.globalName);
       const settings = universe.getSettingsUnlocked(input.guildId);
-      if (!settings.companiesEnabled) throw new AppError("FORBIDDEN", "Companies are turned off in this server.", 403);
+      if (!settings.companiesEnabled) throw new AppError("FORBIDDEN", "Corporations are turned off in this server.", 403);
       const company = resolve(input.guildId, input.company);
       const active = sqlite
         .prepare(
@@ -197,14 +315,14 @@ export function createCompanies(sqlite: SqliteDatabase, universe: UniverseDomain
       if (replay) return replay as { companyId: string; name: string; left: boolean };
       const company = resolve(input.guildId, input.company);
       if (company.ceo_user_id === input.person.userId) {
-        throw new AppError("CONFLICT", "The CEO cannot leave. That office has to be transferred first.", 409);
+        throw new AppError("CONFLICT", "The chief executive cannot leave. That office has to be transferred first.", 409);
       }
       const active = sqlite
         .prepare(
           "SELECT id FROM company_memberships WHERE guild_id = ? AND company_id = ? AND user_id = ? AND status = 'active'",
         )
         .get(input.guildId, company.id, input.person.userId) as { id: string } | undefined;
-      if (!active) throw new AppError("NOT_FOUND", "You do not work at that company.", 404);
+      if (!active) throw new AppError("NOT_FOUND", "You do not work at that corporation.", 404);
       sqlite
         .prepare("UPDATE company_memberships SET status = 'left', left_at = ? WHERE guild_id = ? AND id = ?")
         .run(nowIso(), input.guildId, active.id);
@@ -278,7 +396,7 @@ export function createCompanies(sqlite: SqliteDatabase, universe: UniverseDomain
       universe.ensurePersonUnlocked(input.guildId, input.recipient.userId, input.recipient.username, input.recipient.globalName);
       const company = resolve(input.guildId, input.company);
       if (company.ceo_user_id !== input.actor.userId) {
-        throw new AppError("FORBIDDEN", "Only the CEO can pay from this treasury.", 403);
+        throw new AppError("FORBIDDEN", "Only the chief executive can pay from this treasury.", 403);
       }
       const treasury = treasuryId(company.id);
       const wallet = walletId(input.recipient.userId);
@@ -337,19 +455,30 @@ export function createCompanies(sqlite: SqliteDatabase, universe: UniverseDomain
     return { status: "ok" as const, items: ranked.slice(0, 50), total: ranked.length };
   }
 
-  function list(guildId: string, viewerUserId: string) {
+  function list(guildId: string, viewerUserId: string, query = "") {
+    const trimmed = query.trim().replace(/\s+/g, " ").slice(0, 40).toLowerCase();
+    const pattern = `%${trimmed.replace(/[\\%_]/g, (character) => `\\${character}`)}%`;
     const rows = sqlite
       .prepare(
-        `SELECT id, name, ceo_user_id, founder_user_id
-         FROM companies WHERE guild_id = ? AND status = 'active' ORDER BY created_at, id`,
+        `SELECT id, name, ceo_user_id, founder_user_id, listing_status
+         FROM companies
+         WHERE guild_id = ? AND status = 'active'
+           AND (? = '' OR normalized_name LIKE ? ESCAPE '\\')
+         ORDER BY created_at, id`,
       )
-      .all(guildId) as { id: string; name: string; ceo_user_id: string; founder_user_id: string }[];
+      .all(guildId, trimmed, pattern) as {
+      id: string;
+      name: string;
+      ceo_user_id: string;
+      founder_user_id: string;
+      listing_status: string;
+    }[];
     return rows.map((row) => summarize(guildId, row, viewerUserId));
   }
 
   function detail(guildId: string, companyId: string, viewerUserId: string) {
     const row = sqlite.prepare("SELECT * FROM companies WHERE guild_id = ? AND id = ?").get(guildId, companyId) as CompanyRow | undefined;
-    if (!row || row.status !== "active") throw new AppError("NOT_FOUND", "That company is not in this server.", 404);
+    if (!row || row.status !== "active") throw new AppError("NOT_FOUND", "That corporation is not in this server.", 404);
     const members = sqlite
       .prepare(
         `SELECT user_id, joined_at FROM company_memberships
@@ -421,7 +550,7 @@ export function createCompanies(sqlite: SqliteDatabase, universe: UniverseDomain
 
   function summarize(
     guildId: string,
-    row: { id: string; name: string; ceo_user_id: string; founder_user_id: string },
+    row: { id: string; name: string; ceo_user_id: string; founder_user_id: string; listing_status?: string },
     viewerUserId: string,
   ) {
     const treasury = sqlite
@@ -444,6 +573,7 @@ export function createCompanies(sqlite: SqliteDatabase, universe: UniverseDomain
         )
         .get(guildId, row.id, viewerUserId),
     );
+    const identity = identityOf(guildId, row.id);
     return {
       id: row.id,
       name: row.name,
@@ -454,6 +584,12 @@ export function createCompanies(sqlite: SqliteDatabase, universe: UniverseDomain
       joined,
       isCeo: row.ceo_user_id === viewerUserId,
       founderShares: founderShares?.shares ?? 0,
+      intro: identity.intro,
+      logoVersion: identity.logoVersion,
+      threadUrl: identity.threadUrl,
+      publicationState: identity.publicationState,
+      publicationError: identity.publicationError,
+      listingStatus: row.listing_status === "public" ? "public" : "private",
     };
   }
 
@@ -461,10 +597,471 @@ export function createCompanies(sqlite: SqliteDatabase, universe: UniverseDomain
     const row = sqlite.prepare("SELECT name FROM companies WHERE guild_id = ? AND id = ?").get(guildId, companyId) as
       | { name: string }
       | undefined;
-    return row?.name ?? "Company";
+    return row?.name ?? "Corporation";
   }
 
-  return { create, join, leave, deposit, pay, list, listForViewer, detail, members, resolve };
+  function identityOf(guildId: string, companyId: string) {
+    const profile = sqlite
+      .prepare("SELECT intro, logo_id FROM corporation_profiles WHERE guild_id = ? AND company_id = ?")
+      .get(guildId, companyId) as { intro: string; logo_id: string | null } | undefined;
+    const publication = sqlite
+      .prepare("SELECT state, thread_id, error_message FROM corporation_publications WHERE guild_id = ? AND company_id = ?")
+      .get(guildId, companyId) as { state: string; thread_id: string | null; error_message: string | null } | undefined;
+    return {
+      intro: profile?.intro ?? "",
+      logoVersion: profile?.logo_id ?? null,
+      threadUrl: threadUrl(guildId, publication?.thread_id ?? null),
+      publicationState: publication?.state ?? null,
+      publicationError: publication?.error_message ?? null,
+    };
+  }
+
+  function walletOrZero(guildId: string, userId: string): number {
+    const row = sqlite.prepare("SELECT balance FROM accounts WHERE guild_id = ? AND id = ?").get(guildId, walletId(userId)) as
+      | { balance: number }
+      | undefined;
+    return row?.balance ?? 0;
+  }
+
+  function buildPreview(
+    guildId: string,
+    userId: string,
+    name: string,
+    fee: number,
+    deposit: number,
+    forumChannelId: string | null,
+    settings: { currencyName: string; currencySymbol: string },
+  ): FoundingPreview {
+    const total = fee + deposit;
+    const balance = walletOrZero(guildId, userId);
+    return {
+      name,
+      fee,
+      deposit,
+      total,
+      balance,
+      balanceAfter: balance - total,
+      shortfall: balance >= total ? 0 : total - balance,
+      forumChannelId,
+      quoteHash: payloadHash({
+        op: "corporation.quote",
+        guildId,
+        name: normalizeCompanyName(name),
+        fee,
+        deposit,
+        forumChannelId,
+      }),
+      currencySymbol: settings.currencySymbol,
+      currencyName: settings.currencyName,
+      foundingShares: FOUNDING_SHARES,
+    };
+  }
+
+  function quote(input: { guildId: string; userId: string; name: string; deposit?: number }): FoundingPreview {
+    const display = assertCompanyName(input.name);
+    const settings = universe.getSettings(input.guildId);
+    const deposit = input.deposit ?? settings.minStartingCapital;
+    assertOpeningDeposit(deposit, settings.minStartingCapital);
+    if (!Number.isSafeInteger(settings.filingFee + deposit)) {
+      throw new AppError("INVALID", "That filing fee and deposit are too large together.", 422);
+    }
+    return buildPreview(input.guildId, input.userId, display, settings.filingFee, deposit, settings.forumChannelId, settings);
+  }
+
+  function storeLogo(guildId: string, logo: { bytes: Buffer; contentType: string; width: number; height: number }, companyId: string | null): string {
+    const id = newId("l");
+    sqlite
+      .prepare(
+        `INSERT INTO corporation_logos (guild_id, id, company_id, bytes, content_type, width, height, sha256, size, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        guildId,
+        id,
+        companyId,
+        logo.bytes,
+        logo.contentType,
+        logo.width,
+        logo.height,
+        createHash("sha256").update(logo.bytes).digest("hex"),
+        logo.bytes.length,
+        nowIso(),
+      );
+    return id;
+  }
+
+  async function openDraft(input: { guildId: string; founder: Person; name: string; intro?: string; deposit?: number; logo?: Buffer | null }) {
+    if (input.founder.isBot) throw new AppError("INVALID", "Bots cannot found a corporation.", 422);
+    const display = assertCompanyName(input.name);
+    const intro = assertIntro(input.intro ?? "");
+    const logo = input.logo && input.logo.length > 0 ? await validateLogo(input.logo) : null;
+    return withImmediate(sqlite, () => {
+      universe.ensureUniverseUnlocked(input.guildId);
+      const settings = universe.getSettingsUnlocked(input.guildId);
+      if (!settings.companiesEnabled) throw new AppError("FORBIDDEN", "Corporations are turned off in this server.", 403);
+      const deposit = input.deposit ?? settings.minStartingCapital;
+      const preview = buildPreview(
+        input.guildId,
+        input.founder.userId,
+        display,
+        settings.filingFee,
+        (() => {
+          assertOpeningDeposit(deposit, settings.minStartingCapital);
+          if (!Number.isSafeInteger(settings.filingFee + deposit)) {
+            throw new AppError("INVALID", "That filing fee and deposit are too large together.", 422);
+          }
+          return deposit;
+        })(),
+        settings.forumChannelId,
+        settings,
+      );
+      const previous = sqlite
+        .prepare("SELECT id, logo_id FROM incorporation_drafts WHERE guild_id = ? AND user_id = ? AND status = 'open'")
+        .all(input.guildId, input.founder.userId) as { id: string; logo_id: string | null }[];
+      sqlite
+        .prepare("UPDATE incorporation_drafts SET status = 'cancelled' WHERE guild_id = ? AND user_id = ? AND status = 'open'")
+        .run(input.guildId, input.founder.userId);
+      for (const draft of previous) {
+        if (draft.logo_id) {
+          sqlite.prepare("DELETE FROM corporation_logos WHERE guild_id = ? AND id = ? AND company_id IS NULL").run(input.guildId, draft.logo_id);
+        }
+      }
+      const logoId = logo ? storeLogo(input.guildId, logo, null) : null;
+      const draftId = newId("d");
+      const timestamp = nowIso();
+      const expiresAt = new Date(Date.now() + DRAFT_TTL_MS).toISOString();
+      sqlite
+        .prepare(
+          `INSERT INTO incorporation_drafts (
+            guild_id, id, user_id, username, global_name, name, intro, deposit, logo_id, quote_hash, status, created_at, expires_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?)`,
+        )
+        .run(
+          input.guildId,
+          draftId,
+          input.founder.userId,
+          input.founder.username,
+          input.founder.globalName ?? null,
+          display,
+          intro,
+          preview.deposit,
+          logoId,
+          preview.quoteHash,
+          timestamp,
+          expiresAt,
+        );
+      return { draftId, expiresAt, preview };
+    });
+  }
+
+  function cancelDraft(input: { guildId: string; userId: string; draftId: string }) {
+    return withImmediate(sqlite, () => {
+      const draft = loadDraft(input.guildId, input.draftId);
+      if (draft.user_id !== input.userId) throw new AppError("FORBIDDEN", "That confirmation belongs to someone else.", 403);
+      if (draft.status === "confirmed") throw new AppError("CONFLICT", "That corporation is already incorporated.", 409);
+      if (draft.status !== "cancelled") {
+        sqlite.prepare("UPDATE incorporation_drafts SET status = 'cancelled' WHERE guild_id = ? AND id = ?").run(input.guildId, input.draftId);
+        if (draft.logo_id) {
+          sqlite.prepare("DELETE FROM corporation_logos WHERE guild_id = ? AND id = ? AND company_id IS NULL").run(input.guildId, draft.logo_id);
+        }
+      }
+      return { cancelled: true };
+    });
+  }
+
+  function confirmDraft(input: { guildId: string; userId: string; draftId: string; quoteHash: string }): CompanyCreated {
+    const outcome = withImmediate(sqlite, () => {
+      const draft = loadDraft(input.guildId, input.draftId);
+      if (draft.user_id !== input.userId) throw new AppError("FORBIDDEN", "That confirmation belongs to someone else.", 403);
+      const hash = payloadHash({ op: "company.create", guildId: input.guildId, userId: draft.user_id, draftId: draft.id });
+      const replay = readReceiptReplay(sqlite, input.guildId, `incorporate:${draft.id}`, hash);
+      if (replay) return { kind: "created" as const, created: replay as CompanyCreated };
+      if (draft.status === "cancelled") throw new AppError("CONFLICT", "Incorporation was cancelled. Nothing was charged.", 409);
+      if (Date.parse(draft.expires_at) <= Date.now()) {
+        throw new AppError("CONFLICT", "That preview expired. Nothing was charged.", 409);
+      }
+      universe.ensureUniverseUnlocked(input.guildId);
+      const settings = universe.getSettingsUnlocked(input.guildId);
+      if (!settings.companiesEnabled) throw new AppError("FORBIDDEN", "Corporations are turned off in this server.", 403);
+      let deposit = draft.deposit;
+      if (deposit < settings.minStartingCapital) deposit = settings.minStartingCapital;
+      const preview = buildPreview(input.guildId, draft.user_id, draft.name, settings.filingFee, deposit, settings.forumChannelId, settings);
+      if (preview.quoteHash !== input.quoteHash) {
+        sqlite
+          .prepare("UPDATE incorporation_drafts SET deposit = ?, quote_hash = ? WHERE guild_id = ? AND id = ?")
+          .run(deposit, preview.quoteHash, input.guildId, draft.id);
+        return { kind: "requote" as const, preview };
+      }
+      const created = create({
+        guildId: input.guildId,
+        founder: { userId: draft.user_id, username: draft.username, globalName: draft.global_name },
+        name: draft.name,
+        intro: draft.intro,
+        deposit: draft.deposit,
+        logoId: draft.logo_id,
+        draftId: draft.id,
+        idempotencyKey: `incorporate:${draft.id}`,
+        expectedQuote: { fee: settings.filingFee, deposit: draft.deposit, forumChannelId: settings.forumChannelId },
+      });
+      sqlite.prepare("UPDATE incorporation_drafts SET status = 'confirmed' WHERE guild_id = ? AND id = ?").run(input.guildId, draft.id);
+      return { kind: "created" as const, created };
+    });
+    if (outcome.kind === "requote") throw new QuoteChangedError(outcome.preview);
+    return outcome.created;
+  }
+
+  function loadDraft(guildId: string, draftId: string) {
+    const draft = sqlite.prepare("SELECT * FROM incorporation_drafts WHERE guild_id = ? AND id = ?").get(guildId, draftId) as
+      | {
+          id: string;
+          user_id: string;
+          username: string;
+          global_name: string | null;
+          name: string;
+          intro: string;
+          deposit: number;
+          logo_id: string | null;
+          quote_hash: string;
+          status: string;
+          expires_at: string;
+        }
+      | undefined;
+    if (!draft) throw new AppError("NOT_FOUND", "That preview expired. Nothing was charged.", 404);
+    return draft;
+  }
+
+  async function updateProfile(input: { guildId: string; actorUserId: string; company: string; intro?: string; logo?: Buffer | null }) {
+    const logo = input.logo && input.logo.length > 0 ? await validateLogo(input.logo) : null;
+    const intro = input.intro === undefined ? undefined : assertIntro(input.intro);
+    if (intro === undefined && !logo) throw new AppError("INVALID", "Change the introduction or the logo.", 422);
+    return withImmediate(sqlite, () => {
+      const company = resolve(input.guildId, input.company);
+      assertCeo(company, input.actorUserId);
+      const timestamp = nowIso();
+      const logoId = logo ? storeLogo(input.guildId, logo, company.id) : null;
+      const existing = sqlite
+        .prepare("SELECT revision FROM corporation_profiles WHERE guild_id = ? AND company_id = ?")
+        .get(input.guildId, company.id) as { revision: number } | undefined;
+      if (!existing) {
+        sqlite
+          .prepare(
+            `INSERT INTO corporation_profiles (guild_id, company_id, intro, logo_id, revision, updated_by, updated_at)
+             VALUES (?, ?, ?, ?, 1, ?, ?)`,
+          )
+          .run(input.guildId, company.id, intro ?? "", logoId, input.actorUserId, timestamp);
+      } else if (logoId) {
+        sqlite
+          .prepare(
+            `UPDATE corporation_profiles
+             SET intro = COALESCE(?, intro), logo_id = ?, revision = revision + 1, updated_by = ?, updated_at = ?
+             WHERE guild_id = ? AND company_id = ?`,
+          )
+          .run(intro ?? null, logoId, input.actorUserId, timestamp, input.guildId, company.id);
+      } else {
+        sqlite
+          .prepare(
+            `UPDATE corporation_profiles
+             SET intro = ?, revision = revision + 1, updated_by = ?, updated_at = ?
+             WHERE guild_id = ? AND company_id = ?`,
+          )
+          .run(intro ?? "", input.actorUserId, timestamp, input.guildId, company.id);
+      }
+      enqueueProfile(input.guildId, company.id, timestamp);
+      return { companyId: company.id, name: company.name, revision: (existing?.revision ?? 0) + 1 };
+    });
+  }
+
+  function removeLogo(input: { guildId: string; actorUserId: string; company: string }) {
+    return withImmediate(sqlite, () => {
+      const company = resolve(input.guildId, input.company);
+      assertCeo(company, input.actorUserId);
+      const timestamp = nowIso();
+      const existing = sqlite
+        .prepare("SELECT revision FROM corporation_profiles WHERE guild_id = ? AND company_id = ?")
+        .get(input.guildId, company.id) as { revision: number } | undefined;
+      if (!existing) {
+        sqlite
+          .prepare(
+            `INSERT INTO corporation_profiles (guild_id, company_id, intro, logo_id, revision, updated_by, updated_at)
+             VALUES (?, ?, '', NULL, 1, ?, ?)`,
+          )
+          .run(input.guildId, company.id, input.actorUserId, timestamp);
+      } else {
+        sqlite
+          .prepare(
+            `UPDATE corporation_profiles
+             SET logo_id = NULL, revision = revision + 1, updated_by = ?, updated_at = ?
+             WHERE guild_id = ? AND company_id = ?`,
+          )
+          .run(input.actorUserId, timestamp, input.guildId, company.id);
+      }
+      enqueueProfile(input.guildId, company.id, timestamp);
+      return { companyId: company.id, name: company.name };
+    });
+  }
+
+  function assertCeo(company: CompanyRow, userId: string): void {
+    if (company.ceo_user_id !== userId) {
+      throw new AppError("FORBIDDEN", "Only the chief executive can change this corporation.", 403);
+    }
+  }
+
+  function enqueueProfile(guildId: string, companyId: string, timestamp: string): void {
+    const publication = sqlite
+      .prepare("SELECT state, thread_id FROM corporation_publications WHERE guild_id = ? AND company_id = ?")
+      .get(guildId, companyId) as { state: string; thread_id: string | null } | undefined;
+    if (!publication || publication.state === "repair_required" || publication.state === "not_published") return;
+    if (publication.state === "published") {
+      sqlite
+        .prepare(
+          `UPDATE corporation_publications
+           SET state = 'pending', error_code = NULL, error_message = NULL, next_attempt_at = NULL, updated_at = ?
+           WHERE guild_id = ? AND company_id = ?`,
+        )
+        .run(timestamp, guildId, companyId);
+    }
+  }
+
+  function requestPublish(input: { guildId: string; actorUserId: string; company: string; asAdmin: boolean }) {
+    return withImmediate(sqlite, () => {
+      const company = resolve(input.guildId, input.company);
+      if (!input.asAdmin) assertCeo(company, input.actorUserId);
+      const settings = universe.getSettingsUnlocked(input.guildId);
+      if (!settings.forumChannelId) throw new AppError("INVALID", "Set a forum before publishing this corporation.", 422);
+      const timestamp = nowIso();
+      const existing = sqlite
+        .prepare("SELECT state, thread_id, forum_channel_id FROM corporation_publications WHERE guild_id = ? AND company_id = ?")
+        .get(input.guildId, company.id) as { state: string; thread_id: string | null; forum_channel_id: string | null } | undefined;
+      if (!existing) {
+        sqlite
+          .prepare(
+            `INSERT INTO corporation_publications (
+              guild_id, company_id, forum_channel_id, state, published_revision, attempts, updated_at
+            ) VALUES (?, ?, ?, 'pending', 0, 0, ?)`,
+          )
+          .run(input.guildId, company.id, settings.forumChannelId, timestamp);
+        return { companyId: company.id, name: company.name, state: "pending" as const };
+      }
+      const forum = existing.thread_id ? existing.forum_channel_id : settings.forumChannelId;
+      const state = !existing.thread_id && (existing.state === "publishing" || existing.state === "reconciling") ? "reconciling" : "pending";
+      sqlite
+        .prepare(
+          `UPDATE corporation_publications
+           SET forum_channel_id = ?, state = ?, error_code = NULL, error_message = NULL,
+               lease_owner = NULL, lease_expires_at = NULL, next_attempt_at = NULL, updated_at = ?
+           WHERE guild_id = ? AND company_id = ?`,
+        )
+        .run(forum, state, timestamp, input.guildId, company.id);
+      return { companyId: company.id, name: company.name, state };
+    });
+  }
+
+  function linkPublication(input: { guildId: string; companyId: string; threadId: string; messageId: string; forumChannelId: string }) {
+    return withImmediate(sqlite, () => {
+      const company = resolve(input.guildId, input.companyId);
+      const profile = sqlite
+        .prepare("SELECT revision, logo_id FROM corporation_profiles WHERE guild_id = ? AND company_id = ?")
+        .get(input.guildId, company.id) as { revision: number; logo_id: string | null } | undefined;
+      const timestamp = nowIso();
+      const revision = profile?.revision ?? 0;
+      sqlite
+        .prepare(
+          `INSERT INTO corporation_publications (
+            guild_id, company_id, forum_channel_id, state, thread_id, starter_message_id, published_revision, published_logo_id, attempts, updated_at
+          ) VALUES (?, ?, ?, 'published', ?, ?, ?, ?, 0, ?)
+          ON CONFLICT(guild_id, company_id) DO UPDATE SET
+            forum_channel_id = excluded.forum_channel_id,
+            state = 'published',
+            thread_id = excluded.thread_id,
+            starter_message_id = excluded.starter_message_id,
+            published_revision = excluded.published_revision,
+            published_logo_id = excluded.published_logo_id,
+            error_code = NULL,
+            error_message = NULL,
+            lease_owner = NULL,
+            lease_expires_at = NULL,
+            next_attempt_at = NULL,
+            updated_at = excluded.updated_at`,
+        )
+        .run(input.guildId, company.id, input.forumChannelId, input.threadId, input.messageId, revision, profile?.logo_id ?? null, timestamp);
+      return { companyId: company.id, name: company.name, state: "published" as const };
+    });
+  }
+
+  function readLogo(guildId: string, companyId: string): { bytes: Buffer; contentType: string } | null {
+    const row = sqlite
+      .prepare(
+        `SELECT l.bytes AS bytes, l.content_type AS content_type
+         FROM corporation_profiles p
+         JOIN corporation_logos l ON l.guild_id = p.guild_id AND l.id = p.logo_id
+         WHERE p.guild_id = ? AND p.company_id = ?`,
+      )
+      .get(guildId, companyId) as { bytes: Buffer; content_type: string } | undefined;
+    if (!row) return null;
+    return { bytes: row.bytes, contentType: row.content_type };
+  }
+
+  function listPublications(guildId: string) {
+    const rows = sqlite
+      .prepare(
+        `SELECT c.id AS company_id, c.name AS name,
+                COALESCE(pub.state, 'not_published') AS state,
+                pub.thread_id AS thread_id,
+                pub.error_message AS error_message
+         FROM companies c
+         LEFT JOIN corporation_publications pub ON pub.guild_id = c.guild_id AND pub.company_id = c.id
+         WHERE c.guild_id = ? AND c.status = 'active'
+         ORDER BY c.name, c.id`,
+      )
+      .all(guildId) as { company_id: string; name: string; state: string; thread_id: string | null; error_message: string | null }[];
+    return rows.map((row) => ({
+      companyId: row.company_id,
+      name: row.name,
+      state: row.state,
+      threadUrl: threadUrl(guildId, row.thread_id),
+      errorMessage: row.error_message,
+    }));
+  }
+
+  return {
+    create,
+    join,
+    leave,
+    deposit,
+    pay,
+    list,
+    listForViewer,
+    detail,
+    members,
+    resolve,
+    quote,
+    openDraft,
+    cancelDraft,
+    confirmDraft,
+    updateProfile,
+    removeLogo,
+    requestPublish,
+    linkPublication,
+    readLogo,
+    listPublications,
+  };
+}
+
+function assertIntro(intro: string): string {
+  const display = intro.trim().replace(/\s+/g, " ");
+  if (display.length > 300 || hasControlCharacter(display)) {
+    throw new AppError("INVALID", "The introduction must be 300 characters or fewer.", 422);
+  }
+  return display;
+}
+
+function assertOpeningDeposit(deposit: number, minimum: number): void {
+  if (!Number.isSafeInteger(deposit) || deposit < 0) {
+    throw new AppError("INVALID", "The opening deposit must be a whole amount.", 422);
+  }
+  if (deposit < minimum) {
+    throw new AppError("INVALID", `The opening deposit must be at least ${minimum}.`, 422);
+  }
 }
 
 function compareHoldings(

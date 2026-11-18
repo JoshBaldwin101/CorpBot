@@ -1,6 +1,6 @@
 import { discordAvatarUrl, type GuildSummary, type Me, type PublicConfig } from "@corpbot/shared";
 import { createContext, useContext, useEffect } from "react";
-import { NavLink, Navigate, Outlet, useNavigate, useParams } from "react-router";
+import { NavLink, Navigate, Outlet, useLocation, useNavigate, useParams } from "react-router";
 import { Brand, ProfileMenu, ServerMenu, StateMessage } from "../components/ui";
 import { apiSend, useGet } from "../lib/api";
 import { forgetGuild, rememberGuild } from "../lib/guilds";
@@ -24,6 +24,7 @@ export function AppShell() {
   const guilds = useGet<{ guilds: GuildSummary[] }>("/api/guilds");
   const config = useGet<PublicConfig>("/api/config");
   const navigate = useNavigate();
+  const location = useLocation();
   const { guildId } = useParams();
   const knownGuilds = guilds.data?.guilds;
   const userId = me.data?.user.id;
@@ -38,7 +39,10 @@ export function AppShell() {
     if (current.botInstalled) rememberGuild(userId, guildId, localStorage);
   }, [current, guildId, knownGuilds, userId]);
 
-  if (me.status === 401 || guilds.status === 401) return <Navigate to="/?error=session" replace />;
+  if (me.status === 401 || guilds.status === 401) {
+    const next = encodeURIComponent(location.pathname);
+    return <Navigate to={`/?error=session&next=${next}`} replace />;
+  }
   if (me.loading || guilds.loading || !me.data || !guilds.data) {
     return (
       <div className="app">
@@ -81,7 +85,7 @@ export function AppShell() {
                   <NavLink to={`/app/${guildId}`} end className={({ isActive }) => (isActive ? "active" : "")}>
                     Overview
                   </NavLink>
-                  <NavLink to={`/app/${guildId}/companies`} className={({ isActive }) => (isActive ? "active" : "")}>
+                  <NavLink to={`/app/${guildId}/corporations`} className={({ isActive }) => (isActive ? "active" : "")}>
                     Corporations
                   </NavLink>
                 </>
@@ -109,7 +113,7 @@ export function AppShell() {
             <NavLink to={`/app/${guildId}`} end className={({ isActive }) => (isActive ? "active" : "")}>
               Overview
             </NavLink>
-            <NavLink to={`/app/${guildId}/companies`} className={({ isActive }) => (isActive ? "active" : "")}>
+            <NavLink to={`/app/${guildId}/corporations`} className={({ isActive }) => (isActive ? "active" : "")}>
               Corporations
             </NavLink>
           </nav>

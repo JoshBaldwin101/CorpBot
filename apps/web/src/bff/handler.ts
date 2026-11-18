@@ -1,5 +1,5 @@
 import { discordAvatarHash, discordInviteUrl } from "@corpbot/shared";
-import { isAllowed, normalizeApiPath, settingsPatch, toPiPath } from "./allowlist.js";
+import { isAllowed, normalizeApiPath, publicationAction, settingsPatch, toPiPath } from "./allowlist.js";
 import {
   clearCookie,
   codeChallenge,
@@ -17,7 +17,7 @@ import {
   type BffEnv,
 } from "./http.js";
 
-export type OauthTxn = { state: string; verifier: string; exp: number; origin: string };
+export type OauthTxn = { state: string; verifier: string; exp: number; origin: string; next?: string };
 
 export type BffDeps = {
   env: BffEnv;
@@ -60,13 +60,15 @@ async function health(deps: BffDeps): Promise<Response> {
 }
 
 function startLogin(request: Request, deps: BffDeps): Response {
+  const url = new URL(request.url);
   const origin = originFrom(request, deps.env);
   if (!origin || !deps.env.discordClientId || !deps.env.discordClientSecret || !deps.env.sessionSecret) {
     return json(503, unavailable("Sign-in is not configured."));
   }
   const state = randomToken(16);
   const verifier = randomToken(32);
-  const txn: OauthTxn = { state, verifier, exp: deps.now() + 10 * 60 * 1000, origin };
+  const next = safeNext(url.searchParams.get("next"));
+  const txn: OauthTxn = { state, verifier, exp: deps.now() + 10 * 60 * 1000, origin, ...(next ? { next } : {}) };
   const authorize = new URL("https://discord.com/oauth2/authorize");
   authorize.searchParams.set("response_type", "code");
   authorize.searchParams.set("client_id", deps.env.discordClientId);
@@ -138,7 +140,7 @@ async function finishLogin(request: Request, deps: BffDeps): Promise<Response> {
     },
   });
   if (created.status !== 200) return fail("upstream");
-  return redirect(`${txn.origin}/app`, [
+  return redirect(`${txn.origin}${safeNext(txn.next ?? null) ?? "/app"}`, [
     clearCookie("corpbot_oauth", secure),
     writeCookie(sessionCookieName(secure), raw, { maxAge: SESSION_SECONDS, httpOnly: true, secure }),
     writeCookie("corpbot_csrf", randomToken(18), { maxAge: SESSION_SECONDS, httpOnly: false, secure }),
@@ -155,7 +157,7 @@ async function logout(request: Request, deps: BffDeps): Promise<Response> {
 }
 
 async function proxy(request: Request, pathname: string, search: URLSearchParams, deps: BffDeps): Promise<Response> {
-  if (request.method === "PATCH") {
+  if (request.method === "PATCH" || request.method === "POST") {
     const denied = assertMutation(request, deps.env);
     if (denied) return denied;
   }
@@ -163,19 +165,49 @@ async function proxy(request: Request, pathname: string, search: URLSearchParams
   if (!hash) return json(401, { error: { code: "UNAUTHENTICATED", message: "Sign in required." } });
   const path = toPiPath(pathname, search);
   if (!path) return json(404, { error: { code: "NOT_FOUND", message: "Not found." } });
+  if (pathname.endsWith("/logo")) return proxyLogo(deps, path, hash);
   let body: unknown;
-  if (request.method === "PATCH") {
+  if (request.method === "PATCH" || request.method === "POST") {
     const text = await request.text();
     if (text.length > 65_536) return json(413, { error: { code: "INVALID", message: "That request is too large." } });
     try {
-      body = settingsPatch(text ? JSON.parse(text) : {});
+      const parsed = text ? JSON.parse(text) : {};
+      body = request.method === "POST" ? publicationAction(parsed) : settingsPatch(parsed);
     } catch {
       return json(422, { error: { code: "INVALID", message: "That request is not valid." } });
     }
-    if (!body) return json(422, { error: { code: "INVALID", message: "Settings must be an object." } });
+    if (!body) {
+      return json(422, {
+        error: { code: "INVALID", message: request.method === "POST" ? "That publication action is not valid." : "Settings must be an object." },
+      });
+    }
   }
   const upstream = await piFetch(deps, path, { method: request.method, sessionHash: hash, body });
   return json(upstream.status, upstream.body ?? { error: { code: "UNAVAILABLE", message: "The ledger is unreachable." } });
+}
+
+function safeNext(value: string | null): string | null {
+  if (!value || !value.startsWith("/app")) return null;
+  if (value.includes("\\") || value.includes("//") || value.includes("?") || value.includes("#")) return null;
+  if (!/^\/app(?:\/[0-9]{17,20}(?:\/(?:corporations|companies|settings|add-server)(?:\/[A-Za-z0-9]+)?)?)?$/.test(value)) return null;
+  return value;
+}
+
+async function proxyLogo(deps: BffDeps, path: string, sessionHash: string): Promise<Response> {
+  const upstream = await piFetchRaw(deps, path, sessionHash);
+  if (!upstream) return json(503, unavailable("The ledger is unreachable."));
+  const type = upstream.contentType;
+  if (!upstream.ok || !type.startsWith("image/")) {
+    return json(upstream.status, upstream.jsonBody ?? { error: { code: "NOT_FOUND", message: "That corporation has no logo." } });
+  }
+  return new Response(new Uint8Array(upstream.bytes), {
+    status: 200,
+    headers: {
+      "content-type": type,
+      "cache-control": "private, max-age=31536000, immutable",
+      "x-content-type-options": "nosniff",
+    },
+  });
 }
 
 function assertMutation(request: Request, env: BffEnv): Response | null {
@@ -203,6 +235,40 @@ function originFrom(request: Request, env: BffEnv): string | null {
   const url = new URL(request.url);
   const derived = `${url.protocol}//${url.host}`;
   return env.origins.includes(derived) ? derived : null;
+}
+
+async function piFetchRaw(
+  deps: BffDeps,
+  path: string,
+  sessionHash: string,
+): Promise<{ ok: boolean; status: number; contentType: string; bytes: Uint8Array; jsonBody: unknown } | null> {
+  if (!deps.env.piBaseUrl || !deps.env.piToken) return null;
+  const headers: Record<string, string> = { authorization: `Bearer ${deps.env.piToken}`, "x-session-hash": sessionHash };
+  if (deps.env.cfId && deps.env.cfSecret) {
+    headers["CF-Access-Client-Id"] = deps.env.cfId;
+    headers["CF-Access-Client-Secret"] = deps.env.cfSecret;
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  try {
+    const response = await deps.fetchImpl(`${deps.env.piBaseUrl}${path}`, { method: "GET", headers, signal: controller.signal, redirect: "manual" });
+    if (response.status >= 300 && response.status < 400) return null;
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    const contentType = response.headers.get("content-type") ?? "";
+    let jsonBody: unknown = null;
+    if (!contentType.startsWith("image/")) {
+      try {
+        jsonBody = bytes.length ? JSON.parse(new TextDecoder().decode(bytes)) : null;
+      } catch {
+        return null;
+      }
+    }
+    return { ok: response.ok, status: response.status, contentType, bytes, jsonBody };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 async function piFetch(

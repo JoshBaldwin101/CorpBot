@@ -1,8 +1,18 @@
-import { Route, Routes } from "react-router";
+import { Navigate, Route, Routes, useParams } from "react-router";
 import { Landing } from "./routes/Landing";
 import { DevOverview } from "./routes/dev-overview";
 import { AddServer, Companies, CompanyPage, GuildIndex, Overview, Settings } from "./routes/pages";
 import { AppShell } from "./routes/shell";
+
+function LegacyCompanies() {
+  const { guildId = "" } = useParams();
+  return <Navigate to={`/app/${guildId}/corporations`} replace />;
+}
+
+function LegacyCompany() {
+  const { guildId = "", companyId = "" } = useParams();
+  return <Navigate to={`/app/${guildId}/corporations/${companyId}`} replace />;
+}
 
 export function App() {
   return (
@@ -13,8 +23,10 @@ export function App() {
         <Route index element={<GuildIndex />} />
         <Route path="add-server" element={<AddServer />} />
         <Route path=":guildId" element={<Overview />} />
-        <Route path=":guildId/companies" element={<Companies />} />
-        <Route path=":guildId/companies/:companyId" element={<CompanyPage />} />
+        <Route path=":guildId/corporations" element={<Companies />} />
+        <Route path=":guildId/corporations/:companyId" element={<CompanyPage />} />
+        <Route path=":guildId/companies" element={<LegacyCompanies />} />
+        <Route path=":guildId/companies/:companyId" element={<LegacyCompany />} />
         <Route path=":guildId/settings" element={<Settings />} />
       </Route>
     </Routes>

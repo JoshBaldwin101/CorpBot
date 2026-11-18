@@ -372,12 +372,13 @@ export function createEconomy(sqlite: SqliteDatabase, universe: UniverseDomain) 
 }
 
 function historyLabel(operation: string, delta: number, context: Record<string, unknown>): string {
-  const company = typeof context.companyName === "string" ? context.companyName : "company";
+  const company = typeof context.companyName === "string" ? context.companyName : "corporation";
   const toName = typeof context.toName === "string" ? context.toName : "member";
   const fromName = typeof context.fromName === "string" ? context.fromName : "member";
   if (operation === "work") return "Wage";
   if (operation === "transfer") return delta < 0 ? `To ${toName}` : `From ${fromName}`;
   if (operation === "company_deposit") return `Deposited to ${company}`;
+  if (operation === "corporation_founding") return `Founded ${company}`;
   if (operation === "company_pay") return delta < 0 ? `Paid from ${company}` : `Payment from ${company}`;
   return operation;
 }

@@ -34,6 +34,9 @@ export function createUniverse(sqlite: SqliteDatabase) {
       companiesEnabled: row.companiesEnabled,
       currencyName: row.currencyName,
       currencySymbol: row.currencySymbol,
+      filingFee: row.filingFee,
+      minStartingCapital: row.minStartingCapital,
+      forumChannelId: row.forumChannelId,
     });
     if (!parsed.ok) throw new AppError("INVALID", parsed.message, 422);
     return parsed.value;
@@ -58,8 +61,8 @@ export function createUniverse(sqlite: SqliteDatabase) {
         .prepare(
           `INSERT INTO guild_settings (
             guild_id, work_enabled, work_min, work_max, work_cooldown_seconds, transfers_enabled, companies_enabled,
-            currency_name, currency_symbol, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            currency_name, currency_symbol, filing_fee, min_starting_capital, forum_channel_id, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           guildId,
@@ -71,6 +74,9 @@ export function createUniverse(sqlite: SqliteDatabase) {
           defaults.companiesEnabled ? 1 : 0,
           defaults.currencyName,
           defaults.currencySymbol,
+          defaults.filingFee,
+          defaults.minStartingCapital,
+          defaults.forumChannelId,
           timestamp,
         );
       const insertAccount = sqlite.prepare(
@@ -154,7 +160,8 @@ export function createUniverse(sqlite: SqliteDatabase) {
           .prepare(
             `UPDATE guild_settings SET
               work_enabled = ?, work_min = ?, work_max = ?, work_cooldown_seconds = ?,
-              transfers_enabled = ?, companies_enabled = ?, currency_name = ?, currency_symbol = ?, updated_at = ?
+              transfers_enabled = ?, companies_enabled = ?, currency_name = ?, currency_symbol = ?,
+              filing_fee = ?, min_starting_capital = ?, forum_channel_id = ?, updated_at = ?
              WHERE guild_id = ?`,
           )
           .run(
@@ -166,6 +173,9 @@ export function createUniverse(sqlite: SqliteDatabase) {
             next.companiesEnabled ? 1 : 0,
             next.currencyName,
             next.currencySymbol,
+            next.filingFee,
+            next.minStartingCapital,
+            next.forumChannelId,
             timestamp,
             guildId,
           );

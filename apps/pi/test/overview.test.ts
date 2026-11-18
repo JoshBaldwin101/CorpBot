@@ -224,7 +224,7 @@ describe("personal overview", () => {
     expect(overview.corporations).toEqual({
       status: "ok",
       total: 1,
-      items: [{ companyId: company.companyId, name: "Acme", isCeo: true, shares: 100, issuedShares: 100 }],
+      items: [{ companyId: company.companyId, name: "Acme", isCeo: true, shares: 1000, issuedShares: 1000 }],
     });
     expect(overviewSchema.safeParse(overview).success).toBe(true);
     const history = app.services.overviewHistory(session, GUILD_A, "1D", AS_OF);
@@ -253,10 +253,10 @@ describe("personal overview", () => {
     app.services.companies.join({ guildId: GUILD_A, person: person(USER_C, "cam"), company: company.companyId, idempotencyKey: "join" });
 
     expect(app.services.companies.listForViewer(GUILD_A, USER_A).items).toEqual([
-      { companyId: company.companyId, name: "Acme", isCeo: true, shares: 0, issuedShares: 100 },
+      { companyId: company.companyId, name: "Acme", isCeo: true, shares: 0, issuedShares: 1000 },
     ]);
     expect(app.services.companies.listForViewer(GUILD_A, USER_B).items).toEqual([
-      { companyId: company.companyId, name: "Acme", isCeo: false, shares: 100, issuedShares: 100 },
+      { companyId: company.companyId, name: "Acme", isCeo: false, shares: 100, issuedShares: 1000 },
     ]);
     expect(app.services.companies.listForViewer(GUILD_A, USER_C).items).toEqual([]);
   });

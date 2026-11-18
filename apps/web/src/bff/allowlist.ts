@@ -17,6 +17,12 @@ const routes: { method: string; pattern: RegExp }[] = [
   { method: "PATCH", pattern: new RegExp(`^/api/guilds/${GUILD}/settings$`) },
   { method: "GET", pattern: new RegExp(`^/api/guilds/${GUILD}/companies$`) },
   { method: "GET", pattern: new RegExp(`^/api/guilds/${GUILD}/companies/${COMPANY}$`) },
+  { method: "GET", pattern: new RegExp(`^/api/guilds/${GUILD}/corporations$`) },
+  { method: "GET", pattern: new RegExp(`^/api/guilds/${GUILD}/corporations/${COMPANY}$`) },
+  { method: "GET", pattern: new RegExp(`^/api/guilds/${GUILD}/corporations/${COMPANY}/logo$`) },
+  { method: "GET", pattern: new RegExp(`^/api/guilds/${GUILD}/forums$`) },
+  { method: "GET", pattern: new RegExp(`^/api/guilds/${GUILD}/publications$`) },
+  { method: "POST", pattern: new RegExp(`^/api/guilds/${GUILD}/corporations/${COMPANY}/publication$`) },
   { method: "GET", pattern: new RegExp(`^/api/guilds/${GUILD}/transactions$`) },
 ];
 
@@ -42,14 +48,32 @@ export function toPiPath(pathname: string, search: URLSearchParams): string | nu
     if (!isOverviewRange(range)) return null;
     return `/v1/guilds/${history[1]}/overview/history?range=${range}`;
   }
-  const guild = pathname.match(new RegExp(`^/api/guilds/(${GUILD})/(overview|settings|companies|transactions)$`));
+  const guild = pathname.match(new RegExp(`^/api/guilds/(${GUILD})/(overview|settings|companies|corporations|transactions|forums|publications)$`));
   if (guild) {
-    const query = guild[2] === "transactions" && /^[0-9]{1,2}$/.test(search.get("limit") ?? "") ? `?limit=${search.get("limit")}` : "";
-    return `/v1/guilds/${guild[1]}/${guild[2]}${query}`;
+    const resource = guild[2] === "companies" ? "corporations" : guild[2];
+    if (resource === "transactions" && /^[0-9]{1,2}$/.test(search.get("limit") ?? "")) {
+      return `/v1/guilds/${guild[1]}/transactions?limit=${search.get("limit")}`;
+    }
+    if (resource === "corporations") {
+      const name = searchParam(search, "q");
+      return `/v1/guilds/${guild[1]}/corporations${name ? `?q=${encodeURIComponent(name)}` : ""}`;
+    }
+    return `/v1/guilds/${guild[1]}/${resource}`;
   }
-  const company = pathname.match(new RegExp(`^/api/guilds/(${GUILD})/companies/(${COMPANY})$`));
-  if (company) return `/v1/guilds/${company[1]}/companies/${company[2]}`;
+  const company = pathname.match(new RegExp(`^/api/guilds/(${GUILD})/(?:companies|corporations)/(${COMPANY})$`));
+  if (company) return `/v1/guilds/${company[1]}/corporations/${company[2]}`;
+  const logo = pathname.match(new RegExp(`^/api/guilds/(${GUILD})/corporations/(${COMPANY})/logo$`));
+  if (logo) return `/v1/guilds/${logo[1]}/corporations/${logo[2]}/logo`;
+  const publication = pathname.match(new RegExp(`^/api/guilds/(${GUILD})/corporations/(${COMPANY})/publication$`));
+  if (publication) return `/v1/guilds/${publication[1]}/corporations/${publication[2]}/publication`;
   return null;
+}
+
+function searchParam(search: URLSearchParams, key: string): string {
+  const value = (search.get(key) ?? "").trim();
+  if (!value || value.length > 40) return "";
+  if (!/^[\p{L}\p{N} .'-]+$/u.test(value)) return "";
+  return value;
 }
 
 const SETTING_KEYS = [
@@ -61,7 +85,26 @@ const SETTING_KEYS = [
   "companiesEnabled",
   "currencyName",
   "currencySymbol",
+  "filingFee",
+  "minStartingCapital",
+  "forumChannelId",
 ] as const;
+
+export function publicationAction(input: unknown): { action: "publish" | "retry" | "link"; threadId?: string; messageId?: string } | null {
+  if (input === null || typeof input !== "object" || Array.isArray(input)) return null;
+  const source = input as Record<string, unknown>;
+  if (source.action !== "publish" && source.action !== "retry" && source.action !== "link") return null;
+  const action: { action: "publish" | "retry" | "link"; threadId?: string; messageId?: string } = { action: source.action };
+  if (source.threadId !== undefined) {
+    if (typeof source.threadId !== "string" || !/^[0-9]{17,20}$/.test(source.threadId)) return null;
+    action.threadId = source.threadId;
+  }
+  if (source.messageId !== undefined) {
+    if (typeof source.messageId !== "string" || !/^[0-9]{17,20}$/.test(source.messageId)) return null;
+    action.messageId = source.messageId;
+  }
+  return action;
+}
 
 export function settingsPatch(input: unknown): Record<string, unknown> | null {
   if (input === null || typeof input !== "object" || Array.isArray(input)) return null;

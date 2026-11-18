@@ -5,13 +5,17 @@ import {
   Partials,
   REST,
   Routes,
+  type ButtonInteraction,
   type ChatInputCommandInteraction,
   type Client as DiscordClient,
   type Guild,
   type GuildMember,
 } from "discord.js";
 import type { Services } from "../domains/services.js";
-import { executePrefix, executeSlash, parsePrefix, type PersonRef } from "./execute.js";
+import { readDiscordAttachment } from "./attachments.js";
+import { executeCommand, executePrefix, parsePrefix, type PersonRef } from "./execute.js";
+import { confirmRow, parseConfirmId, renderFoundingPreview } from "./preview.js";
+import { QuoteChangedError } from "../domains/companies.js";
 
 const ADMINISTRATOR = 0x8n;
 const MANAGE_GUILD = 0x20n;
@@ -44,6 +48,8 @@ export async function startBot(input: {
   messageContent: boolean;
   origin: string;
   services: Services;
+  onGuildReady?: (guildId: string) => void;
+  onPublicationQueued?: () => void;
 }): Promise<DiscordClient> {
   try {
     return await launch(input, input.messageContent);
@@ -54,30 +60,47 @@ export async function startBot(input: {
   }
 }
 
-async function launch(input: { token: string; origin: string; services: Services }, messageContent: boolean): Promise<DiscordClient> {
+async function launch(
+  input: { token: string; origin: string; services: Services; onGuildReady?: (guildId: string) => void; onPublicationQueued?: () => void },
+  messageContent: boolean,
+): Promise<DiscordClient> {
   const client = new Client({
     intents: messageContent ? [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent] : [GatewayIntentBits.Guilds],
     partials: [Partials.Channel],
     allowedMentions: { parse: [] },
   });
-  wireBot(client, input.services, input.origin);
+  wireBot(client, input.services, input.origin, input.onGuildReady, input.onPublicationQueued);
   await client.login(input.token);
   return client;
 }
 
-export function wireBot(client: DiscordClient, services: Services, origin: string): void {
+export function wireBot(
+  client: DiscordClient,
+  services: Services,
+  origin: string,
+  onGuildReady?: (guildId: string) => void,
+  onPublicationQueued?: () => void,
+): void {
   client.once("ready", () => {
-    for (const guild of client.guilds.cache.values()) services.universe.ensureUniverse(guild.id, guild.name);
+    for (const guild of client.guilds.cache.values()) {
+      services.universe.ensureUniverse(guild.id, guild.name);
+      onGuildReady?.(guild.id);
+    }
   });
   client.on("guildCreate", (guild: Guild) => {
     services.universe.ensureUniverse(guild.id, guild.name);
+    onGuildReady?.(guild.id);
   });
   client.on("guildDelete", (guild: Guild) => {
     services.universe.markRemoved(guild.id);
   });
   client.on("interactionCreate", (interaction) => {
+    if (interaction.isButton()) {
+      void replyToButton(interaction, services, origin);
+      return;
+    }
     if (!interaction.isChatInputCommand()) return;
-    void replyToSlash(interaction, services, origin);
+    void replyToSlash(interaction, services, origin, onPublicationQueued);
   });
   client.on("messageCreate", (message) => {
     if (message.author.bot) return;
@@ -99,11 +122,32 @@ export function wireBot(client: DiscordClient, services: Services, origin: strin
   });
 }
 
-async function replyToSlash(interaction: ChatInputCommandInteraction, services: Services, origin: string): Promise<void> {
+async function replyToSlash(
+  interaction: ChatInputCommandInteraction,
+  services: Services,
+  origin: string,
+  onPublicationQueued?: () => void,
+): Promise<void> {
+  if (interaction.commandName === "company") {
+    await interaction.reply({ content: "That command is now /corporation.", flags: MessageFlags.Ephemeral });
+    return;
+  }
+  const sub = interaction.options.getSubcommand(false);
+  if (interaction.commandName === "corporation" && (sub === "create" || sub === "profile-edit")) {
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+    try {
+      if (sub === "create") await previewCreate(interaction, services);
+      else await editProfile(interaction, services, onPublicationQueued);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "That corporation action failed.";
+      await interaction.editReply({ content: message });
+    }
+    return;
+  }
   const user = interaction.options.getUser("user");
-  const text = executeSlash(services, {
+  const reply = executeCommand(services, {
     name: interaction.commandName,
-    subcommand: interaction.options.getSubcommand(false) ?? undefined,
+    subcommand: sub ?? undefined,
     guildId: interaction.guildId,
     user: {
       userId: interaction.user.id,
@@ -113,18 +157,94 @@ async function replyToSlash(interaction: ChatInputCommandInteraction, services: 
     },
     options: {
       name: interaction.options.getString("name") ?? undefined,
-      company: interaction.options.getString("company") ?? undefined,
+      corporation: interaction.options.getString("corporation") ?? interaction.options.getString("company") ?? undefined,
       amount: interaction.options.getInteger("amount") ?? undefined,
       page: interaction.options.getInteger("page") ?? undefined,
-      user: user
-        ? { userId: user.id, username: user.username, globalName: user.globalName, isBot: user.bot }
-        : undefined,
+      user: user ? { userId: user.id, username: user.username, globalName: user.globalName, isBot: user.bot } : undefined,
     },
     idempotencyKey: `ix:${interaction.id}`,
     origin,
   });
-  const ephemeral = /^(That |Name |Company names|Work is|Transfers are|Companies are|The balance|The CEO|You cannot|You do not|Only the CEO|Bots |Amount |A company)/.test(text);
-  await interaction.reply({ content: text, flags: ephemeral ? MessageFlags.Ephemeral : undefined });
+  if (sub === "profile-publish" && !reply.ephemeral) onPublicationQueued?.();
+  await interaction.reply({ content: reply.content, flags: reply.ephemeral ? MessageFlags.Ephemeral : undefined });
+}
+
+async function previewCreate(interaction: ChatInputCommandInteraction, services: Services): Promise<void> {
+  if (!interaction.guildId) {
+    await interaction.editReply({ content: "Open this in a server." });
+    return;
+  }
+  const logo = interaction.options.getAttachment("logo");
+  const draft = await services.companies.openDraft({
+    guildId: interaction.guildId,
+    founder: {
+      userId: interaction.user.id,
+      username: interaction.user.username,
+      globalName: interaction.user.globalName,
+      isBot: interaction.user.bot,
+    },
+    name: interaction.options.getString("name", true),
+    intro: interaction.options.getString("intro") ?? "",
+    deposit: interaction.options.getInteger("deposit") ?? undefined,
+    logo: logo ? await readDiscordAttachment(logo) : null,
+  });
+  await interaction.editReply({ content: renderFoundingPreview(draft.preview), components: [confirmRow(draft.draftId, draft.preview.quoteHash)] });
+}
+
+async function editProfile(interaction: ChatInputCommandInteraction, services: Services, onPublicationQueued?: () => void): Promise<void> {
+  if (!interaction.guildId) {
+    await interaction.editReply({ content: "Open this in a server." });
+    return;
+  }
+  const logo = interaction.options.getAttachment("logo");
+  const updated = await services.companies.updateProfile({
+    guildId: interaction.guildId,
+    actorUserId: interaction.user.id,
+    company: interaction.options.getString("corporation", true),
+    intro: interaction.options.getString("intro") ?? undefined,
+    logo: logo ? await readDiscordAttachment(logo) : null,
+  });
+  onPublicationQueued?.();
+  await interaction.editReply({ content: `${updated.name} is updated. The forum listing follows the current chief executive.` });
+}
+
+async function replyToButton(interaction: ButtonInteraction, services: Services, origin: string): Promise<void> {
+  const parsed = parseConfirmId(interaction.customId);
+  if (!parsed || !interaction.guildId) return;
+  const member = await interaction.guild?.members.fetch(interaction.user.id).catch(() => null);
+  if (!member) {
+    await interaction.reply({ content: "You need to be in this server. Nothing was charged.", flags: MessageFlags.Ephemeral });
+    return;
+  }
+  if (parsed.action === "cancel") {
+    try {
+      services.companies.cancelDraft({ guildId: interaction.guildId, userId: interaction.user.id, draftId: parsed.draftId });
+      await interaction.update({ content: "Incorporation cancelled. Nothing was charged.", components: [] });
+    } catch (error) {
+      await interaction.reply({ content: error instanceof Error ? error.message : "Nothing was charged.", flags: MessageFlags.Ephemeral });
+    }
+    return;
+  }
+  try {
+    const created = services.companies.confirmDraft({
+      guildId: interaction.guildId,
+      userId: interaction.user.id,
+      draftId: parsed.draftId,
+      quoteHash: parsed.quoteHash,
+    });
+    const link = created.publication === "pending" ? "The forum post is on its way." : `Profile: ${origin}${created.profilePath}`;
+    await interaction.update({
+      content: `${created.name} is incorporated. You hold ${created.founderShares} of ${created.issuedShares} common shares. ${link} Publication: ${created.publication === "pending" ? "queued" : "off until a forum is set"}.`,
+      components: [],
+    });
+  } catch (error) {
+    if (error instanceof QuoteChangedError) {
+      await interaction.update({ content: renderFoundingPreview(error.preview), components: [confirmRow(parsed.draftId, error.preview.quoteHash)] });
+      return;
+    }
+    const message = error instanceof Error ? error.message : "Nothing was charged.";
+    await interaction.reply({ content: message, flags: MessageFlags.Ephemeral });
+  }
 }
 
 function personFromAuthor(id: string, username: string, isBot: boolean, member: GuildMember | null): PersonRef {

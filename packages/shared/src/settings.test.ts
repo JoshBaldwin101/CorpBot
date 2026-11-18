@@ -13,6 +13,13 @@ describe("guild settings", () => {
     expect(parseGuildSettings({ ...DEFAULT_GUILD_SETTINGS, workCooldownSeconds: -1 }).ok).toBe(false);
   });
 
+  it("accepts a zero filing fee and rejects an unsafe total", () => {
+    expect(parseGuildSettings({ ...DEFAULT_GUILD_SETTINGS, filingFee: 0, minStartingCapital: 0 }).ok).toBe(true);
+    expect(parseGuildSettings({ ...DEFAULT_GUILD_SETTINGS, filingFee: Number.MAX_SAFE_INTEGER, minStartingCapital: 1 }).ok).toBe(false);
+    expect(parseGuildSettings({ ...DEFAULT_GUILD_SETTINGS, forumChannelId: "nope" }).ok).toBe(false);
+    expect(parseGuildSettings({ ...DEFAULT_GUILD_SETTINGS, forumChannelId: "100000000000000099" }).ok).toBe(true);
+  });
+
   it("allows a zero cooldown and merges a partial patch", () => {
     const parsed = parseGuildSettingsPatch(DEFAULT_GUILD_SETTINGS, { workCooldownSeconds: 0, workMin: 1, workMax: 1 });
     expect(parsed.ok).toBe(true);

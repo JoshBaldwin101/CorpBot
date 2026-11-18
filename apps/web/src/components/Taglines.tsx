@@ -26,7 +26,7 @@ const PHRASES = [
   "\"We're exploring a merger with the other Discord.\"",
   "Nitro subscription is not a deductible business expense.",
   "The board has authorized a strategic acquisition of your e-girl.",
-  "I used my company card to buy a new profile decoration.",
+  "I used the corporate card to buy a new profile decoration.",
   "The average age of the board is 17, we're cooked.",
   "This meeting could have been a ping.",
   "Voting for the server admins compensation packages starts tomorrow.",
@@ -36,7 +36,7 @@ const PHRASES = [
   "Please stop referring to shareholder meetings as 'the boys getting on'.",
   "Your employment contract is a pinned message in #general.",
   "Labor laws don't exist on Discord.",
-  "We're a family here. A family owned by an off-server holding company.",
+  "We're a family here. A family owned by an off-server holding corporation.",
 ];
 
 const HOLD_MS = 5000;

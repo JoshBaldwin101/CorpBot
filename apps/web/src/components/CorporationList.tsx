@@ -30,7 +30,7 @@ export function CorporationList({
           {companiesEnabled ? (
             <>
               {" "}
-              <Link to={`/app/${guildId}/companies`}>Corporations</Link>
+              <Link to={`/app/${guildId}/corporations`}>Corporations</Link>
             </>
           ) : null}
         </p>
@@ -39,7 +39,7 @@ export function CorporationList({
           {corporations.items.slice(0, VISIBLE).map((item) => {
             const percent = ownershipPercent(item.shares, item.issuedShares);
             return (
-              <Link className="holding" key={item.companyId} to={`/app/${guildId}/companies/${item.companyId}`}>
+              <Link className="holding" key={item.companyId} to={`/app/${guildId}/corporations/${item.companyId}`}>
                 <span className="holding-top">
                   <span className="truncate" title={item.name}>
                     {item.name}
@@ -56,7 +56,7 @@ export function CorporationList({
             );
           })}
           {corporations.total > VISIBLE ? (
-            <Link className="view-all" to={`/app/${guildId}/companies`}>
+            <Link className="view-all" to={`/app/${guildId}/corporations`}>
               View all
             </Link>
           ) : null}

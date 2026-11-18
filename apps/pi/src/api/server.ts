@@ -5,6 +5,7 @@ import type { SqliteDatabase } from "../db/connection.js";
 import type { Services } from "../domains/services.js";
 import { AppError, errorBody } from "../errors.js";
 import { safeEqual } from "../ids.js";
+import { forumBlocker, type ForumAdapter } from "../publish/forum.js";
 
 const sessionBody = z.object({
   tokenHash: z.string().regex(/^[a-f0-9]{64}$/),
@@ -32,11 +33,19 @@ const sessionBody = z.object({
 
 const settingsPatch = z.record(z.unknown());
 
+const publicationBody = z.object({
+  action: z.enum(["publish", "retry", "link"]),
+  threadId: snowflakeSchema.optional(),
+  messageId: snowflakeSchema.optional(),
+});
+
 export type ServerDeps = {
   services: Services;
   sqlite: SqliteDatabase;
   internalToken: string;
   resolveAdmin: (guildId: string, userId: string) => Promise<boolean>;
+  forums?: ForumAdapter;
+  onPublicationQueued?: () => void;
   botStatus?: () => "ready" | "connecting" | "offline";
   logger?: boolean;
 };
@@ -129,38 +138,125 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     const guildId = guildParam(request.params);
     await assertAdmin(deps, session.userId, guildId);
     const patch = parseBody(settingsPatch, request.body);
+    await assertForumChange(deps, guildId, patch);
     const settings = deps.services.universe.updateSettings(guildId, session.userId, patch);
     const guild = deps.services.universe.getGuild(guildId);
     return { guildId, status: guild?.status ?? "active", settings };
   });
 
-  app.get("/v1/guilds/:guildId/companies", async (request) => {
+  app.get("/v1/guilds/:guildId/forums", async (request) => {
     const session = requireSession(deps, request.headers["x-session-hash"]);
     const guildId = guildParam(request.params);
-    const overview = deps.services.overview(session, guildId);
+    await assertAdmin(deps, session.userId, guildId);
+    if (!deps.forums) return { forums: [] };
+    const forums = await deps.forums.listForums(guildId);
     return {
-      moneyUnit: overview.moneyUnit,
-      currencySymbol: overview.currencySymbol,
-      companies: deps.services.companies.list(guildId, session.userId),
+      forums: forums.map((forum) => {
+        const reason = forumBlocker(forum, guildId);
+        return { id: forum.id, name: forum.name, suitable: reason === null, reason };
+      }),
     };
   });
 
-  app.get("/v1/guilds/:guildId/companies/:companyId", async (request) => {
+  app.get("/v1/guilds/:guildId/publications", async (request) => {
     const session = requireSession(deps, request.headers["x-session-hash"]);
     const guildId = guildParam(request.params);
-    const overview = deps.services.overview(session, guildId);
-    const params = request.params as { companyId?: string };
-    if (!params.companyId || !/^c[0-9a-f]{24}$/.test(params.companyId)) {
-      throw new AppError("NOT_FOUND", "That company is not in this server.", 404);
+    await assertAdmin(deps, session.userId, guildId);
+    deps.services.overview(session, guildId);
+    return { publications: deps.services.companies.listPublications(guildId) };
+  });
+
+  registerCompanyRoutes(app, deps, "companies");
+  registerCompanyRoutes(app, deps, "corporations");
+
+  app.get("/v1/guilds/:guildId/corporations/:companyId/logo", async (request, reply) => {
+    const session = requireSession(deps, request.headers["x-session-hash"]);
+    const guildId = guildParam(request.params);
+    const companyId = companyParam(request.params);
+    deps.services.overview(session, guildId);
+    const logo = deps.services.companies.readLogo(guildId, companyId);
+    if (!logo) throw new AppError("NOT_FOUND", "That corporation has no logo.", 404);
+    return reply
+      .header("content-type", logo.contentType)
+      .header("cache-control", "private, max-age=31536000, immutable")
+      .header("x-content-type-options", "nosniff")
+      .send(logo.bytes);
+  });
+
+  app.post("/v1/guilds/:guildId/corporations/:companyId/publication", async (request) => {
+    const session = requireSession(deps, request.headers["x-session-hash"]);
+    const guildId = guildParam(request.params);
+    const companyId = companyParam(request.params);
+    await assertAdmin(deps, session.userId, guildId);
+    const body = parseBody(publicationBody, request.body);
+    if (body.action === "link") {
+      if (!body.threadId || !body.messageId) throw new AppError("INVALID", "Name the thread and the starter message.", 422);
+      if (!deps.forums) throw new AppError("UNAVAILABLE", "Forum checks are unavailable.", 503);
+      const settings = deps.services.universe.getSettings(guildId);
+      const thread = await deps.forums.inspectThread(body.threadId);
+      const starter = await deps.forums.readStarter(body.threadId, body.messageId);
+      const marker = `/app/${guildId}/corporations/${companyId}`;
+      if (!thread || thread.locked || !settings.forumChannelId || thread.parentId !== settings.forumChannelId) {
+        throw new AppError("INVALID", "That post is not an open thread in this server's forum.", 422);
+      }
+      if (!starter?.authorIsBot || !starter.content.includes(marker)) {
+        throw new AppError("INVALID", "That post is not this corporation's bot listing.", 422);
+      }
+      return deps.services.companies.linkPublication({
+        guildId,
+        companyId,
+        threadId: body.threadId,
+        messageId: body.messageId,
+        forumChannelId: settings.forumChannelId,
+      });
     }
-    return {
-      ...deps.services.companies.detail(guildId, params.companyId, session.userId),
-      moneyUnit: overview.moneyUnit,
-      currencySymbol: overview.currencySymbol,
-    };
+    const result = deps.services.companies.requestPublish({
+      guildId,
+      actorUserId: session.userId,
+      company: companyId,
+      asAdmin: true,
+    });
+    deps.onPublicationQueued?.();
+    return result;
   });
 
   return app;
+}
+
+function registerCompanyRoutes(app: FastifyInstance, deps: ServerDeps, prefix: "companies" | "corporations"): void {
+  app.get(`/v1/guilds/:guildId/${prefix}`, async (request) => {
+    const session = requireSession(deps, request.headers["x-session-hash"]);
+    const guildId = guildParam(request.params);
+    const overview = deps.services.overview(session, guildId);
+    const query = (request.query as { q?: string }).q ?? "";
+    if (query.length > 40) throw new AppError("INVALID", "Search for a shorter name.", 422);
+    return {
+      moneyUnit: overview.moneyUnit,
+      currencySymbol: overview.currencySymbol,
+      companies: deps.services.companies.list(guildId, session.userId, query),
+    };
+  });
+
+  app.get(`/v1/guilds/:guildId/${prefix}/:companyId`, async (request) => {
+    const session = requireSession(deps, request.headers["x-session-hash"]);
+    const guildId = guildParam(request.params);
+    const overview = deps.services.overview(session, guildId);
+    return {
+      ...deps.services.companies.detail(guildId, companyParam(request.params), session.userId),
+      moneyUnit: overview.moneyUnit,
+      currencySymbol: overview.currencySymbol,
+    };
+  });
+}
+
+async function assertForumChange(deps: ServerDeps, guildId: string, patch: Record<string, unknown>): Promise<void> {
+  if (!Object.prototype.hasOwnProperty.call(patch, "forumChannelId") || patch.forumChannelId === null) return;
+  const forumId = snowflakeSchema.safeParse(patch.forumChannelId);
+  if (!forumId.success) throw new AppError("INVALID", "That forum is not in this server.", 422);
+  if (!deps.forums) throw new AppError("UNAVAILABLE", "Forum checks are unavailable.", 503);
+  const forum = await deps.forums.getForum(guildId, forumId.data);
+  const blocker = forumBlocker(forum, guildId);
+  if (blocker) throw new AppError("INVALID", blocker, 422);
 }
 
 function requireSession(deps: ServerDeps, header: string | string[] | undefined) {
@@ -180,6 +276,12 @@ function guildParam(params: unknown): string {
   const guildId = (params as { guildId?: string }).guildId ?? "";
   if (!snowflakeSchema.safeParse(guildId).success) throw new AppError("NOT_FOUND", "That server is not available.", 404);
   return guildId;
+}
+
+function companyParam(params: unknown): string {
+  const companyId = (params as { companyId?: string }).companyId ?? "";
+  if (!/^c[0-9a-f]{24}$/.test(companyId)) throw new AppError("NOT_FOUND", "That corporation is not in this server.", 404);
+  return companyId;
 }
 
 function parseBody<T>(schema: z.ZodType<T>, body: unknown): T {

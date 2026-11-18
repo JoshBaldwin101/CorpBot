@@ -1,6 +1,6 @@
 # CorpBot
 
-CorpBot is a Discord economy for one server at a time. Play balances, companies, and settings live on a Raspberry Pi. The website on Netlify never holds the ledger.
+CorpBot is a Discord economy for one server at a time. Play balances, corporations, and settings live on a Raspberry Pi. The website on Netlify never holds the ledger.
 
 ## Layout
 
@@ -16,7 +16,7 @@ Browser  ->  corpbot.app    ->  Netlify Functions
                               ->  http://127.0.0.1:8787 on the Pi
 ```
 
-A Discord server is a universe. Wallets, companies, and settings do not cross servers.
+A Discord server is a universe. Wallets, corporations, and settings do not cross servers.
 
 The landing-page chart is drawn by `apps/web/src/components/MarketBackdrop.tsx`. The angle, speed, and the shape of the runs live in `DEFAULT_MARKET_CONFIG` in `apps/web/src/lib/market.ts`. `trendAngleDeg` is the long-run uptrend (default 30). The green line is independent straight runs around that trend: rallies, selloffs, and flat stretches. Pass a partial config into `<MarketBackdrop config={...} />`. Set `showTrendLine` while tuning.
 
@@ -94,8 +94,9 @@ One-time setup:
 3. Open **Actions → CorpBot Pi CI and deployment → Run workflow** on `master`.
    Check for a successful deployment and run `/status` in Discord.
 
-The deployment builds each release on the Pi, restarts only `corpbot.service`, and checks
-local readiness. If readiness fails, it switches back to the previous code and restarts it.
+The deployment builds each release on the Pi, checks that sharp can encode and read a PNG,
+restarts only `corpbot.service`, and checks local readiness. If that check fails, it switches
+back to the previous code and restarts it.
 SQLite and the environment file stay at their existing paths. Code rollback does not undo
 SQLite migrations, so schema changes still need to support rollback.
 Keep runner access limited to trusted workflows in this private repository.
@@ -142,7 +143,9 @@ The Access application for that hostname should have one policy: action **Servic
 
 ## Discord
 
-Slash commands: `/work`, `/w`, `/balance`, `/bal`, `/pay`, `/company`, `/setup`, `/status`.
+Slash commands: `/work`, `/w`, `/balance`, `/bal`, `/pay`, `/corporation`, `/setup`, `/status`.
+
+`/corporation create` can take a logo. Logos are still PNG, JPEG, or WebP files, at most 2 MB, and between 64 and 2048 pixels on each side. CorpBot keeps its own copy. A missing logo does not block founding. New corporations issue 1,000 common shares. Older corporations keep the shares they were issued.
 
 `/work` and `/w` are separate commands, as are `/balance` and `/bal`.
 

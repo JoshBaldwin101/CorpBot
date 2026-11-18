@@ -10,6 +10,9 @@ export const guildSettings = sqliteTable("guild_settings", {
   companiesEnabled: integer("companies_enabled", { mode: "boolean" }).notNull(),
   currencyName: text("currency_name").notNull(),
   currencySymbol: text("currency_symbol").notNull(),
+  filingFee: integer("filing_fee").notNull(),
+  minStartingCapital: integer("min_starting_capital").notNull(),
+  forumChannelId: text("forum_channel_id"),
   updatedAt: text("updated_at").notNull(),
 });
 

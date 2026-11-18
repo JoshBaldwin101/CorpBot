@@ -1,5 +1,6 @@
 import { REST, Routes } from "discord.js";
 import { commandDefinitions } from "./bot/definitions.js";
+import { retireLegacyGuildCommands } from "./bot/legacy-commands.js";
 import {
   assertRegisterScope,
   commandKey,
@@ -18,8 +19,10 @@ const rest = new REST({ version: "10" }).setToken(config.discordBotToken);
 
 if (scope === "global") {
   assertRegisterScope(scope, config.registerGuildId);
-  await rest.put(Routes.applicationCommands(config.discordClientId), { body: commandDefinitions });
-  console.log("Registered global commands");
+  const registered = readRegisteredCommands(
+    await rest.put(Routes.applicationCommands(config.discordClientId), { body: commandDefinitions }),
+  );
+  console.log(`Registered global commands: ${listCommands(registered)}`);
 } else {
   const guildId = assertRegisterScope(scope, config.registerGuildId);
   if (scope === "guild") {
@@ -28,6 +31,7 @@ if (scope === "global") {
     console.log("Guild commands stack on top of global commands in that server. Clear the guild copies before switching it back.");
   } else {
     await clearGuildDuplicates(rest, config.discordClientId, guildId);
+    await retireLegacyGuildCommands(rest, config.discordClientId, guildId);
   }
 }
 

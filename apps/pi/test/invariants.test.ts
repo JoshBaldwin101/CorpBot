@@ -176,8 +176,8 @@ describe("companies", () => {
       idempotencyKey: "found",
     });
     expect(second.companyId).toBe(first.companyId);
-    expect(first.founderShares).toBe(100);
-    expect(first.issuedShares).toBe(100);
+    expect(first.founderShares).toBe(1000);
+    expect(first.issuedShares).toBe(1000);
     expect(first.treasury).toBe(0);
     expect(first.ceoUserId).toBe(USER_A);
     const count = sqlite.prepare("SELECT COUNT(*) AS count FROM companies WHERE guild_id = ?").get(GUILD_A) as { count: number };
@@ -185,7 +185,7 @@ describe("companies", () => {
     const detail = services.companies.detail(GUILD_A, first.companyId, USER_A);
     expect(detail.isCeo).toBe(true);
     expect(detail.memberCount).toBe(1);
-    expect(detail.holdings[0]?.shares).toBe(100);
+    expect(detail.holdings[0]?.shares).toBe(1000);
   });
 
   it("lets one person join two companies, blocks the CEO from leaving, and guards the treasury", () => {
@@ -197,7 +197,7 @@ describe("companies", () => {
     services.companies.join({ guildId: GUILD_A, person: person(USER_A, "ada"), company: "West", idempotencyKey: "j1" });
     services.companies.join({ guildId: GUILD_A, person: person(USER_B, "bea"), company: "East", idempotencyKey: "j2" });
     expect(services.companies.list(GUILD_A, USER_A).filter((company) => company.joined)).toHaveLength(2);
-    expect(() => services.companies.leave({ guildId: GUILD_A, person: person(USER_A, "ada"), company: "East", idempotencyKey: "leave-ceo" })).toThrow(/CEO/);
+    expect(() => services.companies.leave({ guildId: GUILD_A, person: person(USER_A, "ada"), company: "East", idempotencyKey: "leave-ceo" })).toThrow(/chief executive/);
     services.companies.deposit({ guildId: GUILD_A, person: person(USER_A, "ada"), company: "East", amount: 12, idempotencyKey: "dep" });
     expect(() =>
       services.companies.pay({
@@ -208,7 +208,7 @@ describe("companies", () => {
         amount: 5,
         idempotencyKey: "nope",
       }),
-    ).toThrow(/CEO/);
+    ).toThrow(/chief executive/);
     expect(() =>
       services.companies.pay({
         guildId: GUILD_A,

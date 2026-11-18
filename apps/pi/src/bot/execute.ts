@@ -20,22 +20,33 @@ export function parsePrefix(content: string): "work" | null {
   return null;
 }
 
-export function executeSlash(services: Services, call: SlashCall): string {
+export type SlashReply = { content: string; ephemeral: boolean };
+
+export function executeCommand(services: Services, call: SlashCall): SlashReply {
   try {
-    if (!call.guildId) {
-      return `Corp Inc. keeps a separate ledger in each server. Open ${call.origin} and choose one.`;
-    }
-    if (call.name === "work" || call.name === "w") return runWork(services, call, call.guildId);
-    if (call.name === "balance" || call.name === "bal") return runBalance(services, call, call.guildId);
-    if (call.name === "pay") return runPay(services, call, call.guildId);
-    if (call.name === "company") return runCompany(services, call, call.guildId);
-    if (call.name === "setup") return `Configure this server at ${call.origin}/app/${call.guildId}/settings`;
-    if (call.name === "status") return "CorpBot is online. The ledger for this server is available.";
-    return "That command is not on the books.";
+    return { content: dispatch(services, call), ephemeral: false };
   } catch (error) {
-    if (error instanceof AppError) return error.message;
+    if (error instanceof AppError) return { content: error.message, ephemeral: true };
     throw error;
   }
+}
+
+export function executeSlash(services: Services, call: SlashCall): string {
+  return executeCommand(services, call).content;
+}
+
+function dispatch(services: Services, call: SlashCall): string {
+  if (!call.guildId) {
+    return `Corp Inc. keeps a separate ledger in each server. Open ${call.origin} and choose one.`;
+  }
+  if (call.name === "company") throw new AppError("INVALID", "That command is now /corporation.", 422);
+  if (call.name === "work" || call.name === "w") return runWork(services, call, call.guildId);
+  if (call.name === "balance" || call.name === "bal") return runBalance(services, call, call.guildId);
+  if (call.name === "pay") return runPay(services, call, call.guildId);
+  if (call.name === "corporation") return runCorporation(services, call, call.guildId);
+  if (call.name === "setup") return `Configure this server at ${call.origin}/app/${call.guildId}/settings`;
+  if (call.name === "status") return "CorpBot is online. The ledger for this server is available.";
+  throw new AppError("INVALID", "That command is not on the books.", 422);
 }
 
 export function executePrefix(services: Services, call: Omit<SlashCall, "name" | "subcommand" | "options">): string {
@@ -60,7 +71,7 @@ function runBalance(services: Services, call: SlashCall, guildId: string): strin
 function runPay(services: Services, call: SlashCall, guildId: string): string {
   const user = call.options.user;
   const amount = call.options.amount;
-  if (!isPerson(user) || typeof amount !== "number") return "Name a member and a whole amount.";
+  if (!isPerson(user) || typeof amount !== "number") throw new AppError("INVALID", "Name a member and a whole amount.", 422);
   const result = services.economy.transfer({
     guildId,
     from: call.user,
@@ -71,19 +82,26 @@ function runPay(services: Services, call: SlashCall, guildId: string): string {
   return `Transferred ${result.amount} ${result.currencySymbol}. Your balance is ${result.fromBalance} ${result.currencySymbol}.`;
 }
 
-function runCompany(services: Services, call: SlashCall, guildId: string): string {
+function runCorporation(services: Services, call: SlashCall, guildId: string): string {
   const sub = call.subcommand ?? "";
-  const company = typeof call.options.company === "string" ? call.options.company : "";
-  if (sub === "create") {
-    const name = typeof call.options.name === "string" ? call.options.name : "";
-    const created = services.companies.create({ guildId, founder: call.user, name, idempotencyKey: call.idempotencyKey });
-    return `${created.name} is incorporated. You hold ${created.founderShares} of ${created.issuedShares} common shares. Treasury ${created.treasury}.`;
+  const company = typeof call.options.corporation === "string" ? call.options.corporation : typeof call.options.company === "string" ? call.options.company : "";
+  if (sub === "create" || sub === "profile-edit") throw new AppError("INVALID", "Confirm that corporation action from its preview.", 422);
+  if (sub === "profile-remove-logo") {
+    if (!company) throw new AppError("INVALID", "Name the corporation.", 422);
+    const removed = services.companies.removeLogo({ guildId, actorUserId: call.user.userId, company });
+    return `${removed.name} no longer has a logo.`;
   }
-  if (!company) return "Name the company.";
+  if (sub === "profile-publish") {
+    if (!company) throw new AppError("INVALID", "Name the corporation.", 422);
+    const published = services.companies.requestPublish({ guildId, actorUserId: call.user.userId, company, asAdmin: false });
+    return `${published.name} is queued for the server forum.`;
+  }
+  if (!company) throw new AppError("INVALID", "Name the corporation.", 422);
   if (sub === "info") {
     const found = services.companies.resolve(guildId, company);
     const detail = services.companies.detail(guildId, found.id, call.user.userId);
-    return `${detail.name}. CEO ${detail.ceoName}. Treasury ${detail.treasury}. Members ${detail.memberCount}. Founder holds ${detail.founderShares} of ${detail.issuedShares}.`;
+    const holding = detail.listingStatus === "public" ? "Publicly listed" : "Privately held";
+    return `${detail.name}. ${holding}. Chief executive ${detail.ceoName}. Treasury ${detail.treasury}. Members ${detail.memberCount}. Founder holds ${detail.founderShares} of ${detail.issuedShares}.`;
   }
   if (sub === "join") {
     const joined = services.companies.join({ guildId, person: call.user, company, idempotencyKey: call.idempotencyKey });
@@ -101,7 +119,7 @@ function runCompany(services: Services, call: SlashCall, guildId: string): strin
   }
   if (sub === "deposit") {
     const amount = call.options.amount;
-    if (typeof amount !== "number") return "Name a whole amount.";
+    if (typeof amount !== "number") throw new AppError("INVALID", "Name a whole amount.", 422);
     const result = services.companies.deposit({ guildId, person: call.user, company, amount, idempotencyKey: call.idempotencyKey }) as {
       name: string;
       amount: number;
@@ -113,7 +131,7 @@ function runCompany(services: Services, call: SlashCall, guildId: string): strin
   if (sub === "pay") {
     const user = call.options.user;
     const amount = call.options.amount;
-    if (!isPerson(user) || typeof amount !== "number") return "Name a member and a whole amount.";
+    if (!isPerson(user) || typeof amount !== "number") throw new AppError("INVALID", "Name a member and a whole amount.", 422);
     const result = services.companies.pay({
       guildId,
       actor: call.user,
@@ -124,7 +142,7 @@ function runCompany(services: Services, call: SlashCall, guildId: string): strin
     }) as { name: string; amount: number; treasuryBalance: number };
     return `Paid ${result.amount} from ${result.name}. Treasury ${result.treasuryBalance}.`;
   }
-  return "That company action is not available.";
+  throw new AppError("INVALID", "That corporation action is not available.", 422);
 }
 
 function isPerson(value: unknown): value is PersonRef {

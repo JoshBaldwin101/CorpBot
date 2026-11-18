@@ -15,13 +15,15 @@ export function Landing() {
   const [params] = useSearchParams();
   const config = useGet<PublicConfig>("/api/config");
   const error = params.get("error");
+  const next = params.get("next");
+  const signIn = next ? `/api/auth/discord/start?next=${encodeURIComponent(next)}` : "/api/auth/discord/start";
   return (
     <div className="shell landing">
       <MarketBackdrop />
       <div className="landing-shade" aria-hidden="true" />
       <header className="topbar">
         <Brand />
-        <a href="/api/auth/discord/start">Sign in</a>
+        <a href={signIn}>Sign in</a>
       </header>
       <main className="hero">
         <p className="brand rise">
@@ -35,7 +37,7 @@ export function Landing() {
         <Taglines />
         {error && errors[error] ? <p className="loss note">{errors[error]}</p> : null}
         <div className="actions">
-          <a className="pill" href="/api/auth/discord/start">
+          <a className="pill" href={signIn}>
             <svg className="discord-mark" viewBox="0 0 127.14 96.36" aria-hidden="true">
               <path
                 fill="currentColor"

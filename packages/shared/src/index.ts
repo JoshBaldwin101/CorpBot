@@ -1,5 +1,6 @@
 export {
   DEFAULT_GUILD_SETTINGS,
+  FOUNDING_SHARES,
   MAX_MONEY,
   guildSettingsSchema,
   parseGuildSettings,
@@ -12,6 +13,9 @@ export {
   companyDetailSchema,
   companyListItemSchema,
   companyListSchema,
+  forumListSchema,
+  publicationListSchema,
+  publicationStateSchema,
   corporationItemSchema,
   corporationsSchema,
   guildListSchema,

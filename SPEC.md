@@ -27,7 +27,7 @@
 - **Publisher:** **Corp Inc.** Staff casually pronounce this “Corp ink.” The joke is the deadpan, oblivious tautology: a corporation apparently named “Corp Incorporated.” Never explain the joke to users inside the product.
 - **Voice:** Dry, polished, faintly bureaucratic corporate professionalism, with occasional understated absurdity. Actual financial records and error messages must remain clear and serious.
 - **Category:** A Discord-based, fictional economy and corporate simulation. All balances and shares are play money/assets, with no cashout or real-money financial services.
-- **Primary social structure:** **Companies** (also called corporations informally). Use one canonical entity type, `company`, rather than separate `company` and `corporation` types.
+- **Primary social structure:** **Corporations.** Say corporation in commands, the website, and errors. Stored records keep the existing `company` identifiers so current data, receipts, and links stay valid. New corporations issue 1,000 common shares. Corporations incorporated earlier keep the share count they were issued.
 
 ### 1.2 One server = one Universe — absolute rule
 
@@ -163,13 +163,13 @@ The human specifically does **not** want agentic loops that spend excessive time
 | `/work` | `/w`, `!work`, `!w` | Mint a random integer in configured inclusive payout range; enforce per-guild/user cooldown; share service implementation across interfaces |
 | `/balance` | `/bal` (nice to have) | Show current guild's wallet balance |
 | `/pay user amount` | `/transfer` optional | Transfer positive whole credits atomically between personal wallets in the same guild |
-| `/company create name` | — | Create a company, founder/CEO, 100 common founder shares, treasury, first membership, audit event in one idempotent operation |
-| `/company info company` | — | Show basic profile, CEO, members, treasury, founder holdings |
-| `/company join company` | — | Join an open company, allowing concurrent membership in other companies |
-| `/company leave company` | — | Leave one company without affecting others; cannot orphan CEO authority |
-| `/company members company` | — | List members with appropriate pagination/limits |
-| `/company deposit company amount` | — | Move personal credits to company treasury |
-| `/company pay company user amount` | — | CEO-authorized treasury payout, checked against actual balance, logged and atomic |
+| `/corporation create` | — | Incorporate, with a confirm step. Founder becomes chief executive, receives 1,000 common shares, and can pay a filing fee and opening deposit |
+| `/corporation info` | — | Show the profile, chief executive, members, treasury, and founder holdings |
+| `/corporation join` | — | Join a corporation, allowing concurrent membership in others |
+| `/corporation leave` | — | Leave one corporation without affecting others; the chief executive cannot leave |
+| `/corporation members` | — | List members with pagination |
+| `/corporation deposit` | — | Move personal funds to the corporation treasury |
+| `/corporation pay` | — | Chief-executive treasury payout, checked against the actual balance |
 | `/setup` | — | Link to real web configuration; no second admin-settings command system |
 | `/ping` or `/status` | — | Small live diagnostic helpful for setup |
 
@@ -409,7 +409,7 @@ The agent may refine names, but every invariant below must survive. Define actua
 
 ### 6.2 Companies
 
-- Any member may found a company while guild settings permit it. Validate reasonable name length, normalization, reserved names and per-guild uniqueness. A company is created with treasury balance **zero**, founder as CEO and first active member, and founder's **100 common shares**. No initial payout or magic money is created for it.
+- Any member may found a corporation while guild settings permit it. Validate reasonable name length, normalization, reserved names and per-guild uniqueness. The stored record is still a company. A new corporation starts with a treasury of the founder's opening deposit (zero when they deposit nothing), the founder as chief executive and first active member, and the founder's **1,000 common shares**. Corporations incorporated before this change keep their existing issued shares. A configured filing fee is paid to the sink. No money is created.
 - Members can join multiple open companies. Leave/rejoin retains history and doesn't duplicate active membership. Prevent leaving when doing so would orphan CEO control; offer a later leadership transfer workflow rather than silently appointing someone.
 - Company deposit moves money from member wallet to treasury. Company payment moves treasury to member wallet with current CEO authorization. Record actor, company ID, recipient and optional memo. Apply same double-entry and idempotency rules as user transfers.
 - A guild admin can toggle company creation availability, but this must not erase existing companies or company funds.

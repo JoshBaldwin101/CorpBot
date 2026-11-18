@@ -90,7 +90,12 @@ a { color: inherit; }
 .delta { display: inline-flex; align-items: center; gap: 2px; font-variant-numeric: tabular-nums; }
 .field { display: flex; flex-direction: column; gap: 8px; margin: 0 0 20px; }
 .field span { color: #a6acaf; font-size: 0.92rem; }
-.field input[type="text"], .field input[type="number"] { border: 0; border-bottom: 1px solid #292c2e; border-radius: 0; padding: 12px 0; font-variant-numeric: tabular-nums; }
+.field input[type="text"], .field input[type="number"], .field input[type="search"], .field select { border: 0; border-bottom: 1px solid #292c2e; border-radius: 0; padding: 12px 0; font-variant-numeric: tabular-nums; }
+.corp-logo { width: 40px; height: 40px; border-radius: 8px; object-fit: cover; background: #1b1d1f; display: inline-flex; align-items: center; justify-content: center; flex: none; font-size: 0.8rem; }
+.corp-logo.large { width: 72px; height: 72px; font-size: 1.1rem; }
+.identity { display: flex; align-items: center; gap: 16px; }
+.identity h1 { margin: 0; }
+.grow { flex: 1; min-width: 0; }
 .check { flex-direction: row; align-items: center; gap: 10px; }
 .tabs { position: fixed; inset: auto 0 0 0; display: flex; background: #000000; border-top: 1px solid #292c2e; }
 .tabs a { flex: 1; text-align: center; padding: 14px 8px 18px; text-decoration: none; color: #a6acaf; }

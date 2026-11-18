@@ -56,6 +56,7 @@ printf '%s\n' "$revision" > "$release/REVISION"
   cd "$release"
   corepack pnpm install --frozen-lockfile
   corepack pnpm --filter @corpbot/pi build
+  node deploy/sharp-check.mjs
 )
 
 master=$(git ls-remote --exit-code origin refs/heads/master | cut -f1)

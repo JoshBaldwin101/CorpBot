@@ -118,6 +118,15 @@ export const shareHoldingSchema = z.object({
   shares: z.number().int().nonnegative(),
 });
 
+export const publicationStateSchema = z.enum([
+  "not_published",
+  "pending",
+  "publishing",
+  "published",
+  "reconciling",
+  "repair_required",
+]);
+
 export const companyListItemSchema = z.object({
   id: z.string(),
   name: z.string(),
@@ -128,12 +137,41 @@ export const companyListItemSchema = z.object({
   joined: z.boolean(),
   isCeo: z.boolean(),
   founderShares: z.number().int().nonnegative(),
+  intro: z.string().default(""),
+  logoVersion: z.string().nullable().default(null),
+  threadUrl: z.string().nullable().default(null),
+  publicationState: publicationStateSchema.nullable().default(null),
+  publicationError: z.string().nullable().default(null),
+  listingStatus: z.enum(["private", "public"]).default("private"),
 });
 
 export const companyListSchema = z.object({
   moneyUnit: z.enum(["usd", "custom"]),
   currencySymbol: z.string(),
   companies: z.array(companyListItemSchema),
+});
+
+export const forumListSchema = z.object({
+  forums: z.array(
+    z.object({
+      id: snowflakeSchema,
+      name: z.string(),
+      suitable: z.boolean(),
+      reason: z.string().nullable(),
+    }),
+  ),
+});
+
+export const publicationListSchema = z.object({
+  publications: z.array(
+    z.object({
+      companyId: z.string(),
+      name: z.string(),
+      state: publicationStateSchema,
+      threadUrl: z.string().nullable(),
+      errorMessage: z.string().nullable(),
+    }),
+  ),
 });
 
 export const companyDetailSchema = companyListItemSchema.extend({
