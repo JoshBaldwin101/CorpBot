@@ -179,7 +179,7 @@ export function Overview() {
   return (
     <section className="overview">
       <div className="overview-metric">
-        <p className="metric-label">Cash balance</p>
+        <p className="metric-label">Cash balance · {parsed.currencyName}</p>
         <h1 className="metric-value">{money(headline)}</h1>
         {change !== null && historyReady ? (
           <p className={`metric-change ${changeClass}`}>

@@ -219,7 +219,9 @@ describe("personal overview", () => {
     const overview = app.services.overview(session, GUILD_A);
     expect(overview.balance).toBe(100);
     expect(overview.basis).toBe("cash");
-    expect(overview.moneyUnit).toBe("usd");
+    expect(overview.currencyName).toBe("Credits");
+    expect(overview.currencySymbol).toBe("CR");
+    expect(overview.moneyUnit).toBe("custom");
     expect(overview.availableCash).toBeNull();
     expect(overview.corporations).toEqual({
       status: "ok",

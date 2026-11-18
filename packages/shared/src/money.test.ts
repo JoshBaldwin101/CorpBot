@@ -10,9 +10,7 @@ import {
 } from "./money.js";
 
 describe("money", () => {
-  it("formats whole fictional dollars with two decimals", () => {
-    expect(moneyUnitFor("Credits", "CR")).toBe("usd");
-    expect(moneyUnitFor("credits", "cr")).toBe("usd");
+  it("formats an explicit dollar symbol with two decimals", () => {
     expect(moneyUnitFor("Dollars", "$")).toBe("usd");
     expect(formatMoney(25, "usd")).toBe("$25.00");
     expect(formatSignedMoney(15, "usd")).toBe("+$15.00");
@@ -22,12 +20,17 @@ describe("money", () => {
     expect(formatChangePercent(-1.5)).toBe("-1.50%");
   });
 
-  it("does not relabel an incompatible denomination as dollars", () => {
+  it("keeps the configured symbol, including the default credits unit", () => {
+    expect(moneyUnitFor("Credits", "CR")).toBe("custom");
+    expect(moneyUnitFor("credits", "cr")).toBe("custom");
     expect(moneyUnitFor("Credits", "CX")).toBe("custom");
     expect(moneyUnitFor("Gold", "GP")).toBe("custom");
+    expect(formatMoney(25, "custom", "CR")).toBe("25 CR");
+    expect(formatSignedMoney(15, "custom", "CR")).toBe("+15 CR");
+    expect(formatSignedMoney(-5, "custom", "CR")).toBe("-5 CR");
     expect(formatMoney(25, "custom", "GP")).toBe("25 GP");
     expect(formatSignedMoney(-5, "custom", "GP")).toBe("-5 GP");
-    expect(formatMoney(25, "custom", "GP")).not.toContain("$");
+    expect(formatMoney(25, "custom", "CR")).not.toContain("$");
   });
 
   it("omits a percentage when issued shares are missing or invalid", () => {

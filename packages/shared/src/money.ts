@@ -10,11 +10,8 @@ const usdFormat = new Intl.NumberFormat("en-US", {
 const wholeFormat = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
 const percentFormat = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
 
-export function moneyUnitFor(currencyName: string, currencySymbol: string): MoneyUnit {
-  const name = currencyName.trim().toLowerCase();
-  const symbol = currencySymbol.trim();
-  if (symbol === "$") return "usd";
-  if (name === "credits" && symbol.toLowerCase() === "cr") return "usd";
+export function moneyUnitFor(_currencyName: string, currencySymbol: string): MoneyUnit {
+  if (currencySymbol.trim() === "$") return "usd";
   return "custom";
 }
 
