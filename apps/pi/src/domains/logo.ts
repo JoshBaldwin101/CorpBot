@@ -36,18 +36,26 @@ export async function validateLogo(input: Buffer): Promise<ValidatedLogo> {
     if (width < LOGO_MIN_EDGE || height < LOGO_MIN_EDGE || width > LOGO_MAX_EDGE || height > LOGO_MAX_EDGE) {
       throw new AppError("INVALID", "Logos must be between 64 and 2048 pixels on each side.", 422);
     }
-    const pipeline = sharp(input, { animated: false, failOn: "error", limitInputPixels: LOGO_MAX_EDGE * LOGO_MAX_EDGE }).rotate();
-    const encoded =
-      meta.format === "jpeg" ? pipeline.jpeg({ quality: 90 }) : meta.format === "webp" ? pipeline.webp() : pipeline.png();
-    const bytes = await encoded.toBuffer();
-    if (bytes.length > LOGO_MAX_BYTES) {
-      throw new AppError("INVALID", "Logos must be a PNG, JPEG, or WebP file of 2 MB or less.", 422);
-    }
+    const bytes = await sanitizedBytes(input, meta.format);
     return { bytes, contentType: CONTENT_TYPE[meta.format], width, height };
   } catch (error) {
     if (error instanceof AppError) throw error;
     throw new AppError("INVALID", "That file is not a valid PNG, JPEG, or WebP image.", 422);
   }
+}
+
+async function sanitizedBytes(input: Buffer, format: keyof typeof CONTENT_TYPE): Promise<Buffer> {
+  const pipeline = sharp(input, { animated: false, failOn: "error", limitInputPixels: LOGO_MAX_EDGE * LOGO_MAX_EDGE }).rotate();
+  const encoded =
+    format === "jpeg"
+      ? pipeline.jpeg({ quality: 90 })
+      : format === "webp"
+        ? pipeline.webp()
+        : pipeline.png({ compressionLevel: 9, adaptiveFiltering: true });
+  const bytes = await encoded.toBuffer();
+  // Re-encoding can expand a valid upload past 2 MB. The limit applies to the file the user sent.
+  if (bytes.length > LOGO_MAX_BYTES) return input;
+  return bytes;
 }
 
 export function logoFilename(contentType: ValidatedLogo["contentType"]): string {
