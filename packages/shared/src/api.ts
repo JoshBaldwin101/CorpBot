@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { OVERVIEW_RANGES } from "./ranges.js";
 import { guildSettingsSchema, snowflakeSchema } from "./settings.js";
 
 export const apiErrorSchema = z.object({
@@ -38,6 +39,25 @@ export const transactionSchema = z.object({
   label: z.string(),
 });
 
+export const corporationItemSchema = z.object({
+  companyId: z.string().min(1),
+  name: z.string(),
+  isCeo: z.boolean(),
+  shares: z.number().int().nonnegative(),
+  issuedShares: z.number().int().nonnegative().nullable(),
+});
+
+export const corporationsSchema = z.discriminatedUnion("status", [
+  z.object({
+    status: z.literal("ok"),
+    items: z.array(corporationItemSchema),
+    total: z.number().int().nonnegative(),
+  }),
+  z.object({
+    status: z.literal("error"),
+  }),
+]);
+
 export const overviewSchema = z.object({
   guildId: snowflakeSchema,
   guildName: z.string(),
@@ -48,6 +68,34 @@ export const overviewSchema = z.object({
   currencyName: z.string(),
   currencySymbol: z.string(),
   transactions: z.array(transactionSchema),
+  basis: z.literal("cash"),
+  asOf: z.string().datetime(),
+  moneyUnit: z.enum(["usd", "custom"]),
+  features: z.object({ companiesEnabled: z.boolean() }),
+  corporations: corporationsSchema,
+  availableCash: z.number().int().nullable(),
+});
+
+export const overviewHistorySchema = z.object({
+  guildId: snowflakeSchema,
+  range: z.enum(OVERVIEW_RANGES),
+  period: z.object({
+    start: z.string().datetime().nullable(),
+    end: z.string().datetime(),
+    label: z.string(),
+    detail: z.string(),
+  }),
+  basis: z.literal("cash"),
+  asOf: z.string().datetime(),
+  moneyUnit: z.enum(["usd", "custom"]),
+  currencySymbol: z.string(),
+  opening: z.number().int().nullable(),
+  closing: z.number().int().nullable(),
+  change: z.number().int().nullable(),
+  changePercent: z.number().nullable(),
+  coverage: z.enum(["complete", "partial", "none"]),
+  points: z.array(z.object({ at: z.string().datetime(), value: z.number().int() })),
+  breakdown: z.array(z.object({ key: z.string(), label: z.string(), amount: z.number().int() })),
 });
 
 export const settingsResponseSchema = z.object({
@@ -82,6 +130,8 @@ export const companyListItemSchema = z.object({
 });
 
 export const companyListSchema = z.object({
+  moneyUnit: z.enum(["usd", "custom"]),
+  currencySymbol: z.string(),
   companies: z.array(companyListItemSchema),
 });
 
@@ -91,6 +141,8 @@ export const companyDetailSchema = companyListItemSchema.extend({
   issuedShares: z.number().int().nonnegative(),
   members: z.array(companyMemberSchema),
   holdings: z.array(shareHoldingSchema),
+  moneyUnit: z.enum(["usd", "custom"]),
+  currencySymbol: z.string(),
 });
 
 export const transactionListSchema = z.object({
@@ -109,6 +161,8 @@ export const healthSchema = z.object({
 
 export type GuildSummary = z.infer<typeof guildSummarySchema>;
 export type Overview = z.infer<typeof overviewSchema>;
+export type OverviewHistory = z.infer<typeof overviewHistorySchema>;
+export type CorporationItem = z.infer<typeof corporationItemSchema>;
 export type SettingsResponse = z.infer<typeof settingsResponseSchema>;
 export type CompanyListItem = z.infer<typeof companyListItemSchema>;
 export type CompanyDetail = z.infer<typeof companyDetailSchema>;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_GUILD_SETTINGS, parseGuildSettings, parseGuildSettingsPatch } from "./settings.js";
-import { canManageGuild, discordInviteUrl } from "./discord.js";
+import { canManageGuild, discordInviteUrl, withGuildInvite } from "./discord.js";
 
 describe("guild settings", () => {
   it("accepts the seeded defaults", () => {
@@ -26,6 +26,16 @@ describe("discord helpers", () => {
     expect(url).toContain("client_id=100000000000000001");
     expect(url).toContain("applications.commands");
     expect(url).not.toContain("secret");
+    expect(url).not.toContain("guild_id=");
+  });
+
+  it("pins an install link to one guild", () => {
+    const url = discordInviteUrl("100000000000000001", { guildId: "100000000000000099" });
+    expect(url).toContain("guild_id=100000000000000099");
+    expect(url).toContain("disable_guild_select=true");
+    const derived = withGuildInvite(discordInviteUrl("100000000000000001"), "100000000000000099");
+    expect(derived).toContain("guild_id=100000000000000099");
+    expect(derived).not.toContain("secret");
   });
 
   it("treats owner, administrator, and manage guild as managers", () => {

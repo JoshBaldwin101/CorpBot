@@ -1,8 +1,9 @@
 import type { GuildSummary, Me, PublicConfig } from "@corpbot/shared";
-import { createContext, useContext } from "react";
+import { createContext, useContext, useEffect } from "react";
 import { NavLink, Navigate, Outlet, useNavigate, useParams } from "react-router";
-import { Brand, ProfileMenu, StateMessage, UniversePicker } from "../components/ui";
+import { Brand, ProfileMenu, ServerMenu, StateMessage } from "../components/ui";
 import { apiSend, useGet } from "../lib/api";
+import { forgetGuild, rememberGuild } from "../lib/guilds";
 
 type ShellValue = {
   me: Me;
@@ -24,6 +25,18 @@ export function AppShell() {
   const config = useGet<PublicConfig>("/api/config");
   const navigate = useNavigate();
   const { guildId } = useParams();
+  const knownGuilds = guilds.data?.guilds;
+  const userId = me.data?.user.id;
+  const current = knownGuilds?.find((guild) => guild.id === guildId);
+
+  useEffect(() => {
+    if (!guildId || !userId || !knownGuilds) return;
+    if (!current) {
+      forgetGuild(userId, localStorage);
+      return;
+    }
+    if (current.botInstalled) rememberGuild(userId, guildId, localStorage);
+  }, [current, guildId, knownGuilds, userId]);
 
   if (me.status === 401 || guilds.status === 401) return <Navigate to="/?error=session" replace />;
   if (me.loading || guilds.loading || !me.data || !guilds.data) {
@@ -52,33 +65,36 @@ export function AppShell() {
   }
 
   const value: ShellValue = { me: me.data, guilds: guilds.data.guilds, inviteUrl: config.data?.inviteUrl ?? null };
+  const signedInId = me.data.user.id;
   const name = me.data.user.globalName || me.data.user.username;
+  const settingsTo = current?.canManage && guildId ? `/app/${guildId}/settings` : null;
 
   return (
     <ShellContext.Provider value={value}>
       <div className="app">
         <header className="app-bar">
-          <Brand to="/app" />
-          <nav className="nav-row desktop-nav" aria-label="Sections">
-            {guildId ? (
-              <>
-                <NavLink to={`/app/${guildId}`} end className={({ isActive }) => (isActive ? "active" : "")}>
-                  Overview
-                </NavLink>
-                <NavLink to={`/app/${guildId}/companies`} className={({ isActive }) => (isActive ? "active" : "")}>
-                  Companies
-                </NavLink>
-                <NavLink to={`/app/${guildId}/settings`} className={({ isActive }) => (isActive ? "active" : "")}>
-                  Wage
-                </NavLink>
-              </>
-            ) : null}
-          </nav>
+          <div className="nav-cluster">
+            <Brand to="/app" />
+            <nav className="nav-row desktop-nav" aria-label="Sections">
+              {guildId ? (
+                <>
+                  <NavLink to={`/app/${guildId}`} end className={({ isActive }) => (isActive ? "active" : "")}>
+                    Overview
+                  </NavLink>
+                  <NavLink to={`/app/${guildId}/companies`} className={({ isActive }) => (isActive ? "active" : "")}>
+                    Corporations
+                  </NavLink>
+                </>
+              ) : null}
+            </nav>
+          </div>
           <div className="nav-row">
-            <UniversePicker guilds={value.guilds} currentId={guildId} />
+            <ServerMenu guilds={value.guilds} currentId={guildId} canAdd={Boolean(value.inviteUrl)} />
             <ProfileMenu
               name={name}
+              settingsTo={settingsTo}
               onLogout={() => {
+                forgetGuild(signedInId, localStorage);
                 void apiSend("/api/auth/logout", "POST").finally(() => navigate("/"));
               }}
             />
@@ -93,10 +109,7 @@ export function AppShell() {
               Overview
             </NavLink>
             <NavLink to={`/app/${guildId}/companies`} className={({ isActive }) => (isActive ? "active" : "")}>
-              Companies
-            </NavLink>
-            <NavLink to={`/app/${guildId}/settings`} className={({ isActive }) => (isActive ? "active" : "")}>
-              Wage
+              Corporations
             </NavLink>
           </nav>
         ) : null}

@@ -1,4 +1,4 @@
-import { snowflakeSchema } from "@corpbot/shared";
+import { isOverviewRange, snowflakeSchema } from "@corpbot/shared";
 import Fastify, { type FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { SqliteDatabase } from "../db/connection.js";
@@ -97,6 +97,13 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     return deps.services.overview(session, guildParam(request.params));
   });
 
+  app.get("/v1/guilds/:guildId/overview/history", async (request) => {
+    const session = requireSession(deps, request.headers["x-session-hash"]);
+    const range = (request.query as { range?: string }).range ?? "";
+    if (!isOverviewRange(range)) throw new AppError("INVALID", "That range is not valid.", 422);
+    return deps.services.overviewHistory(session, guildParam(request.params), range);
+  });
+
   app.get("/v1/guilds/:guildId/transactions", async (request) => {
     const session = requireSession(deps, request.headers["x-session-hash"]);
     const limit = Number((request.query as { limit?: string }).limit ?? "20");
@@ -125,19 +132,27 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   app.get("/v1/guilds/:guildId/companies", async (request) => {
     const session = requireSession(deps, request.headers["x-session-hash"]);
     const guildId = guildParam(request.params);
-    deps.services.overview(session, guildId);
-    return { companies: deps.services.companies.list(guildId, session.userId) };
+    const overview = deps.services.overview(session, guildId);
+    return {
+      moneyUnit: overview.moneyUnit,
+      currencySymbol: overview.currencySymbol,
+      companies: deps.services.companies.list(guildId, session.userId),
+    };
   });
 
   app.get("/v1/guilds/:guildId/companies/:companyId", async (request) => {
     const session = requireSession(deps, request.headers["x-session-hash"]);
     const guildId = guildParam(request.params);
-    deps.services.overview(session, guildId);
+    const overview = deps.services.overview(session, guildId);
     const params = request.params as { companyId?: string };
     if (!params.companyId || !/^c[0-9a-f]{24}$/.test(params.companyId)) {
       throw new AppError("NOT_FOUND", "That company is not in this server.", 404);
     }
-    return deps.services.companies.detail(guildId, params.companyId, session.userId);
+    return {
+      ...deps.services.companies.detail(guildId, params.companyId, session.userId),
+      moneyUnit: overview.moneyUnit,
+      currencySymbol: overview.currencySymbol,
+    };
   });
 
   return app;

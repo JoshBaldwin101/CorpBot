@@ -1,4 +1,4 @@
-import { DEFAULT_GUILD_SETTINGS } from "@corpbot/shared";
+import { DEFAULT_GUILD_SETTINGS, moneyUnitFor, type OverviewRange } from "@corpbot/shared";
 import type { SqliteDatabase } from "../db/connection.js";
 import { AppError } from "../errors.js";
 import { createCompanies } from "./companies.js";
@@ -16,6 +16,15 @@ export function createServices(sqlite: SqliteDatabase) {
     const known = session.guilds.find((guild) => guild.id === guildId);
     if (!known) throw new AppError("FORBIDDEN", "That server is not available to this session.", 403);
     return known;
+  }
+
+  function corporationsFor(guildId: string, userId: string) {
+    try {
+      return companies.listForViewer(guildId, userId);
+    } catch (error) {
+      console.error("overview corporations failed", error instanceof Error ? error.message : "error");
+      return { status: "error" as const };
+    }
   }
 
   return {
@@ -43,6 +52,27 @@ export function createServices(sqlite: SqliteDatabase) {
         currencyName: settings.currencyName,
         currencySymbol: settings.currencySymbol,
         transactions: installed ? economy.history(guildId, session.userId, 12) : [],
+        basis: "cash" as const,
+        asOf: new Date().toISOString(),
+        moneyUnit: moneyUnitFor(settings.currencyName, settings.currencySymbol),
+        features: { companiesEnabled: settings.companiesEnabled },
+        corporations: installed ? corporationsFor(guildId, session.userId) : { status: "ok" as const, items: [], total: 0 },
+        availableCash: null,
+      };
+    },
+    overviewHistory(session: SessionView, guildId: string, range: OverviewRange, asOf = new Date()) {
+      requireKnownGuild(session, guildId);
+      const guild = universe.getGuild(guildId);
+      if (!guild || guild.status === "removed") throw new AppError("NOT_FOUND", "CorpBot is not in this server.", 404);
+      const settings = universe.getSettings(guildId);
+      return {
+        guildId,
+        range,
+        basis: "cash" as const,
+        asOf: asOf.toISOString(),
+        moneyUnit: moneyUnitFor(settings.currencyName, settings.currencySymbol),
+        currencySymbol: settings.currencySymbol,
+        ...economy.walletSeries(guildId, session.userId, range, asOf),
       };
     },
     transactions(session: SessionView, guildId: string, limit?: number) {

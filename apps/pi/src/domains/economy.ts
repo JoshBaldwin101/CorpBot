@@ -1,8 +1,15 @@
+import {
+  CASH_MOVEMENTS,
+  boundStepPoints,
+  cashMovementKey,
+  rangeWindow,
+  type OverviewRange,
+} from "@corpbot/shared";
 import { randomInt } from "node:crypto";
 import type { SqliteDatabase } from "../db/connection.js";
 import { withImmediate } from "../db/tx.js";
 import { AppError } from "../errors.js";
-import { payloadHash } from "../ids.js";
+import { nowIso, payloadHash } from "../ids.js";
 import { accountBalance, postBalanced, readReceiptReplay, writeReceipt, type LedgerResult } from "./ledger.js";
 import { walletId, type UniverseDomain } from "./universe.js";
 
@@ -133,6 +140,7 @@ export function createEconomy(sqlite: SqliteDatabase, universe: UniverseDomain) 
         payloadHash: hash,
         actorUserId: input.person.userId,
         operationType: "work",
+        createdAt: nowIso(now),
         context: { label: "Wage" },
         entries: [
           { accountId: wallet, delta: award },
@@ -163,6 +171,7 @@ export function createEconomy(sqlite: SqliteDatabase, universe: UniverseDomain) 
     to: Person;
     amount: number;
     idempotencyKey: string;
+    now?: Date;
   }): TransferResult {
     assertPerson(input.from);
     assertPerson(input.to);
@@ -177,6 +186,7 @@ export function createEconomy(sqlite: SqliteDatabase, universe: UniverseDomain) 
       to: input.to.userId,
       amount: input.amount,
     });
+    const now = input.now ?? new Date();
     return withImmediate(sqlite, () => {
       universe.ensureUniverseUnlocked(input.guildId);
       const settings = universe.getSettingsUnlocked(input.guildId);
@@ -191,6 +201,7 @@ export function createEconomy(sqlite: SqliteDatabase, universe: UniverseDomain) 
         payloadHash: hash,
         actorUserId: input.from.userId,
         operationType: "transfer",
+        createdAt: nowIso(now),
         context: {
           fromId: input.from.userId,
           toId: input.to.userId,
@@ -254,6 +265,95 @@ export function createEconomy(sqlite: SqliteDatabase, universe: UniverseDomain) 
     }));
   }
 
+  function walletSeries(guildId: string, userId: string, range: OverviewRange, asOf = new Date()) {
+    const window = rangeWindow(range, asOf);
+    const accountId = walletId(userId);
+    const read = sqlite.transaction(() => {
+      const balanceRow = sqlite.prepare("SELECT balance FROM accounts WHERE guild_id = ? AND id = ?").get(guildId, accountId) as
+        | { balance: number }
+        | undefined;
+      const recorded = balanceRow?.balance ?? 0;
+      const total = (
+        sqlite.prepare("SELECT COALESCE(SUM(delta), 0) AS value FROM ledger_entries WHERE guild_id = ? AND account_id = ?").get(
+          guildId,
+          accountId,
+        ) as { value: number }
+      ).value;
+      const period = { start: window.start, end: window.end, label: window.label, detail: window.detail };
+      if (total !== recorded) {
+        console.error("overview history failed to reconcile");
+        return {
+          opening: null,
+          closing: null,
+          change: null,
+          changePercent: null,
+          coverage: "none" as const,
+          points: [],
+          breakdown: [],
+          period,
+        };
+      }
+
+      const opening = window.start
+        ? (
+            sqlite
+              .prepare(
+                `SELECT COALESCE(SUM(e.delta), 0) AS value
+                 FROM ledger_entries e
+                 JOIN ledger_transactions t ON t.guild_id = e.guild_id AND t.id = e.transaction_id
+                 WHERE e.guild_id = ? AND e.account_id = ? AND t.created_at < ?`,
+              )
+              .get(guildId, accountId, window.start) as { value: number }
+          ).value
+        : 0;
+      const rows = sqlite
+        .prepare(
+          `SELECT t.created_at, t.operation_type, e.delta
+           FROM ledger_entries e
+           JOIN ledger_transactions t ON t.guild_id = e.guild_id AND t.id = e.transaction_id
+           WHERE e.guild_id = ? AND e.account_id = ?
+             AND (? IS NULL OR t.created_at >= ?)
+             AND t.created_at <= ?
+           ORDER BY t.created_at ASC, e.id ASC`,
+        )
+        .all(guildId, accountId, window.start, window.start, window.end) as {
+        created_at: string;
+        operation_type: string;
+        delta: number;
+      }[];
+      const change = rows.reduce((sum, row) => sum + row.delta, 0);
+      const closing = opening + change;
+      const totals = new Map<string, number>();
+      for (const row of rows) {
+        const key = cashMovementKey(row.operation_type, row.delta);
+        totals.set(key, (totals.get(key) ?? 0) + row.delta);
+      }
+      const startAt = window.start ?? rows[0]?.created_at ?? window.end;
+      const points = [{ at: startAt, value: opening }];
+      let running = opening;
+      for (const row of rows) {
+        running += row.delta;
+        points.push({ at: row.created_at, value: running });
+      }
+      const last = points[points.length - 1];
+      if (last && last.at !== window.end) points.push({ at: window.end, value: closing });
+      return {
+        opening,
+        closing,
+        change,
+        changePercent: opening > 0 ? (change / opening) * 100 : null,
+        coverage: "complete" as const,
+        points: boundStepPoints(points),
+        breakdown: CASH_MOVEMENTS.flatMap((movement) => {
+          const amount = totals.get(movement.key) ?? 0;
+          return amount === 0 ? [] : [{ key: movement.key, label: movement.label, amount }];
+        }),
+        period,
+      };
+    });
+    return read();
+  }
+
   function reconcile(guildId: string) {
     const entrySum = (
       sqlite.prepare("SELECT COALESCE(SUM(delta), 0) AS value FROM ledger_entries WHERE guild_id = ?").get(guildId) as {
@@ -268,7 +368,7 @@ export function createEconomy(sqlite: SqliteDatabase, universe: UniverseDomain) 
     return { entrySum, balanceSum };
   }
 
-  return { work, transfer, balance, history, reconcile, postBalanced };
+  return { work, transfer, balance, history, walletSeries, reconcile, postBalanced };
 }
 
 function historyLabel(operation: string, delta: number, context: Record<string, unknown>): string {

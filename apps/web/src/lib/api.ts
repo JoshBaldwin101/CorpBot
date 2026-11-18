@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 export class ApiError extends Error {
   readonly status: number;
@@ -43,6 +43,7 @@ export function useGet<T>(path: string | null, refreshMs = 0) {
     path,
     loading: Boolean(path),
   });
+  const reload = useCallback(() => setTick((value) => value + 1), []);
 
   useEffect(() => {
     if (!path || refreshMs <= 0) return;
@@ -67,13 +68,20 @@ export function useGet<T>(path: string | null, refreshMs = 0) {
         if (cancel) return;
         const status = error instanceof ApiError ? error.status : 503;
         const message = error instanceof Error ? error.message : "The ledger is unreachable.";
-        setState({ path, loading: false, error: message, status });
+        setState((current) => ({
+          path,
+          loading: false,
+          data: current.path === path ? current.data : undefined,
+          error: message,
+          status,
+        }));
       });
     return () => {
       cancel = true;
     };
   }, [path, tick]);
 
-  if (state.path !== path) return { loading: true, data: undefined, error: undefined, status: undefined };
-  return state;
+  if (!path) return { loading: false, data: undefined, error: undefined, status: undefined, reload };
+  if (state.path !== path) return { loading: true, data: undefined, error: undefined, status: undefined, reload };
+  return { ...state, reload };
 }

@@ -137,4 +137,26 @@ describe("bff boundary", () => {
       { id: "100000000000000001", name: "Alpha", icon: null, owner: true, permissions: "8" },
     ]);
   });
+
+  it("forwards a validated overview history range and drops anything else", async () => {
+    const calls: string[] = [];
+    const fetchImpl: typeof fetch = async (input) => {
+      calls.push(String(input));
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    };
+    const headers = { cookie: "corpbot_session=raw-session" };
+    const history = await handleApi(
+      new Request("https://corpbot.app/api/guilds/100000000000000001/overview/history?range=1W", { headers }),
+      deps(fetchImpl),
+    );
+    expect(history.status).toBe(200);
+    expect(calls).toEqual(["https://api.corpbot.app/v1/guilds/100000000000000001/overview/history?range=1W"]);
+    const rejected = await handleApi(
+      new Request("https://corpbot.app/api/guilds/100000000000000001/overview/history?range=2D", { headers }),
+      deps(fetchImpl),
+    );
+    expect(rejected.status).toBe(404);
+    expect(calls).toHaveLength(1);
+    expect(isAllowed("POST", "/api/guilds/100000000000000001/overview/history")).toBe(false);
+  });
 });

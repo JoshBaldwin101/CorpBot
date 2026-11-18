@@ -1,11 +1,23 @@
 export const BOT_INVITE_PERMISSIONS = "8";
 
-export function discordInviteUrl(clientId: string): string {
+export function discordInviteUrl(clientId: string, options?: { guildId?: string }): string {
   const url = new URL("https://discord.com/oauth2/authorize");
   url.searchParams.set("client_id", clientId);
   url.searchParams.set("permissions", BOT_INVITE_PERMISSIONS);
   url.searchParams.set("scope", "bot applications.commands");
+  if (options?.guildId) applyGuildInvite(url, options.guildId);
   return url.toString();
+}
+
+export function withGuildInvite(inviteUrl: string, guildId: string): string {
+  const url = new URL(inviteUrl);
+  applyGuildInvite(url, guildId);
+  return url.toString();
+}
+
+function applyGuildInvite(url: URL, guildId: string): void {
+  url.searchParams.set("guild_id", guildId);
+  url.searchParams.set("disable_guild_select", "true");
 }
 
 export function formatDuration(totalSeconds: number): string {

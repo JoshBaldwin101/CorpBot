@@ -1,8 +1,10 @@
-import type { GuildSummary, LedgerTransactionView } from "@corpbot/shared";
+import type { GuildSummary, LedgerTransactionView, MoneyUnit } from "@corpbot/shared";
+import { formatMoney, formatSignedMoney } from "@corpbot/shared";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { ArrowDownRight, ArrowUpRight } from "lucide-react";
 import type { ReactNode } from "react";
 import { useNavigate } from "react-router";
+import { installedGuilds } from "../lib/guilds";
 
 export function Brand({ to = "/" }: { to?: string }) {
   return (
@@ -13,28 +15,22 @@ export function Brand({ to = "/" }: { to?: string }) {
   );
 }
 
-export function Money({ amount, symbol }: { amount: number; symbol: string }) {
-  return (
-    <p className="balance">
-      {new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 }).format(amount)}
-      <span className="unit">{symbol}</span>
-    </p>
-  );
+export function Money({ amount, unit, symbol }: { amount: number; unit: MoneyUnit; symbol: string }) {
+  return <p className="metric-value">{formatMoney(amount, unit, symbol)}</p>;
 }
 
-export function Delta({ value, symbol }: { value: number; symbol: string }) {
+export function Delta({ value, unit, symbol }: { value: number; unit: MoneyUnit; symbol: string }) {
   const tone = value > 0 ? "gain" : value < 0 ? "loss" : "muted";
   const Icon = value > 0 ? ArrowUpRight : ArrowDownRight;
   return (
     <span className={`delta ${tone}`}>
       {value !== 0 && <Icon size={16} aria-hidden="true" />}
-      {value > 0 ? "+" : ""}
-      {value} {symbol}
+      {formatSignedMoney(value, unit, symbol)}
     </span>
   );
 }
 
-export function Activity({ items, symbol }: { items: LedgerTransactionView[]; symbol: string }) {
+export function Activity({ items, unit, symbol }: { items: LedgerTransactionView[]; unit: MoneyUnit; symbol: string }) {
   if (items.length === 0) return <p className="muted">No entries yet. /work in Discord is how a balance starts.</p>;
   return (
     <div>
@@ -44,49 +40,51 @@ export function Activity({ items, symbol }: { items: LedgerTransactionView[]; sy
             <strong>{item.label}</strong>
             <div className="muted">{new Date(item.at).toLocaleString()}</div>
           </div>
-          <Delta value={item.delta} symbol={symbol} />
+          <Delta value={item.delta} unit={unit} symbol={symbol} />
         </div>
       ))}
     </div>
   );
 }
 
-export function ChartEmpty() {
-  return (
-    <section className="chart" aria-label="Balance chart">
-      <div className="line" />
-      <strong>No chart yet</strong>
-      <p className="muted">This stays empty until the server has a real history. Nothing here is estimated.</p>
-    </section>
-  );
-}
-
-export function UniversePicker({ guilds, currentId }: { guilds: GuildSummary[]; currentId?: string }) {
+export function ServerMenu({ guilds, currentId, canAdd }: { guilds: GuildSummary[]; currentId?: string; canAdd: boolean }) {
   const navigate = useNavigate();
-  const current = guilds.find((guild) => guild.id === currentId);
+  const installed = installedGuilds(guilds);
+  const current = installed.find((guild) => guild.id === currentId) ?? guilds.find((guild) => guild.id === currentId);
+  const label = current?.name ?? "Server";
   return (
     <DropdownMenu.Root>
-      <DropdownMenu.Trigger className="trigger universe">{current?.name ?? "Choose a universe"}</DropdownMenu.Trigger>
+      <DropdownMenu.Trigger className="trigger server-trigger" aria-label={`Current server, ${label}`}>
+        <span className="truncate server-name">{label}</span>
+      </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
         <DropdownMenu.Content className="menu" align="end">
-          {guilds.map((guild) => (
+          {installed.map((guild) => (
             <DropdownMenu.Item key={guild.id} onSelect={() => navigate(`/app/${guild.id}`)}>
               {guild.name}
-              {!guild.botInstalled ? " · not installed" : ""}
             </DropdownMenu.Item>
           ))}
+          {canAdd ? <DropdownMenu.Item onSelect={() => navigate("/app/add-server")}>+ Add server</DropdownMenu.Item> : null}
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>
   );
 }
 
-export function ProfileMenu({ name, onLogout }: { name: string; onLogout: () => void }) {
+export function ProfileMenu({ name, settingsTo, onLogout }: { name: string; settingsTo: string | null; onLogout: () => void }) {
+  const navigate = useNavigate();
+  const letter = name.trim().slice(0, 1).toUpperCase() || "?";
   return (
     <DropdownMenu.Root>
-      <DropdownMenu.Trigger className="trigger muted">{name}</DropdownMenu.Trigger>
+      <DropdownMenu.Trigger className="trigger avatar-trigger" aria-label={`Account menu for ${name}`}>
+        <span className="avatar" aria-hidden="true">
+          {letter}
+        </span>
+        <span className="avatar-name">{name}</span>
+      </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
         <DropdownMenu.Content className="menu" align="end">
+          {settingsTo ? <DropdownMenu.Item onSelect={() => navigate(settingsTo)}>Wage</DropdownMenu.Item> : null}
           <DropdownMenu.Item onSelect={onLogout}>Sign out</DropdownMenu.Item>
         </DropdownMenu.Content>
       </DropdownMenu.Portal>

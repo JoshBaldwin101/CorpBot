@@ -1,3 +1,4 @@
+import { ownershipPercent } from "@corpbot/shared";
 import type { SqliteDatabase } from "../db/connection.js";
 import { withImmediate } from "../db/tx.js";
 import { AppError } from "../errors.js";
@@ -213,7 +214,7 @@ export function createCompanies(sqlite: SqliteDatabase, universe: UniverseDomain
     });
   }
 
-  function deposit(input: { guildId: string; person: Person; company: string; amount: number; idempotencyKey: string }) {
+  function deposit(input: { guildId: string; person: Person; company: string; amount: number; idempotencyKey: string; now?: Date }) {
     if (input.person.isBot) throw new AppError("INVALID", "Bots cannot deposit.", 422);
     assertAmount(input.amount);
     const hash = payloadHash({
@@ -223,6 +224,7 @@ export function createCompanies(sqlite: SqliteDatabase, universe: UniverseDomain
       company: normalizeCompanyName(input.company),
       amount: input.amount,
     });
+    const now = input.now ?? new Date();
     return withImmediate(sqlite, () => {
       universe.ensureUniverseUnlocked(input.guildId);
       universe.ensurePersonUnlocked(input.guildId, input.person.userId, input.person.username, input.person.globalName);
@@ -235,6 +237,7 @@ export function createCompanies(sqlite: SqliteDatabase, universe: UniverseDomain
         payloadHash: hash,
         actorUserId: input.person.userId,
         operationType: "company_deposit",
+        createdAt: nowIso(now),
         context: { companyName: company.name, companyId: company.id },
         entries: [
           { accountId: wallet, delta: -input.amount },
@@ -258,6 +261,7 @@ export function createCompanies(sqlite: SqliteDatabase, universe: UniverseDomain
     company: string;
     amount: number;
     idempotencyKey: string;
+    now?: Date;
   }) {
     if (input.recipient.isBot) throw new AppError("INVALID", "Bots cannot be paid from a treasury.", 422);
     assertAmount(input.amount);
@@ -269,6 +273,7 @@ export function createCompanies(sqlite: SqliteDatabase, universe: UniverseDomain
       company: normalizeCompanyName(input.company),
       amount: input.amount,
     });
+    const now = input.now ?? new Date();
     return withImmediate(sqlite, () => {
       universe.ensurePersonUnlocked(input.guildId, input.recipient.userId, input.recipient.username, input.recipient.globalName);
       const company = resolve(input.guildId, input.company);
@@ -283,6 +288,7 @@ export function createCompanies(sqlite: SqliteDatabase, universe: UniverseDomain
         payloadHash: hash,
         actorUserId: input.actor.userId,
         operationType: "company_pay",
+        createdAt: nowIso(now),
         context: { companyName: company.name, companyId: company.id },
         entries: [
           { accountId: treasury, delta: -input.amount },
@@ -297,6 +303,38 @@ export function createCompanies(sqlite: SqliteDatabase, universe: UniverseDomain
         },
       });
     });
+  }
+
+  function listForViewer(guildId: string, userId: string) {
+    const rows = sqlite
+      .prepare(
+        `SELECT c.id AS company_id, c.name AS name, c.ceo_user_id AS ceo_user_id,
+                COALESCE(h.shares, 0) AS shares, sc.issued AS issued
+         FROM companies c
+         LEFT JOIN share_holdings h
+           ON h.guild_id = c.guild_id AND h.company_id = c.id AND h.holder_type = 'user' AND h.holder_user_id = ?
+         LEFT JOIN company_share_classes sc
+           ON sc.guild_id = c.guild_id AND sc.company_id = c.id AND sc.class_name = 'common'
+         WHERE c.guild_id = ? AND c.status = 'active'
+           AND (c.ceo_user_id = ? OR COALESCE(h.shares, 0) > 0)`,
+      )
+      .all(userId, guildId, userId) as {
+      company_id: string;
+      name: string;
+      ceo_user_id: string;
+      shares: number;
+      issued: number | null;
+    }[];
+    const ranked = rows
+      .map((row) => ({
+        companyId: row.company_id,
+        name: row.name,
+        isCeo: row.ceo_user_id === userId,
+        shares: row.shares,
+        issuedShares: typeof row.issued === "number" ? row.issued : null,
+      }))
+      .sort((left, right) => compareHoldings(left, right));
+    return { status: "ok" as const, items: ranked.slice(0, 50), total: ranked.length };
   }
 
   function list(guildId: string, viewerUserId: string) {
@@ -426,7 +464,22 @@ export function createCompanies(sqlite: SqliteDatabase, universe: UniverseDomain
     return row?.name ?? "Company";
   }
 
-  return { create, join, leave, deposit, pay, list, detail, members, resolve };
+  return { create, join, leave, deposit, pay, list, listForViewer, detail, members, resolve };
+}
+
+function compareHoldings(
+  left: { companyId: string; name: string; isCeo: boolean; shares: number; issuedShares: number | null },
+  right: { companyId: string; name: string; isCeo: boolean; shares: number; issuedShares: number | null },
+): number {
+  if (left.isCeo !== right.isCeo) return left.isCeo ? -1 : 1;
+  const leftPercent = ownershipPercent(left.shares, left.issuedShares);
+  const rightPercent = ownershipPercent(right.shares, right.issuedShares);
+  if (leftPercent === null && rightPercent !== null) return 1;
+  if (rightPercent === null && leftPercent !== null) return -1;
+  if (leftPercent !== null && rightPercent !== null && leftPercent !== rightPercent) return rightPercent - leftPercent;
+  const name = left.name.localeCompare(right.name, "en");
+  if (name !== 0) return name;
+  return left.companyId < right.companyId ? -1 : left.companyId > right.companyId ? 1 : 0;
 }
 
 function treasuryId(companyId: string): string {

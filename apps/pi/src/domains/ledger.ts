@@ -73,6 +73,7 @@ export function postBalanced(
     context: Record<string, unknown>;
     entries: { accountId: string; delta: number }[];
     result: LedgerResult;
+    createdAt?: string;
   },
 ): LedgerResult {
   const replay = readLedgerReplay(sqlite, input.guildId, input.idempotencyKey, input.payloadHash);
@@ -96,7 +97,7 @@ export function postBalanced(
   }
 
   const transactionId = newId("t");
-  const createdAt = nowIso();
+  const createdAt = input.createdAt ?? nowIso();
   const stored = { ...input.result, transactionId, createdAt };
   sqlite
     .prepare(

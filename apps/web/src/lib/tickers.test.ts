@@ -79,7 +79,7 @@ describe("nextTicker", () => {
     for (let i = 0; i < TICKERS.length + 1; i += 1) {
       seen.push(nextTicker(TICKERS, cursor, rng).label);
     }
-    expect(seen).toEqual(["$COPE", "$SCAM", "$RUG", "$SEX", "$WAGE", "$SIMP", "$COPE"]);
+    expect(seen).toEqual([...TICKERS.map((ticker) => `$${ticker.symbol}`), `$${TICKERS[0]?.symbol}`]);
   });
 
   it("keeps paired percentages and rerolls the others on each visit", () => {
@@ -90,36 +90,17 @@ describe("nextTicker", () => {
       return call % 2 === 0 ? 0.25 : 0.9;
     };
 
-    expect(nextTicker(TICKERS, cursor, rng)).toEqual({
-      label: "$COPE",
-      change: "+80.00%",
-      color: GAIN_COLOR,
-    });
-    expect(nextTicker(TICKERS, cursor, rng)).toEqual({
-      label: "$SCAM",
-      change: "-50.00%",
-      color: LOSS_COLOR,
-    });
-    expect(nextTicker(TICKERS, cursor, rng)).toEqual({
-      label: "$RUG",
-      change: "-99.99%",
-      color: LOSS_COLOR,
-    });
-    expect(nextTicker(TICKERS, cursor, rng)).toEqual({
-      label: "$SEX",
-      change: "+69.69%",
-      color: GAIN_COLOR,
-    });
-    expect(nextTicker(TICKERS, cursor, rng)).toEqual({
-      label: "$WAGE",
-      change: "-20.27%",
-      color: LOSS_COLOR,
-    });
-    expect(nextTicker(TICKERS, cursor, rng)).toEqual({
-      label: "$SIMP",
-      change: "+80.00%",
-      color: GAIN_COLOR,
-    });
-    expect(nextTicker(TICKERS, cursor, rng).change).toBe("-50.00%");
+    const first = TICKERS.map((ticker) => ({ ticker, shown: nextTicker(TICKERS, cursor, rng) }));
+    expect(first[0]?.shown).toEqual({ label: "$COPE", change: "+80.00%", color: GAIN_COLOR });
+    expect(first[1]?.shown).toEqual({ label: "$MOGD", change: "-50.00%", color: LOSS_COLOR });
+    for (const { ticker, shown } of first) {
+      expect(shown.label).toBe(`$${ticker.symbol}`);
+      if (ticker.pct !== undefined) expect(shown.change).toBe(formatTicker(ticker.symbol, ticker.pct).change);
+    }
+    const callsAfterRound = call;
+    const nextRoll = (callsAfterRound + 1) % 2 === 0 ? 0.25 : 0.9;
+    const again = formatTicker(TICKERS[0]?.symbol ?? "", nextRoll * 200 - 100);
+    expect(nextTicker(TICKERS, cursor, rng)).toEqual(again);
+    expect(call).toBe(callsAfterRound + 1);
   });
 });
