@@ -13,7 +13,7 @@
 }
 
 * { box-sizing: border-box; }
-html, body, #root { min-height: 100%; background: #000000; color: #ffffff; }
+html, body, #root { min-height: 100%; background: #000000; color: #ffffff; color-scheme: dark; }
 body { margin: 0; font-family: var(--font-sans); }
 button, input { font: inherit; color: inherit; background: transparent; }
 a { color: inherit; }
@@ -92,7 +92,9 @@ a { color: inherit; }
 .field { display: flex; flex-direction: column; gap: 8px; margin: 0 0 20px; }
 .field-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
 .field span, .field-head label { color: #a6acaf; font-size: 0.92rem; }
-.field input[type="text"], .field input[type="number"], .field input[type="search"], .field select { border: 0; border-bottom: 1px solid #292c2e; border-radius: 0; padding: 12px 0; font-variant-numeric: tabular-nums; }
+.field input[type="text"], .field input[type="number"], .field input[type="search"], .field select { border: 0; border-bottom: 1px solid #292c2e; border-radius: 0; padding: 12px 0; font: inherit; color: inherit; background: transparent; font-variant-numeric: tabular-nums; }
+.field select option { color: #ffffff; background-color: #101112; }
+.field select option:disabled { color: #a6acaf; }
 .corp-logo { width: 40px; height: 40px; border-radius: 8px; object-fit: cover; background: #1b1d1f; display: inline-flex; align-items: center; justify-content: center; flex: none; font-size: 0.8rem; }
 .corp-logo.large { width: 72px; height: 72px; font-size: 1.1rem; }
 .identity { display: flex; align-items: center; gap: 16px; }
