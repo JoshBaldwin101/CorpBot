@@ -1,5 +1,5 @@
 import type { GuildSummary, LedgerTransactionView, MoneyUnit } from "@corpbot/shared";
-import { formatMoney, formatSignedMoney } from "@corpbot/shared";
+import { discordGuildIconUrl, formatMoney, formatSignedMoney } from "@corpbot/shared";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { ArrowDownRight, ArrowUpRight } from "lucide-react";
 import { useState, type ReactNode } from "react";
@@ -47,24 +47,49 @@ export function Activity({ items, unit, symbol }: { items: LedgerTransactionView
   );
 }
 
+function Avatar({ src, label, className }: { src: string | null; label: string; className: string }) {
+  const letter = label.trim().slice(0, 1).toUpperCase() || "?";
+  const [brokenUrl, setBrokenUrl] = useState<string | null>(null);
+  const showImage = src !== null && brokenUrl !== src;
+  return (
+    <span className={className} aria-hidden="true">
+      {showImage ? <img src={src} alt="" onError={() => setBrokenUrl(src)} /> : letter}
+    </span>
+  );
+}
+
 export function ServerMenu({ guilds, currentId, canAdd }: { guilds: GuildSummary[]; currentId?: string; canAdd: boolean }) {
   const navigate = useNavigate();
   const installed = installedGuilds(guilds);
-  const current = installed.find((guild) => guild.id === currentId) ?? guilds.find((guild) => guild.id === currentId);
+  const installedCurrent = installed.find((guild) => guild.id === currentId);
+  const current = installedCurrent ?? guilds.find((guild) => guild.id === currentId);
   const label = current?.name ?? "Server";
   return (
     <DropdownMenu.Root>
       <DropdownMenu.Trigger className="trigger server-trigger" aria-label={`Current server, ${label}`}>
+        <Avatar
+          className="server-icon"
+          src={installedCurrent ? discordGuildIconUrl(installedCurrent.id, installedCurrent.icon) : null}
+          label={label}
+        />
         <span className="truncate server-name">{label}</span>
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
         <DropdownMenu.Content className="menu" align="end">
           {installed.map((guild) => (
             <DropdownMenu.Item key={guild.id} onSelect={() => navigate(`/app/${guild.id}`)}>
-              {guild.name}
+              <Avatar className="server-icon" src={discordGuildIconUrl(guild.id, guild.icon)} label={guild.name} />
+              <span className="truncate">{guild.name}</span>
             </DropdownMenu.Item>
           ))}
-          {canAdd ? <DropdownMenu.Item onSelect={() => navigate("/app/add-server")}>+ Add server</DropdownMenu.Item> : null}
+          {canAdd ? (
+            <DropdownMenu.Item onSelect={() => navigate("/app/add-server")}>
+              <span className="server-icon" aria-hidden="true">
+                +
+              </span>
+              <span className="truncate">Add server</span>
+            </DropdownMenu.Item>
+          ) : null}
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>
@@ -83,18 +108,10 @@ export function ProfileMenu({
   onLogout: () => void;
 }) {
   const navigate = useNavigate();
-  const letter = name.trim().slice(0, 1).toUpperCase() || "?";
-  const [brokenUrl, setBrokenUrl] = useState<string | null>(null);
   return (
     <DropdownMenu.Root>
       <DropdownMenu.Trigger className="trigger avatar-trigger" aria-label={`Account menu for ${name}`}>
-        <span className="avatar" aria-hidden="true">
-          {brokenUrl === avatarUrl ? (
-            letter
-          ) : (
-            <img src={avatarUrl} alt="" width={32} height={32} onError={() => setBrokenUrl(avatarUrl)} />
-          )}
-        </span>
+        <Avatar className="avatar" src={avatarUrl} label={name} />
         <span className="avatar-name">{name}</span>
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>

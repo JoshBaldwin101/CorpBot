@@ -28,6 +28,9 @@ export function DevOverview() {
         </div>
         <div className="nav-row">
           <button type="button" className="trigger server-trigger">
+            <span className="server-icon" aria-hidden="true">
+              T
+            </span>
             <span className="truncate server-name">The Boardroom</span>
           </button>
           <button type="button" className="trigger avatar-trigger" aria-label="Account menu for Josh">

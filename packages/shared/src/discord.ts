@@ -6,6 +6,12 @@ export function discordAvatarHash(value: unknown): string | null {
   return typeof value === "string" && AVATAR_HASH.test(value) ? value : null;
 }
 
+export function discordGuildIconUrl(guildId: string, icon: string | null, size = 64): string | null {
+  const hash = discordAvatarHash(icon);
+  if (!hash || !/^[0-9]+$/.test(guildId)) return null;
+  return `https://cdn.discordapp.com/icons/${guildId}/${hash}.png?size=${size}`;
+}
+
 export function discordAvatarUrl(userId: string, avatar: string | null, size = 128): string {
   const hash = discordAvatarHash(avatar);
   if (hash && /^[0-9]+$/.test(userId)) {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { discordAvatarHash, discordAvatarUrl } from "./discord.js";
+import { discordAvatarHash, discordAvatarUrl, discordGuildIconUrl } from "./discord.js";
 
 describe("discord avatars", () => {
   it("builds a profile picture url and falls back to the default avatar", () => {
@@ -14,5 +14,17 @@ describe("discord avatars", () => {
     expect(discordAvatarUrl("200000000000000001", null)).toBe(
       `https://cdn.discordapp.com/embed/avatars/${Number((200000000000000001n >> 22n) % 6n)}.png`,
     );
+  });
+
+  it("builds a static server icon url and skips missing or invalid hashes", () => {
+    expect(discordGuildIconUrl("100000000000000001", "a1b2c3d4e5f6789012345678abcdef01")).toBe(
+      "https://cdn.discordapp.com/icons/100000000000000001/a1b2c3d4e5f6789012345678abcdef01.png?size=64",
+    );
+    expect(discordGuildIconUrl("100000000000000001", "a_a1b2c3d4e5f6789012345678abcdef01")).toBe(
+      "https://cdn.discordapp.com/icons/100000000000000001/a_a1b2c3d4e5f6789012345678abcdef01.png?size=64",
+    );
+    expect(discordGuildIconUrl("100000000000000001", null)).toBeNull();
+    expect(discordGuildIconUrl("100000000000000001", "not-a-hash")).toBeNull();
+    expect(discordGuildIconUrl("not-a-guild", "a1b2c3d4e5f6789012345678abcdef01")).toBeNull();
   });
 });

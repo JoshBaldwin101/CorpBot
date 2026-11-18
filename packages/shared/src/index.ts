@@ -40,7 +40,16 @@ export type {
 } from "./api.js";
 export { CASH_MOVEMENTS, MAX_SERIES_POINTS, boundStepPoints, cashMovementKey, cashMovementLabel } from "./breakdown.js";
 export type { CashMovementKey } from "./breakdown.js";
-export { BOT_INVITE_PERMISSIONS, canManageGuild, discordAvatarHash, discordAvatarUrl, discordInviteUrl, formatDuration, withGuildInvite } from "./discord.js";
+export {
+  BOT_INVITE_PERMISSIONS,
+  canManageGuild,
+  discordAvatarHash,
+  discordAvatarUrl,
+  discordGuildIconUrl,
+  discordInviteUrl,
+  formatDuration,
+  withGuildInvite,
+} from "./discord.js";
 export {
   formatChangePercent,
   formatMoney,
