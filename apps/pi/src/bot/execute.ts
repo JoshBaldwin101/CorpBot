@@ -14,10 +14,43 @@ export type SlashCall = {
   origin: string;
 };
 
-export function parsePrefix(content: string): "work" | null {
-  const text = content.trim().toLowerCase();
-  if (text === "!w" || text === "!work") return "work";
-  return null;
+export type PrefixCommand = "work" | "balance" | "setup" | "status" | "help";
+
+export type PrefixInvocation = {
+  command: PrefixCommand;
+  targetUserId?: string;
+};
+
+const PREFIX_COMMANDS: Record<string, PrefixCommand> = {
+  w: "work",
+  work: "work",
+  bal: "balance",
+  balance: "balance",
+  setup: "setup",
+  status: "status",
+  help: "help",
+};
+
+const USER_MENTION = /^<@!?(\d+)>$/;
+
+export function parsePrefix(content: string): PrefixInvocation | null {
+  const text = content.trim();
+  if (!text.startsWith("!")) return null;
+  const [word, ...args] = text.slice(1).split(/\s+/).filter((part) => part.length > 0);
+  const command = word ? PREFIX_COMMANDS[word.toLowerCase()] : undefined;
+  if (!command) return null;
+  if (command === "balance") {
+    const mentionText = args[0];
+    if (args.length === 0) return { command };
+    if (args.length !== 1 || !mentionText) return null;
+    const targetUserId = USER_MENTION.exec(mentionText)?.[1];
+    return targetUserId ? { command, targetUserId } : null;
+  }
+  return args.length === 0 ? { command } : null;
+}
+
+export function helpText(): string {
+  return "Type / in the chat box to see everything CorpBot can do.";
 }
 
 export type SlashReply = { content: string; ephemeral: boolean };
@@ -49,8 +82,26 @@ function dispatch(services: Services, call: SlashCall): string {
   throw new AppError("INVALID", "That command is not on the books.", 422);
 }
 
-export function executePrefix(services: Services, call: Omit<SlashCall, "name" | "subcommand" | "options">): string {
-  return executeSlash(services, { ...call, name: "work", options: {} });
+export function executePrefix(
+  services: Services,
+  call: Omit<SlashCall, "name" | "subcommand" | "options"> & { invocation: PrefixInvocation; target?: PersonRef },
+): string {
+  if (call.invocation.command === "help") return helpText();
+  const options: SlashCall["options"] = {};
+  if (call.invocation.command === "balance" && call.invocation.targetUserId) {
+    options.user =
+      call.target?.userId === call.invocation.targetUserId
+        ? call.target
+        : { userId: call.invocation.targetUserId, username: "Member" };
+  }
+  return executeSlash(services, {
+    name: call.invocation.command,
+    guildId: call.guildId,
+    user: call.user,
+    options,
+    idempotencyKey: call.idempotencyKey,
+    origin: call.origin,
+  });
 }
 
 function runWork(services: Services, call: SlashCall, guildId: string): string {
@@ -64,8 +115,11 @@ function runWork(services: Services, call: SlashCall, guildId: string): string {
 }
 
 function runBalance(services: Services, call: SlashCall, guildId: string): string {
-  const result = services.economy.balance(guildId, call.user.userId);
-  return `Balance ${result.balance} ${result.currencySymbol}.`;
+  const target = isPerson(call.options.user) ? call.options.user : undefined;
+  const result = services.economy.balance(guildId, target?.userId ?? call.user.userId);
+  if (!target) return `Balance ${result.balance} ${result.currencySymbol}.`;
+  const name = target.globalName || target.username;
+  return `${name} has ${result.balance} ${result.currencySymbol}.`;
 }
 
 function runPay(services: Services, call: SlashCall, guildId: string): string {

@@ -161,7 +161,7 @@ The human specifically does **not** want agentic loops that spend excessive time
 | Discord command | Alternative | Required v0 behavior |
 |---|---|---|
 | `/work` | `/w`, `!work`, `!w` | Mint a random integer in configured inclusive payout range; enforce per-guild/user cooldown; share service implementation across interfaces |
-| `/balance` | `/bal` (nice to have) | Show current guild's wallet balance |
+| `/balance` | `/bal`, `!balance`, `!bal` | Show the caller's wallet in this guild. Prefix `!balance` and `!bal` may take one optional `@user` and then show that member's balance |
 | `/pay user amount` | `/transfer` optional | Transfer positive whole credits atomically between personal wallets in the same guild |
 | `/corporation create` | — | Incorporate, with a confirm step. Founder becomes chief executive, receives 1,000 common shares, and can pay a filing fee and opening deposit |
 | `/corporation info` | — | Show the profile, chief executive, members, treasury, and founder holdings |
@@ -170,10 +170,11 @@ The human specifically does **not** want agentic loops that spend excessive time
 | `/corporation members` | — | List members with pagination |
 | `/corporation deposit` | — | Move personal funds to the corporation treasury |
 | `/corporation pay` | — | Chief-executive treasury payout, checked against the actual balance |
-| `/setup` | — | Link to real web configuration; no second admin-settings command system |
-| `/ping` or `/status` | — | Small live diagnostic helpful for setup |
+| `/setup` | `!setup` | Link to real web configuration; no second admin-settings command system |
+| `/ping` or `/status` | `!status` | Small live diagnostic helpful for setup |
+| `!help` | — | Tell the member to type `/` to see the available commands. No slash counterpart. Also works in direct messages |
 
-**Prefix expectations:** The `!` parser is limited to explicit supported commands, ignores bots, processes guild channels, and uses the same authorization/transaction service. For v0 the non-negotiable prefix aliases are `!work` and `!w`; optional other prefix variants can be added only if cheap. Slash `/w` is a separately registered application command, not a Discord-native hidden alias. Do not request a slash command name that conflicts with Discord's rules.
+**Prefix expectations:** The `!` parser is limited to explicit supported commands, ignores bots, and uses the same authorization/transaction service. Supported prefix commands are `!work`, `!w`, `!balance`, `!bal` (optional single `@user`), `!setup`, `!status`, and `!help`. Commands that need required arguments stay slash-only. `!help` has no slash counterpart. Slash `/w` and `/bal` are separately registered application commands, not Discord-native hidden aliases. Do not request a slash command name that conflicts with Discord's rules.
 
 **Guild settings (live, admin editable on web):** `work_enabled`, `work_min`, `work_max`, `work_cooldown_seconds`, `transfers_enabled`, `companies_enabled`, `currency_name`, `currency_symbol` (and possibly a short per-guild display label). Reasonable seed defaults: **Credits**, **CR**, min **10**, max **25**, cooldown **3600 seconds**. These are defaults only. Validate bounds, inclusive ranges, zero cooldown, and updates. Do not implement twenty speculative configuration forms with no functional use.
 

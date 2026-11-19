@@ -149,7 +149,7 @@ Slash commands: `/work`, `/w`, `/balance`, `/bal`, `/pay`, `/corporation`, `/set
 
 `/work` and `/w` are separate commands, as are `/balance` and `/bal`.
 
-Prefix, only when the Message Content intent is on: `!work` and `!w`.
+Prefix, only when the Message Content intent is on: `!work`, `!w`, `!balance`, `!bal` (optional `@user`), `!setup`, `!status`, and `!help`. `!help` also works in direct messages and tells people to type `/`.
 
 Production registration is global:
 

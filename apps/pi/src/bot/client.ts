@@ -55,7 +55,7 @@ export async function startBot(input: {
     return await launch(input, input.messageContent);
   } catch (error) {
     if (!input.messageContent || !isDisallowedIntent(error)) throw error;
-    console.error("Message Content intent is not enabled. Prefix !work is off until it is. Slash commands stay on.");
+    console.error("Message Content intent is not enabled. Prefix commands are off until it is. Slash commands stay on.");
     return launch(input, false);
   }
 }
@@ -104,16 +104,16 @@ export function wireBot(
   });
   client.on("messageCreate", (message) => {
     if (message.author.bot) return;
-    if (!parsePrefix(message.content)) {
-      if (!message.guild) return;
-      return;
-    }
-    if (!message.guild) {
-      void message.reply(`Corp Inc. keeps a separate ledger in each server. Open ${origin} and choose one.`);
-      return;
-    }
+    const invocation = parsePrefix(message.content);
+    if (!invocation) return;
+    const mentioned = invocation.targetUserId ? message.mentions.users.get(invocation.targetUserId) : undefined;
+    const target = mentioned
+      ? { userId: mentioned.id, username: mentioned.username, globalName: mentioned.globalName, isBot: mentioned.bot }
+      : undefined;
     const text = executePrefix(services, {
-      guildId: message.guild.id,
+      invocation,
+      target,
+      guildId: message.guild?.id ?? null,
       user: personFromAuthor(message.author.id, message.author.username, message.author.bot, message.member),
       idempotencyKey: `msg:${message.id}`,
       origin,
