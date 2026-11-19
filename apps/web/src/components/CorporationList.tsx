@@ -6,12 +6,10 @@ const VISIBLE = 6;
 export function CorporationList({
   guildId,
   corporations,
-  companiesEnabled,
   onRetry,
 }: {
   guildId: string;
   corporations: Overview["corporations"];
-  companiesEnabled: boolean;
   onRetry: () => void;
 }) {
   return (
@@ -25,15 +23,7 @@ export function CorporationList({
           </button>
         </p>
       ) : corporations.items.length === 0 ? (
-        <p className="muted">
-          You don't own shares in a corporation yet.
-          {companiesEnabled ? (
-            <>
-              {" "}
-              <Link to={`/app/${guildId}/corporations`}>Corporations</Link>
-            </>
-          ) : null}
-        </p>
+        <p className="muted">You don't own shares in a corporation yet.</p>
       ) : (
         <>
           {corporations.items.slice(0, VISIBLE).map((item) => {

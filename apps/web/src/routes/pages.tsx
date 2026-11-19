@@ -191,12 +191,7 @@ export function Overview() {
           <p className="metric-change muted">Loading this period.</p>
         ) : null}
       </div>
-      <CorporationList
-        guildId={guildId}
-        corporations={parsed.corporations}
-        companiesEnabled={parsed.features.companiesEnabled}
-        onRetry={() => overview.reload()}
-      />
+      <CorporationList guildId={guildId} corporations={parsed.corporations} onRetry={() => overview.reload()} />
       <div className="overview-chart">
         {chartable && historyReady && historyReady.change !== null ? (
           <BalanceChart
