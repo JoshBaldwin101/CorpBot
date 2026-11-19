@@ -1,7 +1,7 @@
 export type SeriesPoint = { at: string; value: number };
 export type PlottedPoint = SeriesPoint & { x: number; y: number };
 
-const PAD_X = 2;
+export const PAD_X = 2;
 const PAD_Y = 12;
 
 export function plotSeries(
@@ -47,4 +47,19 @@ export function nearestPoint(points: PlottedPoint[], x: number): number {
     }
   });
   return best;
+}
+
+export function pointerToPoint(
+  points: PlottedPoint[],
+  clientX: number,
+  rectLeft: number,
+  rectWidth: number,
+  viewW: number,
+): number | null {
+  if (rectWidth === 0) return null;
+  const x = ((clientX - rectLeft) / rectWidth) * viewW;
+  // The rendered endpoint can land a few ulps outside the padded edge.
+  const slop = 1e-3;
+  if (x < PAD_X - slop || x > viewW - PAD_X + slop) return null;
+  return nearestPoint(points, x);
 }

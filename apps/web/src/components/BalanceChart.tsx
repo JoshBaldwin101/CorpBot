@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { PointerEvent } from "react";
-import { nearestPoint, plotSeries } from "../lib/chart";
+import { plotSeries, pointerToPoint } from "../lib/chart";
 
 const VIEW_W = 640;
 const VIEW_H = 260;
@@ -28,9 +28,7 @@ export function BalanceChart({
 
   function inspect(event: PointerEvent<HTMLDivElement>) {
     const rect = event.currentTarget.getBoundingClientRect();
-    if (rect.width === 0) return;
-    const x = ((event.clientX - rect.left) / rect.width) * VIEW_W;
-    setActive(nearestPoint(plotted, x));
+    setActive(pointerToPoint(plotted, event.clientX, rect.left, rect.width, VIEW_W));
   }
 
   return (
@@ -59,18 +57,29 @@ export function BalanceChart({
         onPointerLeave={() => setActive(null)}
         onBlur={() => setActive(null)}
       >
-        <svg viewBox={`0 0 ${VIEW_W} ${VIEW_H}`} aria-hidden="true">
+        <svg viewBox={`0 0 ${VIEW_W} ${VIEW_H}`} preserveAspectRatio="none" aria-hidden="true">
           {[0.25, 0.5, 0.75].map((fraction) => (
             <line key={fraction} x1={0} x2={VIEW_W} y1={VIEW_H * fraction} y2={VIEW_H * fraction} className="chart-grid" />
           ))}
           <line x1={0} x2={VIEW_W} y1={plot.baselineY} y2={plot.baselineY} className="chart-baseline" />
           <path d={plot.d} className={tone ? `chart-line ${tone}` : "chart-line"} />
-          {inspected ? <circle cx={inspected.x} cy={inspected.y} r={3.5} className="chart-dot" /> : null}
         </svg>
+        {inspected ? (
+          <span
+            className="chart-dot"
+            style={{ left: `${(inspected.x / VIEW_W) * 100}%`, top: `${(inspected.y / VIEW_H) * 100}%` }}
+          />
+        ) : null}
       </div>
       <p className="period-summary">{summary}</p>
       <p className="chart-readout" aria-live="polite">
-        {readout}
+        {inspected ? (
+          <>
+            <span>{formatTime(inspected.at)}</span>
+            {" · "}
+            <span className="chart-readout-value">{formatValue(inspected.value)}</span>
+          </>
+        ) : null}
       </p>
     </div>
   );

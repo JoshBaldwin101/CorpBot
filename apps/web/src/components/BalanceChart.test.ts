@@ -41,6 +41,13 @@ describe("balance chart stroke", () => {
     expect(flat).not.toContain("loss");
   });
 
+  it("stretches the plot across its container without an idle dot", () => {
+    const markup = chart(15, rising);
+    expect(markup).toContain('preserveAspectRatio="none"');
+    expect(markup).not.toContain("<circle");
+    expect(markup).not.toContain("chart-dot");
+  });
+
   it("draws changing balances as diagonal segments", () => {
     const { d } = line(chart(-20, mixed));
     expect(d.startsWith("M ")).toBe(true);

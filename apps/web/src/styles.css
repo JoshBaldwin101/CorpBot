@@ -57,9 +57,10 @@ a { color: inherit; }
 .chart-line { fill: none; stroke: #ffffff; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
 .chart-line.gain { stroke: var(--color-gain); }
 .chart-line.loss { stroke: var(--color-loss); }
-.chart-dot { fill: #ffffff; }
+.chart-dot { position: absolute; width: 7px; height: 7px; border-radius: 999px; background: #ffffff; pointer-events: none; transform: translate(-50%, -50%); }
 .period-summary, .chart-readout { margin: 8px 0 0; color: #a6acaf; font-size: 0.95rem; overflow-wrap: anywhere; }
-.chart-readout { min-height: 1.2em; font-variant-numeric: tabular-nums; }
+.chart-readout { line-height: 1.4; height: 1.4em; overflow: hidden; overflow-wrap: normal; font-variant-numeric: tabular-nums; }
+.chart-readout-value { white-space: nowrap; }
 .ranges { display: flex; flex-wrap: wrap; gap: 4px 8px; margin: 8px 0 12px; }
 .ranges button { border: 0; border-bottom: 1px solid transparent; padding: 12px 8px; color: #a6acaf; cursor: pointer; }
 .ranges button[aria-pressed="true"] { color: #a8f07a; border-bottom-color: #a8f07a; }
@@ -121,6 +122,9 @@ a { color: inherit; }
 @media (min-width: 860px) {
   .tabs { display: none; }
   .app { padding-bottom: 48px; }
+}
+@media (max-width: 480px) {
+  .chart-readout { height: 2.8em; }
 }
 @media (max-width: 800px) {
   .overview { grid-template-columns: minmax(0, 1fr); }
