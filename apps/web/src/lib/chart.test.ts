@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { nearestPoint, plotSeries } from "./chart.js";
 
 describe("balance chart geometry", () => {
-  it("draws a step between two values, with a gain moving up", () => {
+  it("draws a straight segment between two values, with a gain moving up", () => {
     const plot = plotSeries(
       [
         { at: "2026-11-17T00:00:00.000Z", value: 25 },
@@ -11,9 +11,11 @@ describe("balance chart geometry", () => {
       640,
       260,
     );
-    expect(plot?.d).toContain("H");
-    expect(plot?.d).toContain("V");
-    expect(plot && plot.points[1] && plot.points[0] && plot.points[1].y < plot.points[0].y).toBe(true);
+    const start = plot?.points[0];
+    const end = plot?.points[1];
+    expect(start && end && plot?.d).toBe(`M ${start?.x} ${start?.y} L ${end?.x} ${end?.y}`);
+    expect(plot?.d).not.toMatch(/[HV]/);
+    expect(start && end && end.x !== start.x && end.y < start.y).toBe(true);
   });
 
   it("draws a flat line when the period does not move", () => {

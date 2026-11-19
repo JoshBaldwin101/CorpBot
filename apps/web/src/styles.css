@@ -55,6 +55,8 @@ a { color: inherit; }
 .chart-grid { stroke: #292c2e; stroke-width: 1; vector-effect: non-scaling-stroke; }
 .chart-baseline { stroke: rgba(255, 255, 255, 0.28); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .chart-line { fill: none; stroke: #ffffff; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.chart-line.gain { stroke: var(--color-gain); }
+.chart-line.loss { stroke: var(--color-loss); }
 .chart-dot { fill: #ffffff; }
 .period-summary, .chart-readout { margin: 8px 0 0; color: #a6acaf; font-size: 0.95rem; overflow-wrap: anywhere; }
 .chart-readout { min-height: 1.2em; font-variant-numeric: tabular-nums; }

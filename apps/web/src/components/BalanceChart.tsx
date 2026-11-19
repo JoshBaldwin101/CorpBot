@@ -7,11 +7,13 @@ const VIEW_H = 260;
 
 export function BalanceChart({
   points,
+  change,
   summary,
   formatValue,
   formatTime,
 }: {
   points: { at: string; value: number }[];
+  change: number;
   summary: string;
   formatValue: (value: number) => string;
   formatTime: (iso: string) => string;
@@ -22,6 +24,7 @@ export function BalanceChart({
   const inspected = active === null ? null : plot.points[active];
   const readout = inspected ? `${formatTime(inspected.at)} · ${formatValue(inspected.value)}` : "";
   const plotted = plot.points;
+  const tone = change > 0 ? "gain" : change < 0 ? "loss" : "";
 
   function inspect(event: PointerEvent<HTMLDivElement>) {
     const rect = event.currentTarget.getBoundingClientRect();
@@ -61,7 +64,7 @@ export function BalanceChart({
             <line key={fraction} x1={0} x2={VIEW_W} y1={VIEW_H * fraction} y2={VIEW_H * fraction} className="chart-grid" />
           ))}
           <line x1={0} x2={VIEW_W} y1={plot.baselineY} y2={plot.baselineY} className="chart-baseline" />
-          <path d={plot.d} className="chart-line" />
+          <path d={plot.d} className={tone ? `chart-line ${tone}` : "chart-line"} />
           {inspected ? <circle cx={inspected.x} cy={inspected.y} r={3.5} className="chart-dot" /> : null}
         </svg>
       </div>

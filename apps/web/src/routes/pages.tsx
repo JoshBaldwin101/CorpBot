@@ -198,8 +198,14 @@ export function Overview() {
         onRetry={() => overview.reload()}
       />
       <div className="overview-chart">
-        {chartable && historyReady ? (
-          <BalanceChart points={historyReady.points} summary={periodSummary(historyReady, signed, money)} formatValue={money} formatTime={formatChartTime} />
+        {chartable && historyReady && historyReady.change !== null ? (
+          <BalanceChart
+            points={historyReady.points}
+            change={historyReady.change}
+            summary={periodSummary(historyReady, signed, money)}
+            formatValue={money}
+            formatTime={formatChartTime}
+          />
         ) : history.loading ? (
           <div className="skeleton-block" />
         ) : null}

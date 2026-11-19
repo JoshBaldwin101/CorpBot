@@ -32,7 +32,7 @@ export function plotSeries(
   const first = plotted[0];
   if (!first) return null;
   let d = `M ${first.x} ${first.y}`;
-  for (const point of plotted.slice(1)) d += ` H ${point.x} V ${point.y}`;
+  for (const point of plotted.slice(1)) d += ` L ${point.x} ${point.y}`;
   return { d, baselineY: first.y, points: plotted };
 }
 

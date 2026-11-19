@@ -75,6 +75,7 @@ export function DevOverview() {
           <div className="overview-chart">
             <BalanceChart
               points={points}
+              change={15}
               summary="Today's change +$15.00 (+60.00%). Balance $40.00. UTC day."
               formatValue={money}
               formatTime={formatChartTime}
