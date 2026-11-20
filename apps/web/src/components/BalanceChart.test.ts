@@ -18,7 +18,6 @@ function chart(change: number, points: { at: string; value: number }[]) {
     createElement(BalanceChart, {
       points,
       change,
-      summary: "period",
       formatValue: (value: number) => String(value),
       formatTime: (iso: string) => iso,
     }),

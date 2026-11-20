@@ -197,7 +197,6 @@ export function Overview() {
           <BalanceChart
             points={historyReady.points}
             change={historyReady.change}
-            summary={periodSummary(historyReady, signed, money)}
             formatValue={money}
             formatTime={formatChartTime}
           />
@@ -228,16 +227,6 @@ export function Overview() {
       </div>
     </section>
   );
-}
-
-function periodSummary(
-  history: OverviewHistory,
-  signed: (amount: number) => string,
-  money: (amount: number) => string,
-): string {
-  if (history.closing === null || history.change === null) return "History unavailable.";
-  const percent = history.changePercent === null ? "" : ` (${formatChangePercent(history.changePercent)})`;
-  return `${history.period.label} ${signed(history.change)}${percent}. Balance ${money(history.closing)}. ${history.period.detail}.`;
 }
 
 export function Companies() {

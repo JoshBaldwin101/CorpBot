@@ -58,7 +58,7 @@ a { color: inherit; }
 .chart-line.gain { stroke: var(--color-gain); }
 .chart-line.loss { stroke: var(--color-loss); }
 .chart-dot { position: absolute; width: 7px; height: 7px; border-radius: 999px; background: #ffffff; pointer-events: none; transform: translate(-50%, -50%); }
-.period-summary, .chart-readout { margin: 8px 0 0; color: #a6acaf; font-size: 0.95rem; overflow-wrap: anywhere; }
+.chart-readout { margin: 8px 0 0; color: #a6acaf; font-size: 0.95rem; overflow-wrap: anywhere; }
 .chart-readout { line-height: 1.4; height: 1.4em; overflow: hidden; overflow-wrap: normal; font-variant-numeric: tabular-nums; }
 .chart-readout-value { white-space: nowrap; }
 .ranges { display: flex; flex-wrap: wrap; gap: 4px 8px; margin: 8px 0 12px; }

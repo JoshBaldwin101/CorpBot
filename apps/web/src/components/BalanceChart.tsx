@@ -8,13 +8,11 @@ const VIEW_H = 260;
 export function BalanceChart({
   points,
   change,
-  summary,
   formatValue,
   formatTime,
 }: {
   points: { at: string; value: number }[];
   change: number;
-  summary: string;
   formatValue: (value: number) => string;
   formatTime: (iso: string) => string;
 }) {
@@ -41,7 +39,7 @@ export function BalanceChart({
         aria-valuemin={0}
         aria-valuemax={Math.max(plot.points.length - 1, 0)}
         aria-valuenow={active ?? Math.max(plot.points.length - 1, 0)}
-        aria-valuetext={readout || summary}
+        aria-valuetext={readout}
         onKeyDown={(event) => {
           if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
           event.preventDefault();
@@ -71,7 +69,6 @@ export function BalanceChart({
           />
         ) : null}
       </div>
-      <p className="period-summary">{summary}</p>
       <p className="chart-readout" aria-live="polite">
         {inspected ? (
           <>
