@@ -30,6 +30,7 @@ import { RangeTabs } from "../components/RangeTabs";
 import { Money, StateMessage } from "../components/ui";
 import { apiSend, useGet } from "../lib/api";
 import { forgetGuild, manageableUninstalled, rememberGuild, selectGuild } from "../lib/guilds";
+import { resolveOverviewAccent, type Accent } from "../lib/trend";
 import { useShell } from "./shell";
 
 export function GuildIndex() {
@@ -110,7 +111,7 @@ export function AddServer() {
 export function Overview() {
   const { guildId = "" } = useParams();
   const navigate = useNavigate();
-  const { guilds, inviteUrl, me } = useShell();
+  const { guilds, inviteUrl, me, setOverviewAccent } = useShell();
   const guild = guilds.find((item) => item.id === guildId);
   const [rangeState, setRangeState] = useState<{ guildId: string; range: OverviewRange }>({ guildId, range: "1D" });
   if (rangeState.guildId !== guildId) setRangeState({ guildId, range: "1D" });
@@ -135,6 +136,18 @@ export function Overview() {
     history.data && history.data.guildId === guildId && history.data.range === range && overviewHistorySchema.safeParse(history.data).success
       ? history.data
       : null;
+  const chartable = Boolean(historyReady && historyReady.coverage !== "none" && historyReady.points.length > 0 && historyReady.change !== null);
+  const heldAccent = useRef<{ guildId: string; accent: Accent }>({ guildId, accent: "gain" });
+  const accent = resolveOverviewAccent(guildId, historyReady?.change ?? null, chartable, history.loading, heldAccent.current);
+  if (chartable || !history.loading) heldAccent.current = { guildId, accent };
+
+  useEffect(() => {
+    setOverviewAccent(accent);
+  }, [accent, setOverviewAccent]);
+
+  useEffect(() => {
+    return () => setOverviewAccent("gain");
+  }, [setOverviewAccent]);
 
   useEffect(() => {
     if (!historyReady || historyReady.coverage === "none" || historyReady.closing === null) return;
@@ -169,7 +182,6 @@ export function Overview() {
 
   const money = (amount: number) => formatMoney(amount, parsed.moneyUnit, parsed.currencySymbol);
   const signed = (amount: number) => formatSignedMoney(amount, parsed.moneyUnit, parsed.currencySymbol);
-  const chartable = Boolean(historyReady && historyReady.coverage !== "none" && historyReady.points.length > 0 && historyReady.change !== null);
   const headline =
     historyReady && historyReady.coverage !== "none" && historyReady.closing !== null ? historyReady.closing : parsed.balance;
   const historyFailed = !history.loading && (!historyReady || historyReady.coverage === "none");
@@ -214,7 +226,7 @@ export function Overview() {
         ) : null}
       </div>
       <div className="overview-ranges">
-        <RangeTabs value={range} onChange={(next) => setRangeState({ guildId, range: next })} />
+        <RangeTabs value={range} accent={accent} onChange={(next) => setRangeState({ guildId, range: next })} />
       </div>
       {parsed.availableCash !== null && showAvailableCash(parsed.basis, parsed.availableCash) ? (
         <div className="overview-cash line-row">

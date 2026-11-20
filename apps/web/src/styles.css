@@ -64,6 +64,7 @@ a { color: inherit; }
 .ranges { display: flex; flex-wrap: wrap; gap: 4px 8px; margin: 8px 0 12px; }
 .ranges button { border: 0; border-bottom: 1px solid transparent; padding: 12px 8px; color: #a6acaf; cursor: pointer; }
 .ranges button[aria-pressed="true"] { color: #a8f07a; border-bottom-color: #a8f07a; }
+.ranges[data-accent="loss"] button[aria-pressed="true"] { color: var(--color-loss); border-bottom-color: var(--color-loss); }
 .line-row { display: flex; justify-content: space-between; gap: 16px; align-items: baseline; padding: 12px 0; border-top: 1px solid #292c2e; font-variant-numeric: tabular-nums; }
 .holding { display: block; padding: 10px 0; border-top: 1px solid #292c2e; text-decoration: none; }
 .holding-top, .holding-bottom { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; min-width: 0; }
@@ -107,6 +108,7 @@ a { color: inherit; }
 .tabs { position: fixed; inset: auto 0 0 0; display: flex; background: #000000; border-top: 1px solid #292c2e; }
 .tabs a { flex: 1; text-align: center; padding: 14px 8px 18px; text-decoration: none; color: #a6acaf; }
 .tabs a.active, .nav-row a.active { color: #a8f07a; }
+.tabs a.active[data-accent="loss"], .nav-row a.active[data-accent="loss"] { color: var(--color-loss); }
 .menu { z-index: 20; min-width: 240px; max-width: min(20rem, calc(100vw - 24px)); background: #1b1d1f; border: 1px solid #292c2e; padding: 6px; }
 .menu [role="menuitem"] { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 10px 12px; outline: none; cursor: pointer; }
 .menu [role="menuitem"][data-highlighted] { background: #101112; }

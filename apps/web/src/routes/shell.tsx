@@ -1,14 +1,16 @@
 import { discordAvatarUrl, type GuildSummary, type Me, type PublicConfig } from "@corpbot/shared";
-import { createContext, useContext, useEffect } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
 import { NavLink, Navigate, Outlet, useLocation, useNavigate, useParams } from "react-router";
 import { Brand, ProfileMenu, ServerMenu, StateMessage } from "../components/ui";
 import { apiSend, useGet } from "../lib/api";
 import { forgetGuild, rememberGuild } from "../lib/guilds";
+import type { Accent } from "../lib/trend";
 
 type ShellValue = {
   me: Me;
   guilds: GuildSummary[];
   inviteUrl: string | null;
+  setOverviewAccent: (accent: Accent) => void;
 };
 
 const ShellContext = createContext<ShellValue | null>(null);
@@ -23,6 +25,7 @@ export function AppShell() {
   const me = useGet<Me>("/api/me");
   const guilds = useGet<{ guilds: GuildSummary[] }>("/api/guilds");
   const config = useGet<PublicConfig>("/api/config");
+  const [overviewAccent, setOverviewAccent] = useState<Accent>("gain");
   const navigate = useNavigate();
   const location = useLocation();
   const { guildId } = useParams();
@@ -68,7 +71,12 @@ export function AppShell() {
     );
   }
 
-  const value: ShellValue = { me: me.data, guilds: guilds.data.guilds, inviteUrl: config.data?.inviteUrl ?? null };
+  const value: ShellValue = {
+    me: me.data,
+    guilds: guilds.data.guilds,
+    inviteUrl: config.data?.inviteUrl ?? null,
+    setOverviewAccent,
+  };
   const signedInId = me.data.user.id;
   const name = me.data.user.globalName || me.data.user.username;
 
@@ -81,7 +89,7 @@ export function AppShell() {
             <nav className="nav-row desktop-nav" aria-label="Sections">
               {guildId ? (
                 <>
-                  <NavLink to={`/app/${guildId}`} end className={({ isActive }) => (isActive ? "active" : "")}>
+                  <NavLink to={`/app/${guildId}`} end data-accent={overviewAccent} className={({ isActive }) => (isActive ? "active" : "")}>
                     Overview
                   </NavLink>
                   <NavLink to={`/app/${guildId}/corporations`} className={({ isActive }) => (isActive ? "active" : "")}>
@@ -108,7 +116,7 @@ export function AppShell() {
         </main>
         {guildId ? (
           <nav className="tabs" aria-label="Sections">
-            <NavLink to={`/app/${guildId}`} end className={({ isActive }) => (isActive ? "active" : "")}>
+            <NavLink to={`/app/${guildId}`} end data-accent={overviewAccent} className={({ isActive }) => (isActive ? "active" : "")}>
               Overview
             </NavLink>
             <NavLink to={`/app/${guildId}/corporations`} className={({ isActive }) => (isActive ? "active" : "")}>
