@@ -145,7 +145,7 @@ The Access application for that hostname should have one policy: action **Servic
 
 Slash commands: `/work`, `/w`, `/balance`, `/bal`, `/pay`, `/corporation`, `/setup`, `/status`.
 
-`/corporation create` can take a logo. Logos are still PNG, JPEG, or WebP files, at most 2 MB, and between 64 and 2048 pixels on each side. CorpBot keeps its own copy. A missing logo does not block founding. New corporations issue 1,000 common shares. Older corporations keep the shares they were issued.
+`/corporation create` can take a logo. CorpBot reads the uploaded bytes, including iPhone HEIC and other common photo formats, and stores a PNG, JPEG, or WebP copy. Stored logos stay within 2 MB and 2048 pixels on the long side, and at least 64 pixels on each side. A larger photo is scaled and compressed automatically. Uploads over 25 MB or 64 megapixels are refused. A missing logo does not block founding. New corporations issue 1,000 common shares. Older corporations keep the shares they were issued.
 
 `/work` and `/w` are separate commands, as are `/balance` and `/bal`.
 

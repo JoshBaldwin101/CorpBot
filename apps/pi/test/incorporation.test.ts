@@ -109,7 +109,7 @@ describe("incorporation money", () => {
     expect(app.services.companies.detail(GUILD_A, created.companyId, USER_B).intro).toBe("Successor");
     expect(app.services.companies.list(GUILD_A, USER_A, "succ")).toEqual([]);
     expect(app.services.companies.list(GUILD_A, USER_A, "acm")).toHaveLength(1);
-    await expect(validateLogo(Buffer.from("nope"))).rejects.toThrow(/valid PNG/);
+    await expect(validateLogo(Buffer.from("nope"))).rejects.toThrow(/Couldn't read that image/);
     await expect(validateLogo(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64"))).rejects.toThrow(/64/);
   });
 });
