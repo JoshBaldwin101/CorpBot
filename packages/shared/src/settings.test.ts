@@ -20,6 +20,14 @@ describe("guild settings", () => {
     expect(parseGuildSettings({ ...DEFAULT_GUILD_SETTINGS, forumChannelId: "100000000000000099" }).ok).toBe(true);
   });
 
+  it("defaults the corporation cap to 100 and rejects a fractional cap", () => {
+    expect(DEFAULT_GUILD_SETTINGS.corporationCap).toBe(100);
+    expect(parseGuildSettings({ ...DEFAULT_GUILD_SETTINGS, corporationCap: 0 }).ok).toBe(true);
+    expect(parseGuildSettings({ ...DEFAULT_GUILD_SETTINGS, corporationCap: 50 }).ok).toBe(true);
+    expect(parseGuildSettings({ ...DEFAULT_GUILD_SETTINGS, corporationCap: -1 }).ok).toBe(false);
+    expect(parseGuildSettings({ ...DEFAULT_GUILD_SETTINGS, corporationCap: 1.5 }).ok).toBe(false);
+  });
+
   it("allows a zero cooldown and merges a partial patch", () => {
     const parsed = parseGuildSettingsPatch(DEFAULT_GUILD_SETTINGS, { workCooldownSeconds: 0, workMin: 1, workMax: 1 });
     expect(parsed.ok).toBe(true);

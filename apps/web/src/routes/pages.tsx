@@ -415,6 +415,17 @@ export function Settings() {
             onChange={(event) => setForm({ ...form, minStartingCapital: Number(event.target.value) })}
           />
         </label>
+        <label className="field">
+          <span>Corporation cap</span>
+          <input
+            type="number"
+            value={form.corporationCap}
+            min={0}
+            max={1_000_000}
+            onChange={(event) => setForm({ ...form, corporationCap: Number(event.target.value) })}
+          />
+          <span>New corporations stop once this many exist. Lowering the cap leaves the ones already open until the total falls under it.</span>
+        </label>
         <ForumField guildId={guildId} value={form.forumChannelId} onChange={(forumChannelId) => setForm({ ...form, forumChannelId })} />
         <label className="field check">
           <input type="checkbox" checked={form.workEnabled} onChange={(event) => setForm({ ...form, workEnabled: event.target.checked })} />

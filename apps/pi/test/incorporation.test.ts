@@ -285,6 +285,60 @@ function scriptedAdapter(posts: Map<string, ForumMessage>, fail: { create?: Foru
   return adapter;
 }
 
+describe("corporation cap", () => {
+  it("defaults to 100, blocks the next filing at the cap, and leaves extras open when the cap drops", async () => {
+    const app = open();
+    app.services.universe.ensureUniverse(GUILD_A, "Alpha");
+    app.services.universe.ensureUniverse(GUILD_B, "Beta");
+    expect(app.services.universe.getSettings(GUILD_A).corporationCap).toBe(100);
+    app.services.universe.updateSettings(GUILD_A, USER_A, { corporationCap: 2 });
+
+    const first = app.services.companies.create({ guildId: GUILD_A, founder: person(USER_A, "ada"), name: "One", idempotencyKey: "one" });
+    app.services.companies.create({ guildId: GUILD_A, founder: person(USER_A, "ada"), name: "Two", idempotencyKey: "two" });
+    expect(() => app.services.companies.create({ guildId: GUILD_A, founder: person(USER_A, "ada"), name: "Three", idempotencyKey: "three" })).toThrow(
+      /under 2/,
+    );
+    await expect(app.services.companies.openDraft({ guildId: GUILD_A, founder: person(USER_A, "ada"), name: "Draft" })).rejects.toThrow(/under 2/);
+
+    app.services.universe.updateSettings(GUILD_A, USER_A, { corporationCap: 1 });
+    expect(app.sqlite.prepare("SELECT name, status FROM companies WHERE guild_id = ? ORDER BY name").all(GUILD_A)).toEqual([
+      { name: "One", status: "active" },
+      { name: "Two", status: "active" },
+    ]);
+    expect(() => app.services.companies.create({ guildId: GUILD_A, founder: person(USER_A, "ada"), name: "Four", idempotencyKey: "four" })).toThrow(
+      /under 1/,
+    );
+    app.services.companies.create({ guildId: GUILD_B, founder: person(USER_B, "bea"), name: "Elsewhere", idempotencyKey: "elsewhere" });
+
+    app.sqlite.prepare("UPDATE companies SET status = 'dissolved' WHERE guild_id = ? AND id = ?").run(GUILD_A, first.companyId);
+    expect(() => app.services.companies.create({ guildId: GUILD_A, founder: person(USER_A, "ada"), name: "Five", idempotencyKey: "five" })).toThrow(
+      /under 1/,
+    );
+    app.sqlite.prepare("UPDATE companies SET status = 'dissolved' WHERE guild_id = ? AND name = 'Two'").run(GUILD_A);
+    expect(
+      app.services.companies.create({ guildId: GUILD_A, founder: person(USER_A, "ada"), name: "Five", idempotencyKey: "five" }).name,
+    ).toBe("Five");
+    expect(
+      (app.sqlite.prepare("SELECT COUNT(*) AS count FROM companies WHERE guild_id = ? AND status = 'active'").get(GUILD_A) as { count: number }).count,
+    ).toBe(1);
+  });
+
+  it("does not charge a confirmation that arrives after the last slot is taken", async () => {
+    const app = open();
+    fund(app, 100);
+    setCosts(app, 10, 0);
+    app.services.universe.updateSettings(GUILD_A, USER_A, { corporationCap: 1 });
+    const draft = await app.services.companies.openDraft({ guildId: GUILD_A, founder: person(USER_A, "ada"), name: "Pending" });
+    app.services.economy.work({ guildId: GUILD_A, person: person(USER_B, "bea"), idempotencyKey: "bea-wage" });
+    app.services.companies.create({ guildId: GUILD_A, founder: person(USER_B, "bea"), name: "Filled", idempotencyKey: "filled" });
+    expect(() =>
+      app.services.companies.confirmDraft({ guildId: GUILD_A, userId: USER_A, draftId: draft.draftId, quoteHash: draft.preview.quoteHash }),
+    ).toThrow(/under 1/);
+    expect(walletBalance(app.sqlite, GUILD_A, USER_A)).toBe(100);
+    expect(app.sqlite.prepare("SELECT COUNT(*) AS count FROM companies WHERE guild_id = ? AND name = 'Pending'").get(GUILD_A)).toEqual({ count: 0 });
+  });
+});
+
 describe("concurrent incorporation", () => {
   it("confirms one request twice and rejects a second name", async () => {
     const app = tempApp();
@@ -307,6 +361,23 @@ describe("concurrent incorporation", () => {
       expect(app.sqlite.prepare("SELECT COUNT(*) AS count FROM companies WHERE normalized_name = 'clash'").get()).toEqual({ count: 1 });
       expect(app.services.economy.reconcile(GUILD_A).entrySum).toBe(0);
       expect(walletBalance(app.sqlite, GUILD_A, USER_A)).toBe(300 - 50 - 50);
+    } finally {
+      app.close();
+    }
+  });
+
+  it("admits one incorporation when two race for the last slot", async () => {
+    const app = tempApp();
+    try {
+      primeWork(app.services, GUILD_A, 200, 0);
+      app.services.economy.work({ guildId: GUILD_A, person: person(USER_A, "ada"), idempotencyKey: "seed" });
+      app.services.universe.updateSettings(GUILD_A, USER_A, { filingFee: 40, minStartingCapital: 10, corporationCap: 1 });
+      const raced = await Promise.all([incorporate(app.dbPath, "Alpha Co", "race-cap-a"), incorporate(app.dbPath, "Beta Co", "race-cap-b")]);
+      expect(raced.filter((result) => result.ok)).toHaveLength(1);
+      expect(raced.filter((result) => !result.ok).every((result) => result.code === "CONFLICT")).toBe(true);
+      expect(app.sqlite.prepare("SELECT COUNT(*) AS count FROM companies WHERE guild_id = ?").get(GUILD_A)).toEqual({ count: 1 });
+      expect(walletBalance(app.sqlite, GUILD_A, USER_A)).toBe(150);
+      expect(app.services.economy.reconcile(GUILD_A).entrySum).toBe(0);
     } finally {
       app.close();
     }

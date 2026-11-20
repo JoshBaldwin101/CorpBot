@@ -18,6 +18,7 @@ export const guildSettingsSchema = z
     currencySymbol: z.string().trim().min(1).max(8),
     filingFee: z.number().int().min(0).max(MAX_MONEY),
     minStartingCapital: z.number().int().min(0).max(MAX_MONEY),
+    corporationCap: z.number().int().min(0).max(1_000_000),
     forumChannelId: snowflakeSchema.nullable(),
   })
   .superRefine((value, ctx) => {
@@ -42,6 +43,7 @@ export const DEFAULT_GUILD_SETTINGS: GuildSettings = {
   currencySymbol: "CR",
   filingFee: 0,
   minStartingCapital: 0,
+  corporationCap: 100,
   forumChannelId: null,
 };
 

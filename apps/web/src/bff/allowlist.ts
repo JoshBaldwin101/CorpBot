@@ -87,6 +87,7 @@ const SETTING_KEYS = [
   "currencySymbol",
   "filingFee",
   "minStartingCapital",
+  "corporationCap",
   "forumChannelId",
 ] as const;
 

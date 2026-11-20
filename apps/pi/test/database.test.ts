@@ -22,8 +22,24 @@ describe("sqlite", () => {
     expect(Number(sqlite.pragma("synchronous", { simple: true }))).toBe(2);
     const first = migrate(sqlite, defaultMigrationsDir());
     const second = migrate(sqlite, defaultMigrationsDir());
-    expect(first).toEqual(["0001_init.sql", "0002_session_avatar.sql", "0003_corporation_incorporation.sql"]);
+    expect(first).toEqual(["0001_init.sql", "0002_session_avatar.sql", "0003_corporation_incorporation.sql", "0004_corporation_cap.sql"]);
     expect(second).toEqual([]);
+    sqlite
+      .prepare(
+        `INSERT INTO guilds (guild_id, status, installed_at, name) VALUES ('100000000000000010', 'pending_setup', ?, 'Cap')`,
+      )
+      .run(new Date().toISOString());
+    sqlite
+      .prepare(
+        `INSERT INTO guild_settings (
+          guild_id, work_enabled, work_min, work_max, work_cooldown_seconds, transfers_enabled, companies_enabled,
+          currency_name, currency_symbol, updated_at
+        ) VALUES ('100000000000000010', 1, 1, 1, 0, 1, 1, 'Credits', 'CR', ?)`,
+      )
+      .run(new Date().toISOString());
+    expect(
+      (sqlite.prepare("SELECT corporation_cap AS cap FROM guild_settings WHERE guild_id = '100000000000000010'").get() as { cap: number }).cap,
+    ).toBe(100);
     sqlite.prepare("INSERT INTO guilds (guild_id, status, installed_at, name) VALUES ('100000000000000009', 'pending_setup', ?, 'Backup')").run(new Date().toISOString());
     const backupDir = join(dir, "backups");
     return backupDatabase(sqlite, backupDir, 7).then(async (firstBackup) => {

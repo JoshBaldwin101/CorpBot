@@ -107,6 +107,18 @@ export function createCompanies(sqlite: SqliteDatabase, universe: UniverseDomain
     }
   }
 
+  function assertCorporationRoom(guildId: string, cap: number): void {
+    const row = sqlite
+      .prepare("SELECT COUNT(*) AS count FROM companies WHERE guild_id = ? AND status = 'active'")
+      .get(guildId) as { count: number };
+    if (row.count < cap) return;
+    throw new AppError(
+      "CONFLICT",
+      `This server has ${row.count} corporations. The limit is ${cap}, so a new one can be created once the total is under ${cap}.`,
+      409,
+    );
+  }
+
   function create(input: {
     guildId: string;
     founder: Person;
@@ -132,6 +144,7 @@ export function createCompanies(sqlite: SqliteDatabase, universe: UniverseDomain
       universe.ensurePersonUnlocked(input.guildId, input.founder.userId, input.founder.username, input.founder.globalName);
       const settings = universe.getSettingsUnlocked(input.guildId);
       if (!settings.companiesEnabled) throw new AppError("FORBIDDEN", "Corporations are turned off in this server.", 403);
+      assertCorporationRoom(input.guildId, settings.corporationCap);
       const deposit = input.deposit ?? settings.minStartingCapital;
       assertOpeningDeposit(deposit, settings.minStartingCapital);
       const fee = settings.filingFee;
@@ -699,6 +712,7 @@ export function createCompanies(sqlite: SqliteDatabase, universe: UniverseDomain
       universe.ensureUniverseUnlocked(input.guildId);
       const settings = universe.getSettingsUnlocked(input.guildId);
       if (!settings.companiesEnabled) throw new AppError("FORBIDDEN", "Corporations are turned off in this server.", 403);
+      assertCorporationRoom(input.guildId, settings.corporationCap);
       const deposit = input.deposit ?? settings.minStartingCapital;
       const preview = buildPreview(
         input.guildId,
