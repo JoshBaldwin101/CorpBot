@@ -1,6 +1,7 @@
 import {
   companyDetailSchema,
   companyListSchema,
+  discordAvatarUrl,
   forumListSchema,
   formatChangePercent,
   formatChartTime,
@@ -305,12 +306,14 @@ export function Companies() {
 
 export function CompanyPage() {
   const { guildId = "", companyId = "" } = useParams();
+  const { me } = useShell();
   const state = useGet<CompanyDetail>(`/api/guilds/${guildId}/corporations/${companyId}`);
   if (state.loading && !state.data) return <div className="skeleton" />;
   if (state.error || !state.data || !companyDetailSchema.safeParse(state.data).success) {
     return <StateMessage title="That corporation is not in this server.">{state.error}</StateMessage>;
   }
   const company = state.data;
+  const selfAvatar = discordAvatarUrl(me.user.id, me.user.avatar);
   const slogan = company.intro.trim();
   const status = company.listingStatus === "public" ? "Publicly listed" : "Privately held";
   const memberTotal = company.members.length > 0 ? company.members.length : company.memberCount;
@@ -363,7 +366,11 @@ export function CompanyPage() {
             return (
               <li className="member-row" key={member.userId}>
                 <div className="member-main">
-                  <Avatar className="avatar" src={null} label={member.name} />
+                  <Avatar
+                    className="avatar"
+                    src={member.userId === me.user.id ? selfAvatar : null}
+                    label={member.name}
+                  />
                   <div className="member-copy">
                     <strong className="member-name">{member.name}</strong>
                     <MemberSubtitle name={member.name} title={null} labels={labels} />
