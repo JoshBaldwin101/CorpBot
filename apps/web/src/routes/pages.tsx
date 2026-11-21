@@ -317,7 +317,7 @@ export function CompanyPage() {
         <Logo guildId={guildId} companyId={company.id} name={company.name} version={company.logoVersion} large />
         <h1>{company.name}</h1>
       </div>
-      <p className="muted">{company.listingStatus === "public" ? "Publicly listed" : "Privately held"}. Private here means the shares are not listed.</p>
+      <p className="muted">{company.listingStatus === "public" ? "Publicly listed" : "Privately held"}. Shares are not listed.</p>
       {company.intro ? <p>{company.intro}</p> : null}
       <Money amount={company.treasury} unit={company.moneyUnit} symbol={company.currencySymbol} />
       <p className="muted">
