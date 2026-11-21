@@ -162,14 +162,12 @@ The human specifically does **not** want agentic loops that spend excessive time
 |---|---|---|
 | `/work` | `/w`, `!work`, `!w` | Mint a random integer in configured inclusive payout range; enforce per-guild/user cooldown; share service implementation across interfaces |
 | `/balance` | `/bal`, `!balance`, `!bal` | Show the caller's wallet in this guild. Prefix `!balance` and `!bal` may take one optional `@user` and then show that member's balance |
-| `/pay user amount` | `/transfer` optional | Transfer positive whole credits atomically between personal wallets in the same guild |
+| `/pay` | — | Pay a member or a corporation in this server. `amount` is required. Choose one recipient, `user` or `corporation`. Omit `from` to pay from your wallet, or set it to a treasury you currently control as chief executive. Wallet payments post immediately and in public. Treasury payments confirm in private, then post. Optional memo |
 | `/corporation create` | — | Incorporate, with a confirm step. Founder becomes chief executive, receives 1,000 common shares, and can pay a filing fee and opening deposit |
 | `/corporation info` | — | Show the profile, chief executive, members, treasury, and founder holdings |
 | `/corporation join` | — | Join a corporation, allowing concurrent membership in others |
 | `/corporation leave` | — | Leave one corporation without affecting others; the chief executive cannot leave |
 | `/corporation members` | — | List members with pagination |
-| `/corporation deposit` | — | Move personal funds to the corporation treasury |
-| `/corporation pay` | — | Chief-executive treasury payout, checked against the actual balance |
 | `/setup` | `!setup` | Link to real web configuration; no second admin-settings command system |
 | `/ping` or `/status` | `!status` | Small live diagnostic helpful for setup |
 | `!help` | — | Tell the member to type `/` to see the available commands. No slash counterpart. Also works in direct messages |
@@ -412,7 +410,7 @@ The agent may refine names, but every invariant below must survive. Define actua
 
 - Any member may found a corporation while guild settings permit it. Validate reasonable name length, normalization, reserved names and per-guild uniqueness. The stored record is still a company. A new corporation starts with a treasury of the founder's opening deposit (zero when they deposit nothing), the founder as chief executive and first active member, and the founder's **1,000 common shares**. Corporations incorporated before this change keep their existing issued shares. A configured filing fee is paid to the sink. No money is created.
 - Members can join multiple open companies. Leave/rejoin retains history and doesn't duplicate active membership. Prevent leaving when doing so would orphan CEO control; offer a later leadership transfer workflow rather than silently appointing someone.
-- Company deposit moves money from member wallet to treasury. Company payment moves treasury to member wallet with current CEO authorization. Record actor, company ID, recipient and optional memo. Apply same double-entry and idempotency rules as user transfers.
+- Direct payments use `/pay`. A wallet payment posts immediately. A payment from a treasury the caller currently controls confirms in private, then posts. Wallet-to-wallet stays `transfer`, wallet-to-treasury stays `company_deposit`, and treasury-to-wallet stays `company_pay`. Treasury-to-treasury posts `treasury_transfer` and does not change personal cash breakdowns. Record the actor, both account ids, and an optional memo. `transfersEnabled` applies to every route and is checked again when a treasury payment is confirmed. The opening deposit on `/corporation create` stays part of incorporation.
 - A guild admin can toggle company creation availability, but this must not erase existing companies or company funds.
 - Future company payroll reserve is independently funded and will be used for scheduled payments; it is **not** an interest-bearing investment account unless a separately designed simulation explicitly adds that behavior.
 
@@ -573,7 +571,7 @@ After the human configures necessary accounts, verify this exact short journey:
 3. **Netlify:** Human opens actual deployed URL; Sign in with Discord works; actual server is selectable and balance matches Discord.
 4. **Cloudflare:** Netlify BFF calls Pi through Access/Tunnel; one unauthenticated direct request to API hostname is blocked. No Pi hostname, credentials or token are visible in browser network requests.
 5. **Configuration:** Human changes work minimum/maximum and cooldown on web; saves; runs `/work` after cooldown rules permit and observes new settings applied on Discord without bot restart.
-6. **Company:** Human runs a company create and join/deposit/payment scenario (may use a second test account for recipient if available); the website shows actual company/treasury data. Do not invent a second account to satisfy a test.
+6. **Company:** Human runs a company create and join scenario, then a `/pay` into a treasury and a confirmed treasury payment (may use a second test account for the recipient if available); the website shows actual company/treasury data. Do not invent a second account to satisfy a test.
 7. **Isolation:** Automated two-guild tests are enough unless human has a convenient second server; if available, run one simple second-guild wallet check.
 
 If blocked by unavailable accounts, domain, real user, bot verification, tunnel or human permissions, **report the exact blocked step**; do not spin up a local impersonation and call live verification complete.

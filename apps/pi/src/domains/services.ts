@@ -3,6 +3,7 @@ import type { SqliteDatabase } from "../db/connection.js";
 import { AppError } from "../errors.js";
 import { createCompanies } from "./companies.js";
 import { createEconomy } from "./economy.js";
+import { createPayments } from "./payments.js";
 import { createSessions, type SessionView } from "./sessions.js";
 import { createUniverse } from "./universe.js";
 
@@ -10,6 +11,7 @@ export function createServices(sqlite: SqliteDatabase) {
   const universe = createUniverse(sqlite);
   const economy = createEconomy(sqlite, universe);
   const companies = createCompanies(sqlite, universe);
+  const payments = createPayments(sqlite, universe);
   const sessions = createSessions(sqlite, universe);
 
   function requireKnownGuild(session: SessionView, guildId: string) {
@@ -31,6 +33,7 @@ export function createServices(sqlite: SqliteDatabase) {
     universe,
     economy,
     companies,
+    payments,
     sessions,
     overview(session: SessionView, guildId: string) {
       const known = requireKnownGuild(session, guildId);

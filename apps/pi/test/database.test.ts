@@ -22,7 +22,13 @@ describe("sqlite", () => {
     expect(Number(sqlite.pragma("synchronous", { simple: true }))).toBe(2);
     const first = migrate(sqlite, defaultMigrationsDir());
     const second = migrate(sqlite, defaultMigrationsDir());
-    expect(first).toEqual(["0001_init.sql", "0002_session_avatar.sql", "0003_corporation_incorporation.sql", "0004_corporation_cap.sql"]);
+    expect(first).toEqual([
+      "0001_init.sql",
+      "0002_session_avatar.sql",
+      "0003_corporation_incorporation.sql",
+      "0004_corporation_cap.sql",
+      "0005_payment_intents.sql",
+    ]);
     expect(second).toEqual([]);
     sqlite
       .prepare(

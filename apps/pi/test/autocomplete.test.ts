@@ -135,7 +135,7 @@ describe("corporation suggestions", () => {
   it("filters by membership, chief executive, and corporations the user has not joined", () => {
     const app = open();
     const alpha = found(app, GUILD_A, USER_A, "ada", "Alpha");
-    const alpine = found(app, GUILD_A, USER_A, "ada", "Alpine");
+    found(app, GUILD_A, USER_A, "ada", "Alpine");
     const beta = found(app, GUILD_B, USER_A, "ada", "Beta");
     const gamma = found(app, GUILD_A, USER_B, "bea", "Gamma");
     app.services.companies.join({
@@ -183,8 +183,8 @@ describe("autocomplete interactions", () => {
     expect(corporationSuggestScope("members")).toBe("all");
     expect(corporationSuggestScope("join")).toBe("join");
     expect(corporationSuggestScope("leave")).toBe("member");
-    expect(corporationSuggestScope("deposit")).toBe("member");
-    expect(corporationSuggestScope("pay")).toBe("member");
+    expect(corporationSuggestScope("deposit")).toBeNull();
+    expect(corporationSuggestScope("pay")).toBeNull();
     expect(corporationSuggestScope("profile-edit")).toBe("ceo");
     expect(corporationSuggestScope("profile-remove-logo")).toBe("ceo");
     expect(corporationSuggestScope("profile-publish")).toBe("ceo");
@@ -220,7 +220,7 @@ describe("autocomplete interactions", () => {
     await replyToAutocomplete(otherOption.interaction, app.services);
     expect(otherOption.captured.choices).toEqual([]);
 
-    const otherCommand = autocomplete({ commandName: "pay", focusedValue: "local" });
+    const otherCommand = autocomplete({ commandName: "balance", focusedValue: "local" });
     await replyToAutocomplete(otherCommand.interaction, app.services);
     expect(otherCommand.captured.choices).toEqual([]);
   });
@@ -262,6 +262,35 @@ describe("autocomplete interactions", () => {
     await expect(replyToAutocomplete(rejected.interaction, app.services)).resolves.toBeUndefined();
     expect(attempts).toBe(2);
   });
+
+  it("scopes pay suggestions by universe and eligibility before the result cap", async () => {
+    const app = open();
+    const outsider = found(app, GUILD_A, USER_B, "bea", "Alpha");
+    const dissolved = found(app, GUILD_A, USER_A, "ada", "Aaa");
+    app.sqlite.prepare("UPDATE companies SET status = 'dissolved' WHERE guild_id = ? AND id = ?").run(GUILD_A, dissolved.companyId);
+    found(app, GUILD_B, USER_A, "ada", "Abroad");
+    for (let index = 0; index < 26; index += 1) {
+      found(app, GUILD_A, USER_A, "ada", `Corp ${String(index).padStart(2, "0")}`);
+    }
+
+    const corporation = autocomplete({ commandName: "pay", focusedName: "corporation", focusedValue: "", userId: USER_A });
+    await replyToAutocomplete(corporation.interaction, app.services);
+    const corporationNames = corporation.captured.choices?.map((choice) => choice.name) ?? [];
+    expect(corporation.captured.choices).toHaveLength(25);
+    expect(corporationNames).toContain("Alpha");
+    expect(corporationNames).not.toContain("Aaa");
+    expect(corporationNames).not.toContain("Abroad");
+    expect(corporationNames).not.toContain("Corp 25");
+    expect(corporation.captured.choices?.find((choice) => choice.name === "Alpha")?.value).toBe(outsider.companyId);
+
+    const treasury = autocomplete({ commandName: "pay", focusedName: "from", focusedValue: "", userId: USER_A });
+    await replyToAutocomplete(treasury.interaction, app.services);
+    const treasuryNames = treasury.captured.choices?.map((choice) => choice.name) ?? [];
+    expect(treasury.captured.choices).toHaveLength(25);
+    expect(treasuryNames).not.toContain("Alpha");
+    expect(treasuryNames).not.toContain("Aaa");
+    expect(treasuryNames).not.toContain("Abroad");
+  });
 });
 
 describe("corporation command payload", () => {
@@ -269,7 +298,7 @@ describe("corporation command payload", () => {
     const corporation = commandDefinitions.find((command) => command.name === "corporation") as {
       options?: { type: number; name: string; options?: { type: number; name: string; required?: boolean; autocomplete?: boolean }[] }[];
     };
-    const lookup = new Set(["info", "join", "leave", "members", "deposit", "pay", "profile-edit", "profile-remove-logo", "profile-publish"]);
+    const lookup = new Set(["info", "join", "leave", "members", "profile-edit", "profile-remove-logo", "profile-publish"]);
     const seen = new Set<string>();
     for (const sub of corporation.options ?? []) {
       expect(sub.type).toBe(1);
@@ -278,6 +307,7 @@ describe("corporation command payload", () => {
         expect(corporationOption).toBeUndefined();
         const name = sub.options?.find((option) => option.name === "name");
         expect(name?.autocomplete).not.toBe(true);
+        expect(sub.options?.some((option) => option.name === "deposit")).toBe(true);
         continue;
       }
       seen.add(sub.name);

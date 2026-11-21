@@ -1160,7 +1160,7 @@ function compareHoldings(
   return left.companyId < right.companyId ? -1 : left.companyId > right.companyId ? 1 : 0;
 }
 
-function treasuryId(companyId: string): string {
+export function treasuryId(companyId: string): string {
   return `t${companyId}`;
 }
 

@@ -6,7 +6,7 @@ function corporationOption(option: SlashCommandStringOption): SlashCommandString
 
 const corporation = new SlashCommandBuilder()
   .setName("corporation")
-  .setDescription("Found, join, or move a corporation treasury in this server.")
+  .setDescription("Found or join a corporation in this server.")
   .setDMPermission(false)
   .addSubcommand((sub) =>
     sub
@@ -46,21 +46,6 @@ const corporation = new SlashCommandBuilder()
   )
   .addSubcommand((sub) =>
     sub
-      .setName("deposit")
-      .setDescription("Move money from your balance into a corporation treasury.")
-      .addStringOption(corporationOption)
-      .addIntegerOption((option) => option.setName("amount").setDescription("Whole units of this server's currency").setRequired(true).setMinValue(1)),
-  )
-  .addSubcommand((sub) =>
-    sub
-      .setName("pay")
-      .setDescription("Chief executive: pay a member from the corporation treasury.")
-      .addStringOption(corporationOption)
-      .addUserOption((option) => option.setName("user").setDescription("Recipient").setRequired(true))
-      .addIntegerOption((option) => option.setName("amount").setDescription("Whole units of this server's currency").setRequired(true).setMinValue(1)),
-  )
-  .addSubcommand((sub) =>
-    sub
       .setName("profile-edit")
       .setDescription("Chief executive: change the introduction or logo.")
       .addStringOption(corporationOption)
@@ -87,10 +72,19 @@ export const commandDefinitions = [
   new SlashCommandBuilder().setName("bal").setDescription("Show your balance in this server.").setDMPermission(false),
   new SlashCommandBuilder()
     .setName("pay")
-    .setDescription("Transfer money to another member of this server.")
+    .setDescription("Pay a member or a corporation from your wallet or a treasury you control.")
     .setDMPermission(false)
-    .addUserOption((option) => option.setName("user").setDescription("Recipient").setRequired(true))
-    .addIntegerOption((option) => option.setName("amount").setDescription("Whole units of this server's currency").setRequired(true).setMinValue(1)),
+    .addIntegerOption((option) =>
+      option.setName("amount").setDescription("Whole units of this server's currency").setRequired(true).setMinValue(1),
+    )
+    .addUserOption((option) => option.setName("user").setDescription("Member to pay").setRequired(false))
+    .addStringOption((option) =>
+      option.setName("corporation").setDescription("Corporation to pay").setRequired(false).setAutocomplete(true),
+    )
+    .addStringOption((option) =>
+      option.setName("from").setDescription("Treasury to pay from. Leave empty to use your wallet.").setRequired(false).setAutocomplete(true),
+    )
+    .addStringOption((option) => option.setName("memo").setDescription("Note stored with the payment").setRequired(false).setMaxLength(300)),
   corporation,
   new SlashCommandBuilder().setName("setup").setDescription("Open this server's CorpBot settings.").setDMPermission(false),
   new SlashCommandBuilder().setName("status").setDescription("Check that CorpBot is online.").setDMPermission(false),

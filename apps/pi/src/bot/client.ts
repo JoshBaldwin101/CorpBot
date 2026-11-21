@@ -15,7 +15,7 @@ import {
 import type { Services } from "../domains/services.js";
 import { readDiscordAttachment } from "./attachments.js";
 import { executeCommand, executePrefix, parsePrefix, type PersonRef } from "./execute.js";
-import { confirmRow, parseConfirmId, renderFoundingPreview } from "./preview.js";
+import { confirmRow, parseConfirmId, parsePayIntentId, payConfirmRow, renderFoundingPreview } from "./preview.js";
 import { QuoteChangedError, type CorporationSuggestScope } from "../domains/companies.js";
 
 const ADMINISTRATOR = 0x8n;
@@ -135,8 +135,6 @@ export function corporationSuggestScope(subcommand: string | null): CorporationS
     case "join":
       return "join";
     case "leave":
-    case "deposit":
-    case "pay":
       return "member";
     case "profile-edit":
     case "profile-remove-logo":
@@ -150,8 +148,21 @@ export function corporationSuggestScope(subcommand: string | null): CorporationS
 export async function replyToAutocomplete(interaction: AutocompleteInteraction, services: Services): Promise<void> {
   try {
     const focused = interaction.options.getFocused(true);
-    const scope = interaction.commandName === "corporation" ? corporationSuggestScope(interaction.options.getSubcommand(false)) : null;
-    if (interaction.commandName !== "corporation" || !interaction.guildId || focused.name !== "corporation" || !scope) {
+    if (!interaction.guildId) {
+      await interaction.respond([]);
+      return;
+    }
+    const scope =
+      interaction.commandName === "pay"
+        ? focused.name === "corporation"
+          ? "all"
+          : focused.name === "from"
+            ? "ceo"
+            : null
+        : interaction.commandName === "corporation" && focused.name === "corporation"
+          ? corporationSuggestScope(interaction.options.getSubcommand(false))
+          : null;
+    if (!scope) {
       await interaction.respond([]);
       return;
     }
@@ -205,6 +216,8 @@ async function replyToSlash(
     options: {
       name: interaction.options.getString("name") ?? undefined,
       corporation: interaction.options.getString("corporation") ?? interaction.options.getString("company") ?? undefined,
+      from: interaction.options.getString("from") ?? undefined,
+      memo: interaction.options.getString("memo") ?? undefined,
       amount: interaction.options.getInteger("amount") ?? undefined,
       page: interaction.options.getInteger("page") ?? undefined,
       user: user ? { userId: user.id, username: user.username, globalName: user.globalName, isBot: user.bot } : undefined,
@@ -213,7 +226,12 @@ async function replyToSlash(
     origin,
   });
   if (sub === "profile-publish" && !reply.ephemeral) onPublicationQueued?.();
-  await interaction.reply({ content: reply.content, flags: reply.ephemeral ? MessageFlags.Ephemeral : undefined });
+  await interaction.reply({
+    content: reply.content,
+    flags: reply.ephemeral ? MessageFlags.Ephemeral : undefined,
+    components: reply.confirmIntentId ? [payConfirmRow(reply.confirmIntentId)] : undefined,
+    allowedMentions: interaction.commandName === "pay" ? { parse: [] } : undefined,
+  });
 }
 
 async function previewCreate(interaction: ChatInputCommandInteraction, services: Services): Promise<void> {
@@ -256,6 +274,11 @@ async function editProfile(interaction: ChatInputCommandInteraction, services: S
 }
 
 async function replyToButton(interaction: ButtonInteraction, services: Services, origin: string): Promise<void> {
+  const payment = parsePayIntentId(interaction.customId);
+  if (payment) {
+    await replyToPayment(interaction, services, payment);
+    return;
+  }
   const parsed = parseConfirmId(interaction.customId);
   if (!parsed || !interaction.guildId) return;
   const member = await interaction.guild?.members.fetch(interaction.user.id).catch(() => null);
@@ -291,6 +314,31 @@ async function replyToButton(interaction: ButtonInteraction, services: Services,
     }
     const message = error instanceof Error ? error.message : "Nothing was charged.";
     await interaction.reply({ content: message, flags: MessageFlags.Ephemeral });
+  }
+}
+
+async function replyToPayment(
+  interaction: ButtonInteraction,
+  services: Services,
+  payment: { action: "confirm" | "cancel"; intentId: string },
+): Promise<void> {
+  if (!interaction.guildId) {
+    await interaction.reply({
+      content: "That confirmation is not in this server.",
+      flags: MessageFlags.Ephemeral,
+      allowedMentions: { parse: [] },
+    });
+    return;
+  }
+  try {
+    const result =
+      payment.action === "confirm"
+        ? services.payments.confirm({ guildId: interaction.guildId, userId: interaction.user.id, intentId: payment.intentId })
+        : services.payments.cancel({ guildId: interaction.guildId, userId: interaction.user.id, intentId: payment.intentId });
+    await interaction.update({ content: result.content, components: [], allowedMentions: { parse: [] } });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Nothing was moved.";
+    await interaction.reply({ content: message, flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
   }
 }
 

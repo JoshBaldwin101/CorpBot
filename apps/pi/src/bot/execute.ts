@@ -50,14 +50,17 @@ export function parsePrefix(content: string): PrefixInvocation | null {
 }
 
 export function helpText(): string {
-  return "Type / in the chat box to see everything CorpBot can do.";
+  return "Type / in the chat box to see everything CorpBot can do. Pay a member or a corporation with /pay.";
 }
 
-export type SlashReply = { content: string; ephemeral: boolean };
+export type SlashReply = { content: string; ephemeral: boolean; confirmIntentId?: string };
+
+type DispatchBody = { content: string; ephemeral?: boolean; confirmIntentId?: string };
 
 export function executeCommand(services: Services, call: SlashCall): SlashReply {
   try {
-    return { content: dispatch(services, call), ephemeral: false };
+    const result = dispatch(services, call);
+    return { content: result.content, ephemeral: result.ephemeral ?? false, confirmIntentId: result.confirmIntentId };
   } catch (error) {
     if (error instanceof AppError) return { content: error.message, ephemeral: true };
     throw error;
@@ -68,17 +71,17 @@ export function executeSlash(services: Services, call: SlashCall): string {
   return executeCommand(services, call).content;
 }
 
-function dispatch(services: Services, call: SlashCall): string {
+function dispatch(services: Services, call: SlashCall): DispatchBody {
   if (!call.guildId) {
-    return `Corp Inc. keeps a separate ledger in each server. Open ${call.origin} and choose one.`;
+    return { content: `Corp Inc. keeps a separate ledger in each server. Open ${call.origin} and choose one.` };
   }
   if (call.name === "company") throw new AppError("INVALID", "That command is now /corporation.", 422);
-  if (call.name === "work" || call.name === "w") return runWork(services, call, call.guildId);
-  if (call.name === "balance" || call.name === "bal") return runBalance(services, call, call.guildId);
+  if (call.name === "work" || call.name === "w") return { content: runWork(services, call, call.guildId) };
+  if (call.name === "balance" || call.name === "bal") return { content: runBalance(services, call, call.guildId) };
   if (call.name === "pay") return runPay(services, call, call.guildId);
-  if (call.name === "corporation") return runCorporation(services, call, call.guildId);
-  if (call.name === "setup") return `Configure this server at ${call.origin}/app/${call.guildId}/settings`;
-  if (call.name === "status") return "CorpBot is online. The ledger for this server is available.";
+  if (call.name === "corporation") return { content: runCorporation(services, call, call.guildId) };
+  if (call.name === "setup") return { content: `Configure this server at ${call.origin}/app/${call.guildId}/settings` };
+  if (call.name === "status") return { content: "CorpBot is online. The ledger for this server is available." };
   throw new AppError("INVALID", "That command is not on the books.", 422);
 }
 
@@ -122,22 +125,28 @@ function runBalance(services: Services, call: SlashCall, guildId: string): strin
   return `${name} has ${result.balance} ${result.currencySymbol}.`;
 }
 
-function runPay(services: Services, call: SlashCall, guildId: string): string {
-  const user = call.options.user;
+function runPay(services: Services, call: SlashCall, guildId: string): DispatchBody {
   const amount = call.options.amount;
-  if (!isPerson(user) || typeof amount !== "number") throw new AppError("INVALID", "Name a member and a whole amount.", 422);
-  const result = services.economy.transfer({
+  if (typeof amount !== "number") throw new AppError("INVALID", "Name a whole amount.", 422);
+  const outcome = services.payments.pay({
     guildId,
-    from: call.user,
-    to: user,
+    actor: call.user,
     amount,
+    recipient: isPerson(call.options.user) ? call.options.user : null,
+    corporationId: typeof call.options.corporation === "string" ? call.options.corporation : null,
+    fromCompanyId: typeof call.options.from === "string" ? call.options.from : null,
+    memo: typeof call.options.memo === "string" ? call.options.memo : null,
     idempotencyKey: call.idempotencyKey,
   });
-  return `Transferred ${result.amount} ${result.currencySymbol}. Your balance is ${result.fromBalance} ${result.currencySymbol}.`;
+  if (outcome.kind === "preview") return { content: outcome.content, ephemeral: true, confirmIntentId: outcome.intentId };
+  if (outcome.kind === "closed") return { content: outcome.content, ephemeral: true };
+  return { content: outcome.content };
 }
 
 function runCorporation(services: Services, call: SlashCall, guildId: string): string {
   const sub = call.subcommand ?? "";
+  if (sub === "deposit") throw new AppError("INVALID", "Pay a corporation with /pay amount:25 corporation:Name.", 422);
+  if (sub === "pay") throw new AppError("INVALID", "Pay a member from a treasury with /pay amount:75 from:Name user:@member.", 422);
   const company = typeof call.options.corporation === "string" ? call.options.corporation : typeof call.options.company === "string" ? call.options.company : "";
   if (sub === "create" || sub === "profile-edit") throw new AppError("INVALID", "Confirm that corporation action from its preview.", 422);
   if (sub === "profile-remove-logo") {
@@ -170,31 +179,6 @@ function runCorporation(services: Services, call: SlashCall, guildId: string): s
     const listed = services.companies.members(guildId, company, page);
     const lines = listed.members.map((member) => member.name).join(", ") || "No members.";
     return `${listed.name} members, page ${listed.page} of ${listed.pageCount}: ${lines}`;
-  }
-  if (sub === "deposit") {
-    const amount = call.options.amount;
-    if (typeof amount !== "number") throw new AppError("INVALID", "Name a whole amount.", 422);
-    const result = services.companies.deposit({ guildId, person: call.user, company, amount, idempotencyKey: call.idempotencyKey }) as {
-      name: string;
-      amount: number;
-      treasuryBalance: number;
-      walletBalance: number;
-    };
-    return `Deposited ${result.amount} to ${result.name}. Treasury ${result.treasuryBalance}. Your balance ${result.walletBalance}.`;
-  }
-  if (sub === "pay") {
-    const user = call.options.user;
-    const amount = call.options.amount;
-    if (!isPerson(user) || typeof amount !== "number") throw new AppError("INVALID", "Name a member and a whole amount.", 422);
-    const result = services.companies.pay({
-      guildId,
-      actor: call.user,
-      recipient: user,
-      company,
-      amount,
-      idempotencyKey: call.idempotencyKey,
-    }) as { name: string; amount: number; treasuryBalance: number };
-    return `Paid ${result.amount} from ${result.name}. Treasury ${result.treasuryBalance}.`;
   }
   throw new AppError("INVALID", "That corporation action is not available.", 422);
 }

@@ -25,6 +25,19 @@ export function confirmRow(draftId: string, quoteHash: string): ActionRowBuilder
   );
 }
 
+export function payConfirmRow(intentId: string): ActionRowBuilder<ButtonBuilder> {
+  return new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder().setCustomId(`pay:ok:${intentId}`).setLabel("Confirm").setStyle(ButtonStyle.Success),
+    new ButtonBuilder().setCustomId(`pay:no:${intentId}`).setLabel("Cancel").setStyle(ButtonStyle.Secondary),
+  );
+}
+
+export function parsePayIntentId(customId: string): { action: "confirm" | "cancel"; intentId: string } | null {
+  const match = customId.match(/^pay:(ok|no):([A-Za-z0-9]+)$/);
+  if (!match?.[1] || !match?.[2]) return null;
+  return { action: match[1] === "ok" ? "confirm" : "cancel", intentId: match[2] };
+}
+
 export function parseConfirmId(customId: string): { action: "confirm" | "cancel"; draftId: string; quoteHash: string } | null {
   const cancel = customId.match(/^corp:no:([A-Za-z0-9]+)$/);
   if (cancel?.[1]) return { action: "cancel", draftId: cancel[1], quoteHash: "" };
