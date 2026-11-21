@@ -1,7 +1,7 @@
 import type { GuildSummary, LedgerTransactionView, MoneyUnit } from "@corpbot/shared";
 import { discordGuildIconUrl, formatMoney, formatSignedMoney } from "@corpbot/shared";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import { ArrowDownRight, ArrowUpRight, Settings } from "lucide-react";
+import { ArrowDownRight, ArrowUpRight, MoreHorizontal, Settings } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { useNavigate } from "react-router";
 import { installedGuilds } from "../lib/guilds";
@@ -47,7 +47,7 @@ export function Activity({ items, unit, symbol }: { items: LedgerTransactionView
   );
 }
 
-function Avatar({ src, label, className }: { src: string | null; label: string; className: string }) {
+export function Avatar({ src, label, className }: { src: string | null; label: string; className: string }) {
   const letter = label.trim().slice(0, 1).toUpperCase() || "?";
   const [brokenUrl, setBrokenUrl] = useState<string | null>(null);
   const showImage = src !== null && brokenUrl !== src;
@@ -107,16 +107,53 @@ export function ServerMenu({ guilds, currentId, canAdd }: { guilds: GuildSummary
   );
 }
 
-export function ProfileMenu({ name, avatarUrl, onLogout }: { name: string; avatarUrl: string; onLogout: () => void }) {
+export function ProfileMenu({
+  name,
+  username,
+  avatarUrl,
+  onLogout,
+}: {
+  name: string;
+  username?: string;
+  avatarUrl: string;
+  onLogout: () => void;
+}) {
+  const display = name.trim();
+  const handle = username?.trim() ?? "";
+  const primary = display || handle || "Account";
+  const showHandle = handle.length > 0 && handle !== primary;
   return (
     <DropdownMenu.Root>
-      <DropdownMenu.Trigger className="trigger avatar-trigger" aria-label={`Account menu for ${name}`}>
-        <Avatar className="avatar" src={avatarUrl} label={name} />
-        <span className="avatar-name">{name}</span>
+      <DropdownMenu.Trigger className="trigger avatar-trigger" aria-label={`Account menu for ${primary}`}>
+        <Avatar className="avatar" src={avatarUrl} label={primary} />
+        <span className="avatar-copy">
+          <span className="avatar-name">{primary}</span>
+          {showHandle ? <span className="avatar-handle">{handle}</span> : null}
+        </span>
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
         <DropdownMenu.Content className="menu" align="end">
           <DropdownMenu.Item onSelect={onLogout}>Sign out</DropdownMenu.Item>
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
+  );
+}
+
+export function MemberMenu({ userId, name, showFire }: { userId: string; name: string; showFire: boolean }) {
+  return (
+    <DropdownMenu.Root>
+      <DropdownMenu.Trigger className="trigger member-menu-trigger" aria-label={`Actions for ${name}`}>
+        <MoreHorizontal size={16} aria-hidden="true" />
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.Content className="menu" align="end" sideOffset={6} collisionPadding={12}>
+          <DropdownMenu.Item asChild>
+            <a href={`https://discord.com/users/${userId}`} target="_blank" rel="noopener noreferrer">
+              View Discord profile
+            </a>
+          </DropdownMenu.Item>
+          {showFire ? <DropdownMenu.Item disabled>Fire member…</DropdownMenu.Item> : null}
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>

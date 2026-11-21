@@ -78,7 +78,7 @@ export function AppShell() {
     setOverviewAccent,
   };
   const signedInId = me.data.user.id;
-  const name = me.data.user.globalName || me.data.user.username;
+  const displayName = me.data.user.globalName?.trim() || me.data.user.username;
 
   return (
     <ShellContext.Provider value={value}>
@@ -102,7 +102,8 @@ export function AppShell() {
           <div className="nav-row">
             <ServerMenu guilds={value.guilds} currentId={guildId} canAdd={Boolean(value.inviteUrl)} />
             <ProfileMenu
-              name={name}
+              name={displayName}
+              username={me.data.user.username}
               avatarUrl={discordAvatarUrl(signedInId, me.data.user.avatar)}
               onLogout={() => {
                 forgetGuild(signedInId, localStorage);

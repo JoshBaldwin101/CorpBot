@@ -21,13 +21,14 @@ import {
   type OverviewRange,
   type SettingsResponse,
 } from "@corpbot/shared";
+import { Pencil } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link, Navigate, useNavigate, useParams } from "react-router";
 import { BalanceChart } from "../components/BalanceChart";
 import { ChangeBreakdown } from "../components/ChangeBreakdown";
 import { CorporationList } from "../components/CorporationList";
 import { RangeTabs } from "../components/RangeTabs";
-import { Money, StateMessage } from "../components/ui";
+import { Avatar, MemberMenu, StateMessage } from "../components/ui";
 import { apiSend, useGet } from "../lib/api";
 import { forgetGuild, manageableUninstalled, rememberGuild, selectGuild } from "../lib/guilds";
 import { resolveOverviewAccent, type Accent } from "../lib/trend";
@@ -310,35 +311,148 @@ export function CompanyPage() {
     return <StateMessage title="That corporation is not in this server.">{state.error}</StateMessage>;
   }
   const company = state.data;
+  const slogan = company.intro.trim();
+  const status = company.listingStatus === "public" ? "Publicly listed" : "Privately held";
+  const memberTotal = company.members.length > 0 ? company.members.length : company.memberCount;
+  const sharesByUser = new Map<string, number>();
+  for (const holding of company.holdings) {
+    if (holding.holderType === "user") sharesByUser.set(holding.holderId, holding.shares);
+  }
   return (
-    <section className="narrow">
-      <p className="muted">{company.isCeo ? "Chief executive" : company.joined ? "Employee" : "Corporation"}</p>
-      <div className="identity">
-        <Logo guildId={guildId} companyId={company.id} name={company.name} version={company.logoVersion} large />
-        <h1>{company.name}</h1>
-      </div>
-      <p className="muted">{company.listingStatus === "public" ? "Publicly listed" : "Privately held"}. Shares are not listed.</p>
-      {company.intro ? <p>{company.intro}</p> : null}
-      <Money amount={company.treasury} unit={company.moneyUnit} symbol={company.currencySymbol} />
-      <p className="muted">
-        Chief executive {company.ceoName}. Founder holds {company.founderShares} of {company.issuedShares} common shares.
-      </p>
-      {company.threadUrl ? (
-        <p>
-          <a href={company.threadUrl}>Discord listing</a>
-        </p>
-      ) : (
-        <p className="muted">{publicationLabel(company.publicationState)}</p>
-      )}
-      <h2 className="section">Members</h2>
-      {company.members.map((member) => (
-        <div className="row" key={member.userId}>
-          <strong>{member.name}</strong>
-          <span className="muted">{member.userId === company.ceoUserId ? "Chief executive" : "Member"}</span>
+    <section className="narrow corp-page">
+      <header className="corp-header">
+        <div className="corp-identity">
+          <Logo guildId={guildId} companyId={company.id} name={company.name} version={company.logoVersion} large />
+          <div className="corp-identity-text">
+            <div className="corp-name-row">
+              <h1>{company.name}</h1>
+              <span className="corp-status">{status}</span>
+            </div>
+            {slogan ? <p className="corp-slogan">{slogan}</p> : null}
+          </div>
         </div>
-      ))}
+        {company.threadUrl ? (
+          <a className="pill ghost corp-discord" href={company.threadUrl} target="_blank" rel="noopener noreferrer">
+            View on Discord
+          </a>
+        ) : null}
+      </header>
+      <dl className="corp-summary">
+        <div className="corp-stat">
+          <dt>Treasury</dt>
+          <dd>{formatMoney(company.treasury, company.moneyUnit, company.currencySymbol)}</dd>
+        </div>
+        <div className="corp-stat">
+          <dt>Shares outstanding</dt>
+          <dd>{company.issuedShares.toLocaleString("en-US")}</dd>
+        </div>
+        <div className="corp-stat">
+          <dt>Members</dt>
+          <dd>{memberTotal.toLocaleString("en-US")}</dd>
+        </div>
+      </dl>
+      <h2 className="section">Members</h2>
+      {company.members.length > 0 ? (
+        <ul className="member-list">
+          {company.members.map((member) => {
+            const labels = [
+              member.userId === company.ceoUserId ? "Chief executive" : null,
+              member.userId === company.founderUserId ? "Founder" : null,
+            ].filter((label): label is string => label !== null);
+            const shares = sharesByUser.get(member.userId);
+            return (
+              <li className="member-row" key={member.userId}>
+                <div className="member-main">
+                  <Avatar className="avatar" src={null} label={member.name} />
+                  <div className="member-copy">
+                    <strong className="member-name">{member.name}</strong>
+                    <MemberSubtitle name={member.name} title={null} labels={labels} />
+                  </div>
+                </div>
+                {shares !== undefined ? <span className="member-shares">{shareCountLabel(shares)}</span> : null}
+                <MemberMenu userId={member.userId} name={member.name} showFire={company.isCeo && member.userId !== company.ceoUserId} />
+              </li>
+            );
+          })}
+        </ul>
+      ) : null}
     </section>
   );
+}
+
+function MemberSubtitle({
+  name,
+  title,
+  labels,
+  canEditTitle = false,
+}: {
+  name: string;
+  title: string | null;
+  labels: string[];
+  canEditTitle?: boolean;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [current, setCurrent] = useState(title ?? "");
+  const [draft, setDraft] = useState(title ?? "");
+  const shown = current.trim();
+  if (!canEditTitle && !shown && labels.length === 0) return null;
+  return (
+    <div className="member-sub">
+      {editing ? (
+        <form
+          className="member-title-edit"
+          onSubmit={(event) => {
+            event.preventDefault();
+            setCurrent(draft.trim());
+            setEditing(false);
+          }}
+        >
+          <input
+            aria-label={`Company title for ${name}`}
+            value={draft}
+            maxLength={80}
+            autoFocus
+            onChange={(event) => setDraft(event.target.value)}
+          />
+          <button className="pill" type="submit">
+            Save
+          </button>
+          <button
+            className="pill ghost"
+            type="button"
+            onClick={() => {
+              setDraft(current);
+              setEditing(false);
+            }}
+          >
+            Cancel
+          </button>
+        </form>
+      ) : (
+        <>
+          {shown ? <span className="member-title">{shown}</span> : null}
+          {canEditTitle ? (
+            <button
+              type="button"
+              className="icon-button"
+              aria-label={`Edit title for ${name}`}
+              onClick={() => {
+                setDraft(current);
+                setEditing(true);
+              }}
+            >
+              <Pencil size={14} aria-hidden="true" />
+            </button>
+          ) : null}
+        </>
+      )}
+      {labels.length > 0 ? <span>{labels.join(" · ")}</span> : null}
+    </div>
+  );
+}
+
+function shareCountLabel(shares: number): string {
+  return `${shares.toLocaleString("en-US")} ${shares === 1 ? "share" : "shares"}`;
 }
 
 export function Settings() {
