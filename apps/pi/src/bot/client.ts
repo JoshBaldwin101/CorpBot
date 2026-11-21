@@ -5,6 +5,7 @@ import {
   Partials,
   REST,
   Routes,
+  type AutocompleteInteraction,
   type ButtonInteraction,
   type ChatInputCommandInteraction,
   type Client as DiscordClient,
@@ -15,7 +16,7 @@ import type { Services } from "../domains/services.js";
 import { readDiscordAttachment } from "./attachments.js";
 import { executeCommand, executePrefix, parsePrefix, type PersonRef } from "./execute.js";
 import { confirmRow, parseConfirmId, renderFoundingPreview } from "./preview.js";
-import { QuoteChangedError } from "../domains/companies.js";
+import { QuoteChangedError, type CorporationSuggestScope } from "../domains/companies.js";
 
 const ADMINISTRATOR = 0x8n;
 const MANAGE_GUILD = 0x20n;
@@ -99,6 +100,10 @@ export function wireBot(
       void replyToButton(interaction, services, origin);
       return;
     }
+    if (interaction.isAutocomplete()) {
+      void replyToAutocomplete(interaction, services);
+      return;
+    }
     if (!interaction.isChatInputCommand()) return;
     void replyToSlash(interaction, services, origin, onPublicationQueued);
   });
@@ -120,6 +125,48 @@ export function wireBot(
     });
     void message.reply(text);
   });
+}
+
+export function corporationSuggestScope(subcommand: string | null): CorporationSuggestScope | null {
+  switch (subcommand) {
+    case "info":
+    case "members":
+      return "all";
+    case "join":
+      return "join";
+    case "leave":
+    case "deposit":
+    case "pay":
+      return "member";
+    case "profile-edit":
+    case "profile-remove-logo":
+    case "profile-publish":
+      return "ceo";
+    default:
+      return null;
+  }
+}
+
+export async function replyToAutocomplete(interaction: AutocompleteInteraction, services: Services): Promise<void> {
+  try {
+    const focused = interaction.options.getFocused(true);
+    const scope = interaction.commandName === "corporation" ? corporationSuggestScope(interaction.options.getSubcommand(false)) : null;
+    if (interaction.commandName !== "corporation" || !interaction.guildId || focused.name !== "corporation" || !scope) {
+      await interaction.respond([]);
+      return;
+    }
+    const choices = services.companies
+      .suggest({
+        guildId: interaction.guildId,
+        query: focused.value,
+        userId: interaction.user.id,
+        scope,
+      })
+      .map((choice) => ({ name: choice.name, value: choice.id }));
+    await interaction.respond(choices);
+  } catch {
+    await interaction.respond([]).catch(() => undefined);
+  }
 }
 
 async function replyToSlash(

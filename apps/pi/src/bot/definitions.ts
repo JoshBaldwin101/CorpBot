@@ -1,4 +1,8 @@
-import { SlashCommandBuilder } from "discord.js";
+import { SlashCommandBuilder, type SlashCommandStringOption } from "discord.js";
+
+function corporationOption(option: SlashCommandStringOption): SlashCommandStringOption {
+  return option.setName("corporation").setDescription("Corporation name").setRequired(true).setAutocomplete(true);
+}
 
 const corporation = new SlashCommandBuilder()
   .setName("corporation")
@@ -19,39 +23,39 @@ const corporation = new SlashCommandBuilder()
     sub
       .setName("info")
       .setDescription("Show a corporation's treasury, chief executive, and founder shares.")
-      .addStringOption((option) => option.setName("corporation").setDescription("Corporation name").setRequired(true)),
+      .addStringOption(corporationOption),
   )
   .addSubcommand((sub) =>
     sub
       .setName("join")
       .setDescription("Join a corporation. You can belong to more than one.")
-      .addStringOption((option) => option.setName("corporation").setDescription("Corporation name").setRequired(true)),
+      .addStringOption(corporationOption),
   )
   .addSubcommand((sub) =>
     sub
       .setName("leave")
       .setDescription("Leave a corporation. The chief executive cannot leave.")
-      .addStringOption((option) => option.setName("corporation").setDescription("Corporation name").setRequired(true)),
+      .addStringOption(corporationOption),
   )
   .addSubcommand((sub) =>
     sub
       .setName("members")
       .setDescription("List the people who work at a corporation.")
-      .addStringOption((option) => option.setName("corporation").setDescription("Corporation name").setRequired(true))
+      .addStringOption(corporationOption)
       .addIntegerOption((option) => option.setName("page").setDescription("Page number").setMinValue(1)),
   )
   .addSubcommand((sub) =>
     sub
       .setName("deposit")
       .setDescription("Move money from your balance into a corporation treasury.")
-      .addStringOption((option) => option.setName("corporation").setDescription("Corporation name").setRequired(true))
+      .addStringOption(corporationOption)
       .addIntegerOption((option) => option.setName("amount").setDescription("Whole units of this server's currency").setRequired(true).setMinValue(1)),
   )
   .addSubcommand((sub) =>
     sub
       .setName("pay")
       .setDescription("Chief executive: pay a member from the corporation treasury.")
-      .addStringOption((option) => option.setName("corporation").setDescription("Corporation name").setRequired(true))
+      .addStringOption(corporationOption)
       .addUserOption((option) => option.setName("user").setDescription("Recipient").setRequired(true))
       .addIntegerOption((option) => option.setName("amount").setDescription("Whole units of this server's currency").setRequired(true).setMinValue(1)),
   )
@@ -59,7 +63,7 @@ const corporation = new SlashCommandBuilder()
     sub
       .setName("profile-edit")
       .setDescription("Chief executive: change the introduction or logo.")
-      .addStringOption((option) => option.setName("corporation").setDescription("Corporation name").setRequired(true))
+      .addStringOption(corporationOption)
       .addStringOption((option) => option.setName("intro").setDescription("New introduction").setRequired(false).setMaxLength(300))
       .addAttachmentOption((option) => option.setName("logo").setDescription("New logo or flag").setRequired(false)),
   )
@@ -67,13 +71,13 @@ const corporation = new SlashCommandBuilder()
     sub
       .setName("profile-remove-logo")
       .setDescription("Chief executive: remove the logo from the listing.")
-      .addStringOption((option) => option.setName("corporation").setDescription("Corporation name").setRequired(true)),
+      .addStringOption(corporationOption),
   )
   .addSubcommand((sub) =>
     sub
       .setName("profile-publish")
       .setDescription("Chief executive: post this corporation in the server forum.")
-      .addStringOption((option) => option.setName("corporation").setDescription("Corporation name").setRequired(true)),
+      .addStringOption(corporationOption),
   );
 
 export const commandDefinitions = [

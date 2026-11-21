@@ -13,6 +13,16 @@ const DRAFT_TTL_MS = 10 * 60 * 1000;
 
 const RESERVED_NAMES = new Set(["corpbot", "corp inc", "corpinc", "system", "admin", "treasury", "corp"]);
 
+export type CorporationSuggestScope = "all" | "member" | "ceo" | "join";
+
+export type CorporationSuggestion = {
+  id: string;
+  name: string;
+};
+
+const SUGGEST_LIMIT = 25;
+const SUGGEST_NAME_LIMIT = 100;
+
 export type CompanyCreated = {
   companyId: string;
   name: string;
@@ -78,6 +88,10 @@ function hasControlCharacter(value: string): boolean {
 
 export function normalizeCompanyName(name: string): string {
   return name.trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+function escapeLike(value: string): string {
+  return value.replace(/[\\%_]/g, (character) => `\\${character}`);
 }
 
 export function assertCompanyName(name: string): string {
@@ -1037,6 +1051,58 @@ export function createCompanies(sqlite: SqliteDatabase, universe: UniverseDomain
     }));
   }
 
+  function suggest(input: {
+    guildId: string | null | undefined;
+    query: string;
+    userId?: string | null;
+    scope?: CorporationSuggestScope;
+  }): CorporationSuggestion[] {
+    const guildId = typeof input.guildId === "string" ? input.guildId.trim() : "";
+    if (!guildId) return [];
+    const scope = input.scope ?? "all";
+    const userId = input.userId?.trim() ?? "";
+    if ((scope === "member" || scope === "ceo") && !userId) return [];
+
+    const escaped = escapeLike(normalizeCompanyName(input.query ?? ""));
+    const filters = ["c.guild_id = ?", "c.status = 'active'", "c.normalized_name LIKE ? ESCAPE '\\'"];
+    const params: Array<string | number> = [guildId, `%${escaped}%`];
+    if (scope === "member") {
+      filters.push(
+        `EXISTS (
+          SELECT 1 FROM company_memberships m
+          WHERE m.guild_id = c.guild_id AND m.company_id = c.id AND m.user_id = ? AND m.status = 'active'
+        )`,
+      );
+      params.push(userId);
+    } else if (scope === "ceo") {
+      filters.push("c.ceo_user_id = ?");
+      params.push(userId);
+    } else if (scope === "join" && userId) {
+      filters.push(
+        `NOT EXISTS (
+          SELECT 1 FROM company_memberships m
+          WHERE m.guild_id = c.guild_id AND m.company_id = c.id AND m.user_id = ? AND m.status = 'active'
+        )`,
+      );
+      params.push(userId);
+    }
+    params.push(`${escaped}%`, SUGGEST_LIMIT);
+    const rows = sqlite
+      .prepare(
+        `SELECT c.id AS id, c.name AS name
+         FROM companies c
+         WHERE ${filters.join(" AND ")}
+         ORDER BY CASE WHEN c.normalized_name LIKE ? ESCAPE '\\' THEN 0 ELSE 1 END, c.name, c.id
+         LIMIT ?`,
+      )
+      .all(...params) as { id: string; name: string }[];
+    return rows.flatMap((row) => {
+      const name = row.name.slice(0, SUGGEST_NAME_LIMIT);
+      if (!name || !row.id || row.id.length > SUGGEST_NAME_LIMIT) return [];
+      return [{ id: row.id, name }];
+    });
+  }
+
   return {
     create,
     join,
@@ -1047,6 +1113,7 @@ export function createCompanies(sqlite: SqliteDatabase, universe: UniverseDomain
     listForViewer,
     detail,
     members,
+    suggest,
     resolve,
     quote,
     openDraft,
