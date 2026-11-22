@@ -14,9 +14,23 @@ export type PiConfig = {
   migrationsDir: string;
 };
 
-export function loadEnvFile(filePath = defaultEnvPath()): void {
-  if (!existsSync(filePath)) return;
-  const text = readFileSync(filePath, "utf8");
+export function envFilePath(env: NodeJS.ProcessEnv = process.env): string {
+  const override = env.CORPBOT_ENV_FILE?.trim();
+  return override || defaultEnvPath();
+}
+
+export function loadEnvFile(filePath = envFilePath()): void {
+  if (!existsSync(filePath)) {
+    if (process.env.CORPBOT_ENV_FILE?.trim()) throw new Error(`Environment file does not exist: ${filePath}`);
+    return;
+  }
+  let text: string;
+  try {
+    text = readFileSync(filePath, "utf8");
+  } catch (error) {
+    const code = typeof error === "object" && error && "code" in error ? String(error.code) : "error";
+    throw new Error(`Environment file could not be read (${code}): ${filePath}`);
+  }
   for (const line of text.split(/\r?\n/)) {
     const trimmed = line.trim();
     if (!trimmed || trimmed.startsWith("#")) continue;

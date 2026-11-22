@@ -1,11 +1,19 @@
 import { describe, expect, it } from "vitest";
+import { commandDefinitions } from "../src/bot/definitions.js";
 import {
+  assertCommandShapes,
   assertRegisterScope,
+  describeCommandShapes,
   otherInstalledApplications,
   parseRegisterScope,
+  planDuplicateCleanup,
   planGuildDuplicateRemoval,
   planLegacyRemoval,
+  readCommandShapes,
+  readGuildIds,
   readRegisteredCommands,
+  type CommandOptionShape,
+  type CommandShape,
   type RegisteredCommand,
 } from "../src/command-registration.js";
 
@@ -72,6 +80,97 @@ describe("guild duplicate removal", () => {
     expect(plan.map((entry) => entry.id)).toEqual(["old"]);
   });
 
+  it("requires a match only for the explicit cleanup", () => {
+    const plan = planGuildDuplicateRemoval(globalCommands, [command("foreign-work", "work", 1, OTHER)], APP);
+    expect(planDuplicateCleanup(plan, "required")).toEqual({ remove: [], error: "foreign" });
+    expect(planDuplicateCleanup(plan, "if-present")).toEqual({ remove: [], error: null });
+    const unrelated = planGuildDuplicateRemoval(globalCommands, [command("s-debug", "debug")], APP);
+    expect(planDuplicateCleanup(unrelated, "required").error).toBe("unrelated");
+    expect(planDuplicateCleanup(unrelated, "if-present")).toEqual({ remove: [], error: null });
+    const overlap = planGuildDuplicateRemoval(globalCommands, [command("s-work", "work")], APP);
+    expect(planDuplicateCleanup(overlap, "if-present").remove.map((entry) => entry.id)).toEqual(["s-work"]);
+  });
+
+  it("reads guild ids and rejects a list entry without one", () => {
+    expect(readGuildIds([{ id: "1572068792794877983", name: "Server" }])).toEqual(["1572068792794877983"]);
+    expect(readGuildIds([])).toEqual([]);
+    expect(() => readGuildIds([{ name: "Server" }])).toThrow(/missing an id/);
+  });
+});
+
+describe("registered command shapes", () => {
+  const expected = readCommandShapes(commandDefinitions);
+
+  it("keeps the unified /pay options and the retired corporation subcommands out of the definition", () => {
+    const pay = expected.find((command) => command.name === "pay");
+    expect(pay?.options.map((option) => option.name)).toEqual(["amount", "user", "corporation", "from", "memo"]);
+    expect(pay?.options[0]).toMatchObject({ required: true, autocomplete: false });
+    expect(pay?.options.find((option) => option.name === "corporation")?.autocomplete).toBe(true);
+    expect(pay?.options.find((option) => option.name === "from")?.autocomplete).toBe(true);
+    const corporation = expected.find((command) => command.name === "corporation");
+    expect(corporation?.options.map((option) => option.name)).toEqual([
+      "create",
+      "info",
+      "join",
+      "leave",
+      "members",
+      "profile-edit",
+      "profile-remove-logo",
+      "profile-publish",
+    ]);
+    expect(expected.map((command) => command.name).sort()).toEqual([
+      "bal",
+      "balance",
+      "corporation",
+      "pay",
+      "setup",
+      "status",
+      "w",
+      "work",
+    ]);
+    expect(describeCommandShapes(expected)).toContain("/pay amount* user corporation+ from+ memo");
+  });
+
+  it("accepts a Discord payload that omits false flags and rejects stale payment commands", () => {
+    assertCommandShapes(expected, readCommandShapes(expected.map(toWireCommand)));
+    const stale = structuredClone(expected);
+    const pay = stale.find((command) => command.name === "pay");
+    if (!pay) throw new Error("missing pay");
+    pay.options = [
+      option("user", 6, true),
+      option("amount", 4, true),
+    ];
+    const corporation = stale.find((command) => command.name === "corporation");
+    corporation?.options.push(option("deposit", 1, false), option("pay", 1, false));
+    expect(() => assertCommandShapes(expected, stale)).toThrow(/\/pay options: expected amount\* user corporation\+ from\+ memo/);
+    expect(() => assertCommandShapes(expected, stale)).toThrow(/ deposit pay$/);
+  });
+});
+
+function option(name: string, type: number, required: boolean): CommandOptionShape {
+  return { name, type, required, autocomplete: false, options: [] };
+}
+
+function toWireCommand(command: CommandShape) {
+  return {
+    id: "command-id",
+    application_id: APP,
+    type: command.type,
+    name: command.name,
+    description: "ignored",
+    options: command.options.map(toWireOption),
+  };
+}
+
+function toWireOption(optionShape: CommandOptionShape): Record<string, unknown> {
+  const wire: Record<string, unknown> = { name: optionShape.name, type: optionShape.type, description: "ignored" };
+  if (optionShape.required) wire.required = true;
+  if (optionShape.autocomplete) wire.autocomplete = true;
+  if (optionShape.options.length > 0) wire.options = optionShape.options.map(toWireOption);
+  return wire;
+}
+
+describe("installed applications", () => {
   it("lists integrations that are not this application", () => {
     const others = otherInstalledApplications(
       [

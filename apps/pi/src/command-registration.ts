@@ -17,6 +17,22 @@ export type GuildDuplicatePlan = {
   skippedForeign: RegisteredCommand[];
 };
 
+export type DuplicateCleanupMode = "required" | "if-present";
+
+export type CommandOptionShape = {
+  name: string;
+  type: number;
+  required: boolean;
+  autocomplete: boolean;
+  options: CommandOptionShape[];
+};
+
+export type CommandShape = {
+  name: string;
+  type: number;
+  options: CommandOptionShape[];
+};
+
 export function parseRegisterScope(value: string | undefined): RegisterScope {
   const scope = (value ?? "").trim().toLowerCase();
   if (scope === "" || scope === "global") return "global";
@@ -75,6 +91,68 @@ export function planLegacyRemoval(commands: readonly RegisteredCommand[], applic
   );
 }
 
+export function planDuplicateCleanup(
+  plan: GuildDuplicatePlan,
+  mode: DuplicateCleanupMode,
+): { remove: RegisteredCommand[]; error: "foreign" | "unrelated" | null } {
+  if (plan.matches.length > 0) return { remove: [...plan.matches], error: null };
+  if (mode === "if-present") return { remove: [], error: null };
+  if (plan.skippedForeign.length > 0) return { remove: [], error: "foreign" };
+  return { remove: [], error: "unrelated" };
+}
+
+export function readGuildIds(value: unknown): string[] {
+  if (!Array.isArray(value)) throw new Error("Discord guild list was not an array");
+  return value.map((entry, index) => {
+    if (!entry || typeof entry !== "object") throw new Error(`Discord guild ${index} was not an object`);
+    const id = (entry as Record<string, unknown>).id;
+    if (typeof id !== "string" || !/^\d{5,30}$/.test(id)) throw new Error(`Discord guild ${index} is missing an id`);
+    return id;
+  });
+}
+
+export function readCommandShapes(value: unknown): CommandShape[] {
+  if (!Array.isArray(value)) throw new Error("Discord command list was not an array");
+  return value.map((entry, index) => readCommandShape(entry, `command ${index}`));
+}
+
+export function describeCommandShapes(commands: readonly CommandShape[]): string {
+  if (commands.length === 0) return "(none)";
+  return [...commands]
+    .sort((left, right) => commandKey(left).localeCompare(commandKey(right)))
+    .map((command) => {
+      const options = describeOptions(command.options);
+      return options ? `/${command.name} ${options}` : `/${command.name}`;
+    })
+    .join(", ");
+}
+
+export function assertCommandShapes(expected: readonly CommandShape[], actual: readonly CommandShape[]): void {
+  const problems: string[] = [];
+  const actualByKey = new Map(actual.map((command) => [commandKey(command), command]));
+  const expectedKeys = new Set(expected.map((command) => commandKey(command)));
+  for (const command of expected) {
+    const found = actualByKey.get(commandKey(command));
+    if (!found) {
+      problems.push(`missing ${formatCommand(command)}`);
+      continue;
+    }
+    const expectedText = describeOptions(command.options);
+    const actualText = describeOptions(found.options);
+    const sameIdentity = optionIdentity(command.options) === optionIdentity(found.options);
+    if (expectedText !== actualText || !sameIdentity) {
+      const detail = expectedText === actualText ? " (option type, required flag, or autocomplete differs)" : "";
+      problems.push(`/${command.name} options: expected ${expectedText || "(none)"}; got ${actualText || "(none)"}${detail}`);
+    }
+  }
+  for (const command of actual) {
+    if (!expectedKeys.has(commandKey(command))) problems.push(`unexpected ${formatCommand(command)}`);
+  }
+  if (problems.length > 0) {
+    throw new Error(`Registered Discord commands do not match the definitions. ${problems.join("; ")}`);
+  }
+}
+
 export function planGuildDuplicateRemoval(
   globalCommands: readonly RegisteredCommand[],
   guildCommands: readonly RegisteredCommand[],
@@ -124,4 +202,49 @@ function asRecord(value: unknown): Record<string, unknown> | null {
 function stringField(record: Record<string, unknown> | null, key: string): string | null {
   const value = record?.[key];
   return typeof value === "string" ? value : null;
+}
+
+function readCommandShape(value: unknown, label: string): CommandShape {
+  const record = asRecord(value);
+  if (!record) throw new Error(`Discord ${label} was not an object`);
+  const name = stringField(record, "name");
+  if (!name) throw new Error(`Discord ${label} is missing a name`);
+  const type = record.type === undefined ? 1 : record.type;
+  if (typeof type !== "number") throw new Error(`Discord command ${name} type was not a number`);
+  return { name, type, options: readOptionShapes(record.options, name) };
+}
+
+function readOptionShapes(value: unknown, label: string): CommandOptionShape[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) throw new Error(`Discord ${label} options were not an array`);
+  return value.map((entry, index) => {
+    const record = asRecord(entry);
+    if (!record) throw new Error(`Discord ${label} option ${index} was not an object`);
+    const name = stringField(record, "name");
+    if (!name) throw new Error(`Discord ${label} option ${index} is missing a name`);
+    if (typeof record.type !== "number") throw new Error(`Discord ${label} option ${name} type was not a number`);
+    return {
+      name,
+      type: record.type,
+      required: record.required === true,
+      autocomplete: record.autocomplete === true,
+      options: readOptionShapes(record.options, `${label} ${name}`),
+    };
+  });
+}
+
+function describeOptions(options: readonly CommandOptionShape[]): string {
+  return options.map(describeOption).join(" ");
+}
+
+function describeOption(option: CommandOptionShape): string {
+  const flags = `${option.required ? "*" : ""}${option.autocomplete ? "+" : ""}`;
+  const nested = option.options.length ? `(${option.options.map(describeOption).join(" ")})` : "";
+  return `${option.name}${flags}${nested}`;
+}
+
+function optionIdentity(options: readonly CommandOptionShape[]): string {
+  return options
+    .map((option) => `${option.name}:${option.type}:${option.required ? 1 : 0}:${option.autocomplete ? 1 : 0}(${optionIdentity(option.options)})`)
+    .join(",");
 }

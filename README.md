@@ -36,7 +36,7 @@ pnpm db:backup
 pnpm bot:register
 ```
 
-`pnpm bot:register` registers global slash commands. Guild registration and the cleanup command are under Discord below.
+`pnpm bot:register` registers global slash commands, checks their options and subcommands, and removes this application's guild commands that duplicate a global name and type. Commands that belong to another application stay registered. Guild registration and the cleanup command are under Discord below.
 
 `pnpm dev` is only for this workstation. Copy `.env.example` to `.env` and fill the Pi section. Do not commit `.env`.
 
@@ -96,7 +96,14 @@ One-time setup:
 
 The deployment builds each release on the Pi, checks that sharp can encode and read a PNG,
 restarts only `corpbot.service`, and checks local readiness. If that check fails, it switches
-back to the previous code and restarts it.
+back to the previous code and restarts it. After the check passes, it runs `pnpm bot:register`
+from that release. The registrar reads `/etc/corpbot/corpbot.env` (mode 0600, owned by the deploy
+user) and does not print it. `REGISTER_SCOPE` is global for that run. Leave `REGISTER_GUILD_ID`
+unset in the env file; a value there stops registration. The command publishes the global slash
+commands, confirms `/pay` options and `/corporation` subcommands, and deletes only this
+application's guild commands that repeat a global name and type. A registration failure fails
+the deployment and leaves the healthy release in service. Running the workflow again for a
+revision that is already deployed repeats the readiness check and the registration.
 SQLite and the environment file stay at their existing paths. Code rollback does not undo
 SQLite migrations, so schema changes still need to support rollback.
 Keep runner access limited to trusted workflows in this private repository.
@@ -153,13 +160,16 @@ Slash commands: `/work`, `/w`, `/balance`, `/bal`, `/pay`, `/corporation`, `/set
 
 Prefix, only when the Message Content intent is on: `!work`, `!w`, `!balance`, `!bal` (optional `@user`), `!setup`, `!status`, and `!help`. `!help` also works in direct messages and tells people to type `/`.
 
-Production registration is global:
+Production registration is global. A successful Pi deployment runs it after the service is ready.
+Run it directly only when you need to publish commands without a new release:
 
 ```text
 pnpm bot:register
 ```
 
-Leave `REGISTER_GUILD_ID` unset. Registration stops when that variable is set.
+Leave `REGISTER_GUILD_ID` unset. Registration stops when that variable is set. Global registration
+also checks every server the bot is in and deletes this application's guild commands that use
+the same name and type, so a stale guild copy cannot hide the global command.
 
 A guild test shows commands immediately, and Discord lists them again next to the global commands. Set both variables, then run the same command. PowerShell:
 
@@ -175,7 +185,7 @@ On the Pi:
 REGISTER_SCOPE=guild REGISTER_GUILD_ID=<server id> pnpm bot:register
 ```
 
-When that server should use the global commands again, compare the two lists by name and type and delete only the guild commands that match. Global commands stay, including the aliases.
+When that server should use the global commands again, compare the two lists by name and type and delete only the guild commands that match. Global commands stay, including the aliases. Global registration already does this for every server the bot has joined. The command below targets one server and does not publish a new global list.
 
 ```text
 $env:REGISTER_SCOPE = "clear-guild"
