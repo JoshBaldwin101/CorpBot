@@ -347,7 +347,22 @@ async function replyToPayment(
       payment.action === "confirm"
         ? services.payments.confirm({ guildId: interaction.guildId, userId: interaction.user.id, intentId: payment.intentId })
         : services.payments.cancel({ guildId: interaction.guildId, userId: interaction.user.id, intentId: payment.intentId });
-    await interaction.update({ content: result.content, components: [], allowedMentions: { parse: [] } });
+    await interaction.update({
+      content: result.announced ? "Paid." : result.content,
+      components: [],
+      allowedMentions: { parse: [] },
+    });
+    if (result.announced) {
+      try {
+        await interaction.followUp({
+          content: result.content,
+          ephemeral: false,
+          allowedMentions: { parse: [], users: result.mentions },
+        });
+      } catch {
+        await interaction.editReply({ content: result.content, allowedMentions: { parse: [] } });
+      }
+    }
   } catch (error) {
     const message = error instanceof Error ? error.message : "Nothing was moved.";
     await interaction.reply({ content: message, flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });

@@ -80,16 +80,23 @@ function walletPosts(sqlite: SqliteDatabase, guildId: string, operationType: str
 }
 
 describe("direct payments", () => {
-  it("pays a member immediately, in public, and replays the same receipt", () => {
+  it("confirms a wallet payment in private, then posts a public receipt that mentions both people", () => {
     const app = open();
     const reply = executeCommand(app.services, payCall({ amount: 25, user: ALEX }, "ix:person"));
-    expect(reply.ephemeral).toBe(false);
-    expect(reply.confirmIntentId).toBeUndefined();
-    expect(reply.content).toBe("Josh paid Alex $25.00. Your balance is $120.00.");
+    expect(reply.ephemeral).toBe(true);
+    expect(reply.confirmIntentId).toBeTruthy();
+    expect(reply.content).toBe(`Pay $25.00 from <@${USER_A}> to <@${USER_B}>?`);
+    expect(walletBalance(app.sqlite, GUILD_A, USER_A)).toBe(145);
+    expect(walletBalance(app.sqlite, GUILD_A, USER_B)).toBe(0);
+
+    const confirmed = app.services.payments.confirm({ guildId: GUILD_A, userId: USER_A, intentId: reply.confirmIntentId ?? "" });
+    expect(confirmed.announced).toBe(true);
+    expect(confirmed.mentions).toEqual([USER_A, USER_B]);
+    expect(confirmed.content).toBe(`<@${USER_A}> paid <@${USER_B}> $25.00. Your balance is $120.00.`);
     expect(walletBalance(app.sqlite, GUILD_A, USER_A)).toBe(120);
     expect(walletBalance(app.sqlite, GUILD_A, USER_B)).toBe(25);
 
-    const row = ledger(app.sqlite, GUILD_A, "ix:person");
+    const row = ledger(app.sqlite, GUILD_A, `pay-intent:${reply.confirmIntentId}`);
     expect(row?.operation_type).toBe("transfer");
     expect(row?.actor_user_id).toBe(USER_A);
     const context = JSON.parse(row?.context_json ?? "{}") as { sourceAccountId: string; destinationAccountId: string; memo?: string };
@@ -102,9 +109,14 @@ describe("direct payments", () => {
     ]);
 
     const replay = executeCommand(app.services, payCall({ amount: 25, user: ALEX }, "ix:person"));
-    expect(replay.content).toBe(reply.content);
+    expect(replay.ephemeral).toBe(true);
+    expect(replay.confirmIntentId).toBeUndefined();
+    expect(replay.content).toBe(confirmed.content);
     expect(walletBalance(app.sqlite, GUILD_A, USER_A)).toBe(120);
     expect(walletBalance(app.sqlite, GUILD_A, USER_B)).toBe(25);
+    const again = app.services.payments.confirm({ guildId: GUILD_A, userId: USER_A, intentId: reply.confirmIntentId ?? "" });
+    expect(again.announced).toBe(false);
+    expect(again.content).toBe(confirmed.content);
   });
 
   it("treats My Account as an omitted from and pays the caller's wallet", () => {
@@ -119,15 +131,23 @@ describe("direct payments", () => {
       app.services,
       payCall({ amount: 25, from: PAY_FROM_WALLET_VALUE, user: ALEX }, "ix:wallet-choice"),
     );
-    expect(selected.ephemeral).toBe(false);
-    expect(selected.confirmIntentId).toBeUndefined();
-    expect(selected.content).toBe("Josh paid Alex $25.00. Your balance is $120.00.");
+    expect(selected.ephemeral).toBe(true);
+    expect(selected.content).toBe(`Pay $25.00 from <@${USER_A}> to <@${USER_B}>?`);
+    expect(walletBalance(app.sqlite, GUILD_A, USER_A)).toBe(145);
+    const selectedReceipt = app.services.payments.confirm({
+      guildId: GUILD_A,
+      userId: USER_A,
+      intentId: selected.confirmIntentId ?? "",
+    });
+    expect(selectedReceipt.content).toBe(`<@${USER_A}> paid <@${USER_B}> $25.00. Your balance is $120.00.`);
     expect(walletBalance(app.sqlite, GUILD_A, USER_A)).toBe(120);
     expect(treasuryBalance(app.sqlite, GUILD_A, harbor.companyId)).toBe(0);
 
     const typed = executeCommand(app.services, payCall({ amount: 10, from: PAY_FROM_WALLET_NAME, user: ALEX }, "ix:wallet-label"));
-    expect(typed.ephemeral).toBe(false);
-    expect(typed.content).toBe("Josh paid Alex $10.00. Your balance is $110.00.");
+    expect(typed.ephemeral).toBe(true);
+    expect(typed.content).toBe(`Pay $10.00 from <@${USER_A}> to <@${USER_B}>?`);
+    const typedReceipt = app.services.payments.confirm({ guildId: GUILD_A, userId: USER_A, intentId: typed.confirmIntentId ?? "" });
+    expect(typedReceipt.content).toBe(`<@${USER_A}> paid <@${USER_B}> $10.00. Your balance is $110.00.`);
     expect(walletBalance(app.sqlite, GUILD_A, USER_A)).toBe(110);
     expect(treasuryBalance(app.sqlite, GUILD_A, harbor.companyId)).toBe(0);
   });
@@ -136,14 +156,18 @@ describe("direct payments", () => {
     const app = open();
     const memo = `<@${USER_B}> **note** @everyone`;
     const reply = executeCommand(app.services, payCall({ amount: 25, user: ALEX, memo }, "ix:memo"));
-    expect(reply.ephemeral).toBe(false);
-    expect(reply.content).toBe(`Josh paid Alex $25.00. Your balance is $120.00. Memo: ${literalDiscordText(memo)}.`);
+    expect(reply.ephemeral).toBe(true);
+    expect(reply.content).toBe(`Pay $25.00 from <@${USER_A}> to <@${USER_B}>? Memo: ${literalDiscordText(memo)}.`);
+    const confirmed = app.services.payments.confirm({ guildId: GUILD_A, userId: USER_A, intentId: reply.confirmIntentId ?? "" });
+    expect(confirmed.content).toBe(
+      `<@${USER_A}> paid <@${USER_B}> $25.00. Your balance is $120.00. Memo: ${literalDiscordText(memo)}.`,
+    );
     expect(literalDiscordText(memo)).toBe("\\<@" + USER_B + "\\> \\*\\*note\\*\\* @\u200beveryone");
-    const context = JSON.parse(ledger(app.sqlite, GUILD_A, "ix:memo")?.context_json ?? "{}") as { memo: string };
+    const context = JSON.parse(ledger(app.sqlite, GUILD_A, `pay-intent:${reply.confirmIntentId}`)?.context_json ?? "{}") as { memo: string };
     expect(context.memo).toBe(memo);
   });
 
-  it("pays a corporation immediately, including one the payer does not belong to and their own", () => {
+  it("confirms a payment into a corporation, including one the payer does not belong to and their own", () => {
     const app = open();
     const harbor = app.services.companies.create({
       guildId: GUILD_A,
@@ -158,12 +182,17 @@ describe("direct payments", () => {
       idempotencyKey: "north",
     });
     const reply = executeCommand(app.services, payCall({ amount: 25, corporation: harbor.companyId }, "ix:corp"));
-    expect(reply.ephemeral).toBe(false);
-    expect(reply.content).toBe("Josh paid Harbor $25.00.");
-    expect(reply.content).not.toContain("Your balance");
+    expect(reply.ephemeral).toBe(true);
+    expect(reply.content).toBe(`Pay $25.00 from <@${USER_A}> to Harbor?`);
+    expect(walletBalance(app.sqlite, GUILD_A, USER_A)).toBe(145);
+    expect(treasuryBalance(app.sqlite, GUILD_A, harbor.companyId)).toBe(0);
+    const confirmed = app.services.payments.confirm({ guildId: GUILD_A, userId: USER_A, intentId: reply.confirmIntentId ?? "" });
+    expect(confirmed.mentions).toEqual([USER_A]);
+    expect(confirmed.content).toBe(`<@${USER_A}> paid Harbor $25.00.`);
+    expect(confirmed.content).not.toContain("Your balance");
     expect(walletBalance(app.sqlite, GUILD_A, USER_A)).toBe(120);
     expect(treasuryBalance(app.sqlite, GUILD_A, harbor.companyId)).toBe(25);
-    const row = ledger(app.sqlite, GUILD_A, "ix:corp");
+    const row = ledger(app.sqlite, GUILD_A, `pay-intent:${reply.confirmIntentId}`);
     expect(row?.operation_type).toBe("company_deposit");
     expect(JSON.parse(row?.context_json ?? "{}")).toMatchObject({
       companyId: harbor.companyId,
@@ -173,7 +202,8 @@ describe("direct payments", () => {
     });
 
     const intoOwn = executeCommand(app.services, payCall({ amount: 10, corporation: own.companyId, memo: "seed" }, "ix:own"));
-    expect(intoOwn.content).toBe("Josh paid Northwind $10.00. Memo: seed.");
+    const ownReceipt = app.services.payments.confirm({ guildId: GUILD_A, userId: USER_A, intentId: intoOwn.confirmIntentId ?? "" });
+    expect(ownReceipt.content).toBe(`<@${USER_A}> paid Northwind $10.00. Memo: seed.`);
     expect(treasuryBalance(app.sqlite, GUILD_A, own.companyId)).toBe(10);
     expect(walletBalance(app.sqlite, GUILD_A, USER_A)).toBe(110);
   });
@@ -224,7 +254,7 @@ describe("direct payments", () => {
       userId: USER_A,
       intentId: preview.confirmIntentId ?? "",
     });
-    expect(confirmed.content).toBe(`Harbor paid <@${USER_A}> $30.00. Memo: draw.`);
+    expect(confirmed.content).toBe(`<@${USER_A}> paid <@${USER_A}> $30.00 from Harbor. Memo: draw.`);
     expect(walletBalance(app.sqlite, GUILD_A, USER_A)).toBe(95);
     expect(treasuryBalance(app.sqlite, GUILD_A, harbor.companyId)).toBe(50);
     const row = ledger(app.sqlite, GUILD_A, `pay-intent:${preview.confirmIntentId}`);
@@ -411,7 +441,7 @@ describe("payment rejections", () => {
       idempotencyKey: "fund",
     });
     expect(app.services.payments.confirm({ guildId: GUILD_A, userId: USER_A, intentId: empty.confirmIntentId ?? "" }).content).toBe(
-      `Harbor paid <@${USER_B}> $10.00.`,
+      `<@${USER_A}> paid <@${USER_B}> $10.00 from Harbor.`,
     );
 
     const owned = executeCommand(app.services, payCall({ amount: 12, from: harbor.companyId, user: ALEX }, "ix:ceo"));
@@ -668,7 +698,7 @@ describe("pay command surface", () => {
     expect(ledger(app.sqlite, GUILD_A, "stale-pay")).toBeUndefined();
   });
 
-  it("sends personal receipts in public and treasury previews in private without mention pings", async () => {
+  it("confirms every payment in private and posts the receipt in public", async () => {
     const app = open();
     const harbor = app.services.companies.create({
       guildId: GUILD_A,
@@ -696,9 +726,19 @@ describe("pay command surface", () => {
     const personal = slash({ amount: 25, user: discordUser(ALEX), id: "public-pay" });
     handler?.(personal.interaction);
     await flush();
-    expect(personal.captured.flags).toBeUndefined();
+    expect(personal.captured.flags).toBe(MessageFlags.Ephemeral);
     expect(personal.captured.allowedMentions).toEqual({ parse: [] });
-    expect(personal.captured.content).toBe("Josh paid Alex $25.00. Your balance is $100.00.");
+    expect(personal.captured.content).toBe(`Pay $25.00 from <@${USER_A}> to <@${USER_B}>?`);
+    const personalId = buttonId(personal.captured.components, "pay:ok:");
+    const personalConfirm = button(personalId, USER_A);
+    handler?.(personalConfirm.interaction);
+    await flush();
+    expect(personalConfirm.captured.method).toBe("update");
+    expect(personalConfirm.captured.content).toBe("Paid.");
+    expect(personalConfirm.captured.components).toEqual([]);
+    expect(personalConfirm.captured.followUp?.content).toBe(`<@${USER_A}> paid <@${USER_B}> $25.00. Your balance is $100.00.`);
+    expect(personalConfirm.captured.followUp?.ephemeral).toBe(false);
+    expect(personalConfirm.captured.followUp?.allowedMentions).toEqual({ parse: [], users: [USER_A, USER_B] });
 
     const treasury = slash({
       amount: 9,
@@ -731,7 +771,10 @@ describe("pay command surface", () => {
     expect(confirm.captured.method).toBe("update");
     expect(confirm.captured.components).toEqual([]);
     expect(confirm.captured.allowedMentions).toEqual({ parse: [] });
-    expect(confirm.captured.content).toBe(`Harbor paid <@${USER_B}> $9.00.`);
+    expect(confirm.captured.content).toBe("Paid.");
+    expect(confirm.captured.followUp?.content).toBe(`<@${USER_A}> paid <@${USER_B}> $9.00 from Harbor.`);
+    expect(confirm.captured.followUp?.ephemeral).toBe(false);
+    expect(confirm.captured.followUp?.allowedMentions).toEqual({ parse: [], users: [USER_A, USER_B] });
     expect(walletBalance(app.sqlite, GUILD_A, USER_B)).toBe(34);
     expect(treasuryBalance(app.sqlite, GUILD_A, harbor.companyId)).toBe(11);
   });
@@ -773,7 +816,14 @@ function slash(input: { id: string; amount: number; user?: ReturnType<typeof dis
 }
 
 function button(customId: string, userId: string) {
-  const captured: { method?: string; content?: string; flags?: number; components?: unknown; allowedMentions?: { parse: string[] } } = {};
+  const captured: {
+    method?: string;
+    content?: string;
+    flags?: number;
+    components?: unknown;
+    allowedMentions?: { parse: string[]; users?: string[] };
+    followUp?: { content: string; ephemeral?: boolean; allowedMentions?: { parse: string[]; users?: string[] } };
+  } = {};
   const interaction = {
     customId,
     guildId: GUILD_A,
@@ -793,6 +843,10 @@ function button(customId: string, userId: string) {
       captured.components = payload.components;
       captured.allowedMentions = payload.allowedMentions;
     },
+    followUp: async (payload: { content: string; ephemeral?: boolean; allowedMentions?: { parse: string[]; users?: string[] } }) => {
+      captured.followUp = payload;
+    },
+    editReply: async () => undefined,
   };
   return { interaction, captured };
 }

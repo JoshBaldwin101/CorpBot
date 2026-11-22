@@ -115,26 +115,6 @@ export function createPayments(sqlite: SqliteDatabase, universe: UniverseDomain)
           422,
         );
       }
-      if (source.kind === "wallet") {
-        const balance = destination.kind === "wallet" ? accountBalance(sqlite, input.guildId, source.accountId) - input.amount : undefined;
-        const receipt = renderPaid(source, destination, input.amount, settings.currencyName, settings.currencySymbol, memo, false, balance);
-        postPayment({
-          guildId: input.guildId,
-          idempotencyKey: input.idempotencyKey,
-          payloadHash: hash,
-          actorUserId: input.actor.userId,
-          amount: input.amount,
-          source,
-          destination,
-          memo,
-          currencyName: settings.currencyName,
-          currencySymbol: settings.currencySymbol,
-          now,
-          receipt,
-        });
-        return { kind: "posted", content: receipt };
-      }
-
       universe.ensurePersonUnlocked(input.guildId, input.actor.userId, input.actor.username, input.actor.globalName);
       const intentId = newId("pi");
       const expiresAt = new Date(now.getTime() + PAY_TTL_MS).toISOString();
@@ -182,51 +162,49 @@ export function createPayments(sqlite: SqliteDatabase, universe: UniverseDomain)
     });
   }
 
-  function confirm(input: { guildId: string; userId: string; intentId: string; now?: Date }): { content: string } {
+  function confirm(input: { guildId: string; userId: string; intentId: string; now?: Date }): PaymentSettlement {
     return settle(input, "confirm");
   }
 
-  function cancel(input: { guildId: string; userId: string; intentId: string; now?: Date }): { content: string } {
+  function cancel(input: { guildId: string; userId: string; intentId: string; now?: Date }): PaymentSettlement {
     return settle(input, "cancel");
   }
 
-  function settle(input: { guildId: string; userId: string; intentId: string; now?: Date }, action: "confirm" | "cancel"): { content: string } {
+  function settle(input: { guildId: string; userId: string; intentId: string; now?: Date }, action: "confirm" | "cancel"): PaymentSettlement {
     const now = input.now ?? new Date();
     return withImmediate(sqlite, () => {
       const row = intentById(input.guildId, input.intentId);
       if (!row) throw new AppError("NOT_FOUND", "That confirmation is not in this server.", 404);
       if (row.issuer_user_id !== input.userId) throw new AppError("FORBIDDEN", "That confirmation belongs to someone else.", 403);
-      if (row.state === "confirmed") return { content: row.receipt ?? "" };
-      if (row.state === "cancelled") return { content: CANCELLED };
+      if (row.state === "confirmed") return held(row.receipt ?? "");
+      if (row.state === "cancelled") return held(CANCELLED);
       if (row.state === "expired" || isExpired(row, now)) {
         markExpired(row);
-        return { content: EXPIRED };
+        return held(EXPIRED);
       }
       if (action === "cancel") {
         const info = sqlite
           .prepare("UPDATE payment_intents SET state = 'cancelled' WHERE guild_id = ? AND id = ? AND state = 'open'")
           .run(input.guildId, input.intentId);
         if (info.changes !== 1) throw new AppError("CONFLICT", "That payment was already settled.", 409);
-        return { content: CANCELLED };
+        return held(CANCELLED);
       }
       recheck(row, input.userId);
-      const receipt = renderPaid(
-        sideFrom(row, "source"),
-        sideFrom(row, "destination"),
-        row.amount,
-        row.currency_name,
-        row.currency_symbol,
-        row.memo,
-        true,
-      );
+      const source = sideFrom(row, "source");
+      const destination = sideFrom(row, "destination");
+      const balance =
+        source.kind === "wallet" && destination.kind === "wallet"
+          ? accountBalance(sqlite, row.guild_id, source.accountId) - row.amount
+          : undefined;
+      const receipt = renderPaid(source, destination, row.issuer_user_id, row.amount, row.currency_name, row.currency_symbol, row.memo, balance);
       postPayment({
         guildId: row.guild_id,
         idempotencyKey: `pay-intent:${row.id}`,
         payloadHash: payloadHash({ op: "pay.intent", guildId: row.guild_id, intentId: row.id }),
         actorUserId: row.issuer_user_id,
         amount: row.amount,
-        source: sideFrom(row, "source"),
-        destination: sideFrom(row, "destination"),
+        source,
+        destination,
         memo: row.memo,
         currencyName: row.currency_name,
         currencySymbol: row.currency_symbol,
@@ -237,7 +215,7 @@ export function createPayments(sqlite: SqliteDatabase, universe: UniverseDomain)
         .prepare("UPDATE payment_intents SET state = 'confirmed', receipt = ? WHERE guild_id = ? AND id = ? AND state = 'open'")
         .run(receipt, input.guildId, input.intentId);
       if (info.changes !== 1) throw new AppError("CONFLICT", "That payment was already settled.", 409);
-      return { content: receipt };
+      return { content: receipt, announced: true, mentions: receiptMentions(row.issuer_user_id, destination) };
     });
   }
 
@@ -420,19 +398,30 @@ function operationFor(source: "wallet" | "treasury", destination: "wallet" | "tr
   return "treasury_transfer";
 }
 
+type PaymentSettlement = { content: string; announced: boolean; mentions: string[] };
+
+function held(content: string): PaymentSettlement {
+  return { content, announced: false, mentions: [] };
+}
+
 function renderPaid(
   source: Side,
   destination: Side,
+  actorUserId: string,
   amount: number,
   currencyName: string,
   currencySymbol: string,
   memo: string | null,
-  mentionUsers: boolean,
   balance?: number,
 ): string {
   const unit = moneyUnitFor(currencyName, currencySymbol);
   const shown = (value: number) => formatMoney(value, unit, currencySymbol);
-  let text = `${partyLabel(source, mentionUsers)} paid ${partyLabel(destination, mentionUsers)} ${shown(amount)}.`;
+  const payer = mentionUser(actorUserId);
+  const paidTo = partyLabel(destination, true);
+  let text =
+    source.kind === "treasury"
+      ? `${payer} paid ${paidTo} ${shown(amount)} from ${literalDiscordText(source.name)}.`
+      : `${payer} paid ${paidTo} ${shown(amount)}.`;
   if (balance !== undefined) text += ` Your balance is ${shown(balance)}.`;
   if (memo) text += ` Memo: ${literalDiscordText(memo)}.`;
   return text;
@@ -448,9 +437,21 @@ function renderPreview(source: Side, destination: Side, amount: number, currency
 function partyLabel(side: Side, mentionUsers: boolean): string {
   if (mentionUsers && side.kind === "wallet") {
     const userId = userIdFromWallet(side.accountId);
-    if (userId) return `<@${userId}>`;
+    if (userId) return mentionUser(userId);
   }
   return literalDiscordText(side.name);
+}
+
+function mentionUser(userId: string): string {
+  return snowflakeSchema.safeParse(userId).success ? `<@${userId}>` : "Member";
+}
+
+function receiptMentions(actorUserId: string, destination: Side): string[] {
+  const ids: string[] = [];
+  if (snowflakeSchema.safeParse(actorUserId).success) ids.push(actorUserId);
+  const recipient = destination.kind === "wallet" ? userIdFromWallet(destination.accountId) : null;
+  if (recipient && !ids.includes(recipient)) ids.push(recipient);
+  return ids;
 }
 
 function userIdFromWallet(accountId: string): string | null {

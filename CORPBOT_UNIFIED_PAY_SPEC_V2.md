@@ -24,20 +24,18 @@ Resolve submitted corporation IDs within the interaction’s Universe and apply 
 
 | Source | Recipient | Behavior |
 | --- | --- | --- |
-| Personal wallet | Member | Pay immediately. |
-| Personal wallet | Corporation | Pay immediately, including payments into your own corporation. |
+| Personal wallet | Member | Confirm privately, then pay. |
+| Personal wallet | Corporation | Confirm privately, then pay, including payments into your own corporation. |
 | CEO-controlled treasury | Member | Confirm privately, then pay. A CEO can pay their own wallet at any ownership percentage. |
 | CEO-controlled treasury | Corporation | Confirm privately, then pay a different corporation. |
 
-Reject transfers where the resolved account IDs are identical. Apply the Universe’s existing `transfersEnabled` setting to all four routes, checking it again when pending treasury payments are confirmed. Direct payments move existing dollars between accounts. Issuance, loans, payroll, and incorporation funding stay outside this flow.
+Reject transfers where the resolved account IDs are identical. Apply the Universe’s existing `transfersEnabled` setting to all four routes, checking it again when a pending payment is confirmed. Direct payments move existing dollars between accounts. Issuance, loans, payroll, and incorporation funding stay outside this flow.
 
 ## Payment flow and receipts
 
-**Personal payments.** Keep the existing immediate, public flow. The command must still acknowledge success and show the payer’s resulting balance for person-to-person payments. On every route, format amounts as dollars with the shared formatter. For example, “Josh paid Alex $25.00. Your balance is $120.00.” Use the actual display names for source and recipient.
+**Every payment.** Send the caller a private preview with Confirm and Cancel buttons. For example, “Pay $25.00 from <@payer_id> to <@user_id>?” or “Pay $75.00 from Corp Inc. to <@user_id>?” Name a corporation literally and mention a member with their Discord user id. Opening the preview moves zero funds. Give the confirmation a 10-minute lifetime. Cancel and expiry end the confirmation. An insufficient-funds response can leave the intent open until expiry so the same caller can retry after funding the account.
 
-**Treasury payments.** Send the initiating CEO a private preview with Confirm and Cancel buttons. For example, “Pay $75.00 from Corp Inc. to <@user_id>?” Name the corporation literally and mention a member with their Discord user id. Opening the preview moves zero funds. Give the confirmation a 10-minute lifetime. Show the successful receipt by updating the private message and removing the buttons. Cancel and expiry end the confirmation. An insufficient-funds response can leave the intent open until expiry so the same CEO can retry after funding the treasury.
-
-Every successful receipt shows source, recipient, amount, and the memo when supplied. Include the memo in the treasury preview as well. Personal payments use display names. Treasury previews and receipts mention a member as `<@user_id>` and keep corporation names literal. Escape memo text and corporation names so Discord formatting is literal, and suppress all mention notifications in previews and receipts.
+**Finished receipt.** After Confirm, replace the private prompt with a short acknowledgement and post the receipt in the channel. Mention the paying user and, when the recipient is a member, mention that member too. Those mentions may notify. For example, “<@payer_id> paid <@user_id> $25.00. Your balance is $120.00.” A treasury payment also names the corporation: “<@payer_id> paid <@user_id> $75.00 from Corp Inc.” Person-to-person receipts still show the payer’s resulting balance. On every route, format amounts as dollars with the shared formatter. Include the memo in the preview and the receipt when supplied. Escape memo text and corporation names so Discord formatting is literal. The private preview itself does not notify anyone.
 
 ## Ledger and confirmation
 
@@ -52,7 +50,7 @@ On confirm, handle a previously completed intent by returning its recorded resul
 Start with the command definitions, interaction dispatch, and handler in `apps/pi/src/bot/`. Reuse the existing company suggestion and ledger code. Follow the existing migration and Discord component interaction patterns for treasury confirmations. Verify autocomplete and command registration through the Discord interaction entry points.
 
 - Exercise all four successful routes. Check balance changes, ledger type and metadata, receipt dollar formatting, and optional memo on each. Include treasury-to-own-wallet with a CEO who is not the sole shareholder.
-- Verify the existing personal invocation remains immediate and public and displays the resulting balance. Check the treasury preview and receipt stay private. Test a memo containing Discord mention and Markdown syntax.
+- Verify every route confirms in private before moving funds, then posts a public receipt. Person-to-person receipts display the resulting balance and mention both users. A corporation recipient is named literally, and a treasury payment also names that treasury. Test a memo containing Discord mention and Markdown syntax.
 - Verify both recipient errors, bot rejection, self-payment, stale or out-of-Universe IDs, inaccessible recipients where applicable, and invalid `from` with no wallet fallback. Check balances remain unchanged.
 - Verify autocomplete scopes by Universe and eligibility before the result cap. Include an eligible recipient the payer does not belong to and a treasury the payer does not control.
 - Verify another user or Universe cannot confirm or cancel. Verify a former CEO, an unavailable account, a disabled transfer setting, insufficient funds, cancel, and expiry cannot debit an account. Include a transfer setting change after opening the preview.
