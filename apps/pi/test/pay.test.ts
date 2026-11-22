@@ -92,7 +92,7 @@ describe("direct payments", () => {
     const confirmed = app.services.payments.confirm({ guildId: GUILD_A, userId: USER_A, intentId: reply.confirmIntentId ?? "" });
     expect(confirmed.announced).toBe(true);
     expect(confirmed.mentions).toEqual([USER_A, USER_B]);
-    expect(confirmed.content).toBe(`<@${USER_A}> paid <@${USER_B}> $25.00. Your balance is $120.00.`);
+    expect(confirmed.content).toBe(`<@${USER_A}> paid <@${USER_B}> $25.00.`);
     expect(walletBalance(app.sqlite, GUILD_A, USER_A)).toBe(120);
     expect(walletBalance(app.sqlite, GUILD_A, USER_B)).toBe(25);
 
@@ -139,7 +139,7 @@ describe("direct payments", () => {
       userId: USER_A,
       intentId: selected.confirmIntentId ?? "",
     });
-    expect(selectedReceipt.content).toBe(`<@${USER_A}> paid <@${USER_B}> $25.00. Your balance is $120.00.`);
+    expect(selectedReceipt.content).toBe(`<@${USER_A}> paid <@${USER_B}> $25.00.`);
     expect(walletBalance(app.sqlite, GUILD_A, USER_A)).toBe(120);
     expect(treasuryBalance(app.sqlite, GUILD_A, harbor.companyId)).toBe(0);
 
@@ -147,7 +147,7 @@ describe("direct payments", () => {
     expect(typed.ephemeral).toBe(true);
     expect(typed.content).toBe(`Pay $10.00 from <@${USER_A}> to <@${USER_B}>?`);
     const typedReceipt = app.services.payments.confirm({ guildId: GUILD_A, userId: USER_A, intentId: typed.confirmIntentId ?? "" });
-    expect(typedReceipt.content).toBe(`<@${USER_A}> paid <@${USER_B}> $10.00. Your balance is $110.00.`);
+    expect(typedReceipt.content).toBe(`<@${USER_A}> paid <@${USER_B}> $10.00.`);
     expect(walletBalance(app.sqlite, GUILD_A, USER_A)).toBe(110);
     expect(treasuryBalance(app.sqlite, GUILD_A, harbor.companyId)).toBe(0);
   });
@@ -160,7 +160,7 @@ describe("direct payments", () => {
     expect(reply.content).toBe(`Pay $25.00 from <@${USER_A}> to <@${USER_B}>? Memo: ${literalDiscordText(memo)}.`);
     const confirmed = app.services.payments.confirm({ guildId: GUILD_A, userId: USER_A, intentId: reply.confirmIntentId ?? "" });
     expect(confirmed.content).toBe(
-      `<@${USER_A}> paid <@${USER_B}> $25.00. Your balance is $120.00. Memo: ${literalDiscordText(memo)}.`,
+      `<@${USER_A}> paid <@${USER_B}> $25.00. Memo: ${literalDiscordText(memo)}.`,
     );
     expect(literalDiscordText(memo)).toBe("\\<@" + USER_B + "\\> \\*\\*note\\*\\* @\u200beveryone");
     const context = JSON.parse(ledger(app.sqlite, GUILD_A, `pay-intent:${reply.confirmIntentId}`)?.context_json ?? "{}") as { memo: string };
@@ -736,7 +736,7 @@ describe("pay command surface", () => {
     expect(personalConfirm.captured.method).toBe("update");
     expect(personalConfirm.captured.content).toBe("Paid.");
     expect(personalConfirm.captured.components).toEqual([]);
-    expect(personalConfirm.captured.followUp?.content).toBe(`<@${USER_A}> paid <@${USER_B}> $25.00. Your balance is $100.00.`);
+    expect(personalConfirm.captured.followUp?.content).toBe(`<@${USER_A}> paid <@${USER_B}> $25.00.`);
     expect(personalConfirm.captured.followUp?.ephemeral).toBe(false);
     expect(personalConfirm.captured.followUp?.allowedMentions).toEqual({ parse: [], users: [USER_A, USER_B] });
 

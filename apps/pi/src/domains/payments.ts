@@ -5,7 +5,7 @@ import { literalDiscordText } from "../discord-text.js";
 import { AppError } from "../errors.js";
 import { newId, nowIso, payloadHash } from "../ids.js";
 import { treasuryId } from "./companies.js";
-import { accountBalance, postBalanced, readLedgerReplay, type LedgerResult } from "./ledger.js";
+import { postBalanced, readLedgerReplay, type LedgerResult } from "./ledger.js";
 import { walletId, type UniverseDomain } from "./universe.js";
 
 const PAY_TTL_MS = 10 * 60 * 1000;
@@ -192,11 +192,7 @@ export function createPayments(sqlite: SqliteDatabase, universe: UniverseDomain)
       recheck(row, input.userId);
       const source = sideFrom(row, "source");
       const destination = sideFrom(row, "destination");
-      const balance =
-        source.kind === "wallet" && destination.kind === "wallet"
-          ? accountBalance(sqlite, row.guild_id, source.accountId) - row.amount
-          : undefined;
-      const receipt = renderPaid(source, destination, row.issuer_user_id, row.amount, row.currency_name, row.currency_symbol, row.memo, balance);
+      const receipt = renderPaid(source, destination, row.issuer_user_id, row.amount, row.currency_name, row.currency_symbol, row.memo);
       postPayment({
         guildId: row.guild_id,
         idempotencyKey: `pay-intent:${row.id}`,
@@ -412,17 +408,15 @@ function renderPaid(
   currencyName: string,
   currencySymbol: string,
   memo: string | null,
-  balance?: number,
 ): string {
   const unit = moneyUnitFor(currencyName, currencySymbol);
-  const shown = (value: number) => formatMoney(value, unit, currencySymbol);
+  const shown = formatMoney(amount, unit, currencySymbol);
   const payer = mentionUser(actorUserId);
   const paidTo = partyLabel(destination, true);
   let text =
     source.kind === "treasury"
-      ? `${payer} paid ${paidTo} ${shown(amount)} from ${literalDiscordText(source.name)}.`
-      : `${payer} paid ${paidTo} ${shown(amount)}.`;
-  if (balance !== undefined) text += ` Your balance is ${shown(balance)}.`;
+      ? `${payer} paid ${paidTo} ${shown} from ${literalDiscordText(source.name)}.`
+      : `${payer} paid ${paidTo} ${shown}.`;
   if (memo) text += ` Memo: ${literalDiscordText(memo)}.`;
   return text;
 }
