@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import type { AutocompleteInteraction, Client } from "discord.js";
 import { commandDefinitions } from "../src/bot/definitions.js";
+import { PAY_FROM_WALLET_NAME, PAY_FROM_WALLET_VALUE } from "../src/domains/payments.js";
 import { corporationSuggestScope, replyToAutocomplete, wireBot } from "../src/bot/client.js";
 import type { SqliteDatabase } from "../src/db/connection.js";
 import { GUILD_A, GUILD_B, USER_A, USER_B, person, primeWork, tempApp } from "./helpers.js";
@@ -287,9 +288,20 @@ describe("autocomplete interactions", () => {
     await replyToAutocomplete(treasury.interaction, app.services);
     const treasuryNames = treasury.captured.choices?.map((choice) => choice.name) ?? [];
     expect(treasury.captured.choices).toHaveLength(25);
+    expect(treasury.captured.choices?.[0]).toEqual({ name: PAY_FROM_WALLET_NAME, value: PAY_FROM_WALLET_VALUE });
     expect(treasuryNames).not.toContain("Alpha");
     expect(treasuryNames).not.toContain("Aaa");
     expect(treasuryNames).not.toContain("Abroad");
+    expect(treasuryNames).not.toContain("Corp 24");
+
+    const searching = autocomplete({ commandName: "pay", focusedName: "from", focusedValue: "Corp 25", userId: USER_A });
+    await replyToAutocomplete(searching.interaction, app.services);
+    expect(searching.captured.choices?.map((choice) => choice.name)).toEqual(["Corp 25"]);
+
+    const account = autocomplete({ commandName: "pay", focusedName: "from", focusedValue: "my", userId: USER_A });
+    await replyToAutocomplete(account.interaction, app.services);
+    expect(account.captured.choices?.[0]).toEqual({ name: PAY_FROM_WALLET_NAME, value: PAY_FROM_WALLET_VALUE });
+    expect(account.captured.choices?.length).toBeLessThanOrEqual(25);
   });
 });
 

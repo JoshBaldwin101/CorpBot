@@ -8,6 +8,7 @@ import { executeCommand, helpText, type SlashCall } from "../src/bot/execute.js"
 import { parsePayIntentId, payConfirmRow } from "../src/bot/preview.js";
 import { literalDiscordText } from "../src/discord-text.js";
 import { treasuryId } from "../src/domains/companies.js";
+import { PAY_FROM_WALLET_NAME, PAY_FROM_WALLET_VALUE } from "../src/domains/payments.js";
 import { walletId } from "../src/domains/universe.js";
 import type { SqliteDatabase } from "../src/db/connection.js";
 import { GUILD_A, GUILD_B, USER_A, USER_B, person, primeWork, tempApp, walletBalance } from "./helpers.js";
@@ -104,6 +105,31 @@ describe("direct payments", () => {
     expect(replay.content).toBe(reply.content);
     expect(walletBalance(app.sqlite, GUILD_A, USER_A)).toBe(120);
     expect(walletBalance(app.sqlite, GUILD_A, USER_B)).toBe(25);
+  });
+
+  it("treats My Account as an omitted from and pays the caller's wallet", () => {
+    const app = open();
+    const harbor = app.services.companies.create({
+      guildId: GUILD_A,
+      founder: person(USER_A, "Josh"),
+      name: "Harbor",
+      idempotencyKey: "harbor",
+    });
+    const selected = executeCommand(
+      app.services,
+      payCall({ amount: 25, from: PAY_FROM_WALLET_VALUE, user: ALEX }, "ix:wallet-choice"),
+    );
+    expect(selected.ephemeral).toBe(false);
+    expect(selected.confirmIntentId).toBeUndefined();
+    expect(selected.content).toBe("Josh paid Alex $25.00. Your balance is $120.00.");
+    expect(walletBalance(app.sqlite, GUILD_A, USER_A)).toBe(120);
+    expect(treasuryBalance(app.sqlite, GUILD_A, harbor.companyId)).toBe(0);
+
+    const typed = executeCommand(app.services, payCall({ amount: 10, from: PAY_FROM_WALLET_NAME, user: ALEX }, "ix:wallet-label"));
+    expect(typed.ephemeral).toBe(false);
+    expect(typed.content).toBe("Josh paid Alex $10.00. Your balance is $110.00.");
+    expect(walletBalance(app.sqlite, GUILD_A, USER_A)).toBe(110);
+    expect(treasuryBalance(app.sqlite, GUILD_A, harbor.companyId)).toBe(0);
   });
 
   it("stores a memo literally and escapes mentions and markdown in the receipt", () => {

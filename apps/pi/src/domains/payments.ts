@@ -51,6 +51,14 @@ export type PayOutcome =
 
 type CompanyPayRow = { id: string; name: string; status: string; ceo_user_id: string };
 
+/** Shown first in `/pay` `from`. Selecting it pays from the caller's wallet. */
+export const PAY_FROM_WALLET_NAME = "-- My Account --";
+/**
+ * Submitted value for {@link PAY_FROM_WALLET_NAME}. Company ids are `c` plus 24 hex
+ * characters, so this cannot collide with a treasury.
+ */
+export const PAY_FROM_WALLET_VALUE = "wallet";
+
 export function createPayments(sqlite: SqliteDatabase, universe: UniverseDomain) {
   function pay(input: {
     guildId: string;
@@ -64,7 +72,8 @@ export function createPayments(sqlite: SqliteDatabase, universe: UniverseDomain)
     now?: Date;
   }): PayOutcome {
     const corporationId = cleanId(input.corporationId);
-    const fromCompanyId = cleanId(input.fromCompanyId);
+    const suppliedFrom = cleanId(input.fromCompanyId);
+    const fromCompanyId = isPersonalWallet(suppliedFrom) ? null : suppliedFrom;
     const hasUser = Boolean(input.recipient);
     const hasCorporation = corporationId !== null;
     if (!hasUser && !hasCorporation) throw new AppError("INVALID", "Choose a user or a corporation to pay.", 422);
@@ -461,6 +470,10 @@ function cleanId(value: string | null | undefined): string | null {
   if (typeof value !== "string") return null;
   const trimmed = value.trim();
   return trimmed.length > 0 ? trimmed : null;
+}
+
+function isPersonalWallet(value: string | null): boolean {
+  return value === null || value === PAY_FROM_WALLET_VALUE || value === PAY_FROM_WALLET_NAME;
 }
 
 function personName(person: Person): string {

@@ -162,7 +162,7 @@ The human specifically does **not** want agentic loops that spend excessive time
 |---|---|---|
 | `/work` | `/w`, `!work`, `!w` | Mint a random integer in configured inclusive payout range; enforce per-guild/user cooldown; share service implementation across interfaces |
 | `/balance` | `/bal`, `!balance`, `!bal` | Show the caller's wallet in this guild. Prefix `!balance` and `!bal` may take one optional `@user` and then show that member's balance |
-| `/pay` | — | Pay a member or a corporation in this server. `amount` is required. Choose one recipient, `user` or `corporation`. Omit `from` to pay from your wallet, or set it to a treasury you currently control as chief executive. Wallet payments post immediately and in public. Treasury payments confirm in private, then post. Optional memo |
+| `/pay` | — | Pay a member or a corporation in this server. `amount` is required. Choose one recipient, `user` or `corporation`. Omit `from`, or choose -- My Account --, to pay from your wallet, or set `from` to a treasury you currently control as chief executive. Wallet payments post immediately and in public. Treasury payments confirm in private, then post. Optional memo |
 | `/corporation create` | — | Incorporate, with a confirm step. Founder becomes chief executive, receives 1,000 common shares, and can pay a filing fee and opening deposit |
 | `/corporation info` | — | Show the profile, chief executive, members, treasury, and founder holdings |
 | `/corporation join` | — | Join a corporation, allowing concurrent membership in others |

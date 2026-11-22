@@ -17,6 +17,7 @@ import { readDiscordAttachment } from "./attachments.js";
 import { executeCommand, executePrefix, parsePrefix, type PersonRef } from "./execute.js";
 import { confirmRow, parseConfirmId, parsePayIntentId, payConfirmRow, renderFoundingPreview } from "./preview.js";
 import { QuoteChangedError, type CorporationSuggestScope } from "../domains/companies.js";
+import { PAY_FROM_WALLET_NAME, PAY_FROM_WALLET_VALUE } from "../domains/payments.js";
 
 const ADMINISTRATOR = 0x8n;
 const MANAGE_GUILD = 0x20n;
@@ -127,6 +128,12 @@ export function wireBot(
   });
 }
 
+function showsPersonalWallet(query: string): boolean {
+  const typed = query.trim().replace(/\s+/g, " ").toLowerCase();
+  if (!typed) return true;
+  return PAY_FROM_WALLET_NAME.toLowerCase().includes(typed);
+}
+
 export function corporationSuggestScope(subcommand: string | null): CorporationSuggestScope | null {
   switch (subcommand) {
     case "info":
@@ -166,6 +173,7 @@ export async function replyToAutocomplete(interaction: AutocompleteInteraction, 
       await interaction.respond([]);
       return;
     }
+    const payFromWallet = interaction.commandName === "pay" && focused.name === "from" && showsPersonalWallet(focused.value);
     const choices = services.companies
       .suggest({
         guildId: interaction.guildId,
@@ -174,7 +182,11 @@ export async function replyToAutocomplete(interaction: AutocompleteInteraction, 
         scope,
       })
       .map((choice) => ({ name: choice.name, value: choice.id }));
-    await interaction.respond(choices);
+    // Discord accepts at most 25 autocomplete choices. The wallet row takes one of them.
+    const limited = payFromWallet ? choices.slice(0, 24) : choices;
+    await interaction.respond(
+      payFromWallet ? [{ name: PAY_FROM_WALLET_NAME, value: PAY_FROM_WALLET_VALUE }, ...limited] : limited,
+    );
   } catch {
     await interaction.respond([]).catch(() => undefined);
   }

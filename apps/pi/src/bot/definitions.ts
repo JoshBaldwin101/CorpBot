@@ -82,7 +82,11 @@ export const commandDefinitions = [
       option.setName("corporation").setDescription("Corporation to pay").setRequired(false).setAutocomplete(true),
     )
     .addStringOption((option) =>
-      option.setName("from").setDescription("Treasury to pay from. Leave empty to use your wallet.").setRequired(false).setAutocomplete(true),
+      option
+        .setName("from")
+        .setDescription("Treasury to pay from. Choose My Account or leave empty for your wallet.")
+        .setRequired(false)
+        .setAutocomplete(true),
     )
     .addStringOption((option) => option.setName("memo").setDescription("Note stored with the payment").setRequired(false).setMaxLength(300)),
   corporation,

@@ -9,7 +9,7 @@ This spec supersedes the initial pay spec and the attached implementation plan. 
 | `amount` | Required and listed first | Positive amount using the existing `/pay` validation and money representation. |
 | `user` | Optional in Discord | Native Discord user picker for an eligible member wallet. |
 | `corporation` | Optional in Discord | Name autocomplete for eligible recipient corporations. |
-| `from` | Optional | Name autocomplete for treasuries controlled by the caller. Omit it to pay from the caller’s wallet. |
+| `from` | Optional | Name autocomplete for treasuries controlled by the caller. The first choice, "-- My Account --", pays from the caller’s wallet, the same as omitting `from`. |
 | `memo` | Optional | Plain text of up to 300 characters, validated with the repo’s existing free-text rules. |
 
 Require exactly one recipient before account lookup or transfer preparation. For neither, reply privately with “Choose a user or a corporation to pay.” For both, reply privately with “Choose either a user or a corporation as the recipient.”
@@ -20,7 +20,7 @@ Keep `/pay amount:25 user:@Alex` working. Remove `deposit` and `pay` from the re
 
 Reuse the shared corporation name autocomplete in `companies.suggest` and route using the focused option. Scope by Universe and eligibility before limiting results to 25. For `corporation`, offer active corporations that are payable under existing access rules. Corporate membership is unnecessary. For `from`, offer active corporations whose current CEO is the caller. Show names and return stable corporation IDs.
 
-Resolve submitted corporation IDs within the interaction’s Universe and apply the same eligibility rules at execution. Autocomplete is advisory. A typed name, stale ID, inaccessible corporation, or out-of-Universe ID gets a private error prompting the user to select again. An invalid supplied `from` always fails. Only omission chooses the personal wallet. Preserve the existing member recipient eligibility and bot rejection, and verify the recipient can hold a wallet in this Universe.
+Resolve submitted corporation IDs within the interaction’s Universe and apply the same eligibility rules at execution. Autocomplete is advisory. A typed name, stale ID, inaccessible corporation, or out-of-Universe ID gets a private error prompting the user to select again. An invalid supplied `from` always fails. Omitting `from`, or choosing "-- My Account --", pays from the personal wallet. Preserve the existing member recipient eligibility and bot rejection, and verify the recipient can hold a wallet in this Universe.
 
 | Source | Recipient | Behavior |
 | --- | --- | --- |
