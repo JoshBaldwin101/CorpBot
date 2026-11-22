@@ -188,7 +188,7 @@ describe("direct payments", () => {
       payCall({ amount: 30, from: harbor.companyId, user: person(USER_A, "Josh"), memo: "draw" }, "ix:treasury-self"),
     );
     expect(preview.ephemeral).toBe(true);
-    expect(preview.content).toBe("Pay $30.00 from Harbor to Josh? Memo: draw.");
+    expect(preview.content).toBe(`Pay $30.00 from Harbor to <@${USER_A}>? Memo: draw.`);
     expect(preview.confirmIntentId).toBeTruthy();
     expect(walletBalance(app.sqlite, GUILD_A, USER_A)).toBe(65);
     expect(treasuryBalance(app.sqlite, GUILD_A, harbor.companyId)).toBe(80);
@@ -198,7 +198,7 @@ describe("direct payments", () => {
       userId: USER_A,
       intentId: preview.confirmIntentId ?? "",
     });
-    expect(confirmed.content).toBe("Harbor paid Josh $30.00. Memo: draw.");
+    expect(confirmed.content).toBe(`Harbor paid <@${USER_A}> $30.00. Memo: draw.`);
     expect(walletBalance(app.sqlite, GUILD_A, USER_A)).toBe(95);
     expect(treasuryBalance(app.sqlite, GUILD_A, harbor.companyId)).toBe(50);
     const row = ledger(app.sqlite, GUILD_A, `pay-intent:${preview.confirmIntentId}`);
@@ -385,7 +385,7 @@ describe("payment rejections", () => {
       idempotencyKey: "fund",
     });
     expect(app.services.payments.confirm({ guildId: GUILD_A, userId: USER_A, intentId: empty.confirmIntentId ?? "" }).content).toBe(
-      "Harbor paid Alex $10.00.",
+      `Harbor paid <@${USER_B}> $10.00.`,
     );
 
     const owned = executeCommand(app.services, payCall({ amount: 12, from: harbor.companyId, user: ALEX }, "ix:ceo"));
@@ -684,7 +684,7 @@ describe("pay command surface", () => {
     await flush();
     expect(treasury.captured.flags).toBe(MessageFlags.Ephemeral);
     expect(treasury.captured.allowedMentions).toEqual({ parse: [] });
-    expect(treasury.captured.content).toBe("Pay $9.00 from Harbor to Alex?");
+    expect(treasury.captured.content).toBe(`Pay $9.00 from Harbor to <@${USER_B}>?`);
     const customId = buttonId(treasury.captured.components, "pay:ok:");
     expect(customId).toContain("pay:ok:");
     expect(JSON.stringify(payConfirmRow("pi").toJSON())).toContain("Confirm");
@@ -705,7 +705,7 @@ describe("pay command surface", () => {
     expect(confirm.captured.method).toBe("update");
     expect(confirm.captured.components).toEqual([]);
     expect(confirm.captured.allowedMentions).toEqual({ parse: [] });
-    expect(confirm.captured.content).toBe("Harbor paid Alex $9.00.");
+    expect(confirm.captured.content).toBe(`Harbor paid <@${USER_B}> $9.00.`);
     expect(walletBalance(app.sqlite, GUILD_A, USER_B)).toBe(34);
     expect(treasuryBalance(app.sqlite, GUILD_A, harbor.companyId)).toBe(11);
   });

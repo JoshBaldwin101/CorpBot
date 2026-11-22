@@ -1,4 +1,4 @@
-import { formatMoney, moneyUnitFor } from "@corpbot/shared";
+import { formatMoney, moneyUnitFor, snowflakeSchema } from "@corpbot/shared";
 import type { SqliteDatabase } from "../db/connection.js";
 import { withImmediate } from "../db/tx.js";
 import { literalDiscordText } from "../discord-text.js";
@@ -108,7 +108,7 @@ export function createPayments(sqlite: SqliteDatabase, universe: UniverseDomain)
       }
       if (source.kind === "wallet") {
         const balance = destination.kind === "wallet" ? accountBalance(sqlite, input.guildId, source.accountId) - input.amount : undefined;
-        const receipt = renderPaid(source.name, destination.name, input.amount, settings.currencyName, settings.currencySymbol, memo, balance);
+        const receipt = renderPaid(source, destination, input.amount, settings.currencyName, settings.currencySymbol, memo, false, balance);
         postPayment({
           guildId: input.guildId,
           idempotencyKey: input.idempotencyKey,
@@ -168,7 +168,7 @@ export function createPayments(sqlite: SqliteDatabase, universe: UniverseDomain)
       return {
         kind: "preview",
         intentId,
-        content: renderPreview(source.name, destination.name, input.amount, settings.currencyName, settings.currencySymbol, memo),
+        content: renderPreview(source, destination, input.amount, settings.currencyName, settings.currencySymbol, memo),
       };
     });
   }
@@ -201,7 +201,15 @@ export function createPayments(sqlite: SqliteDatabase, universe: UniverseDomain)
         return { content: CANCELLED };
       }
       recheck(row, input.userId);
-      const receipt = renderPaid(row.source_name, row.destination_name, row.amount, row.currency_name, row.currency_symbol, row.memo);
+      const receipt = renderPaid(
+        sideFrom(row, "source"),
+        sideFrom(row, "destination"),
+        row.amount,
+        row.currency_name,
+        row.currency_symbol,
+        row.memo,
+        true,
+      );
       postPayment({
         guildId: row.guild_id,
         idempotencyKey: `pay-intent:${row.id}`,
@@ -272,7 +280,7 @@ export function createPayments(sqlite: SqliteDatabase, universe: UniverseDomain)
     return {
       kind: "preview",
       intentId: row.id,
-      content: renderPreview(row.source_name, row.destination_name, row.amount, row.currency_name, row.currency_symbol, row.memo),
+      content: renderPreview(sideFrom(row, "source"), sideFrom(row, "destination"), row.amount, row.currency_name, row.currency_symbol, row.memo),
     };
   }
 
@@ -404,34 +412,41 @@ function operationFor(source: "wallet" | "treasury", destination: "wallet" | "tr
 }
 
 function renderPaid(
-  sourceName: string,
-  destinationName: string,
+  source: Side,
+  destination: Side,
   amount: number,
   currencyName: string,
   currencySymbol: string,
   memo: string | null,
+  mentionUsers: boolean,
   balance?: number,
 ): string {
   const unit = moneyUnitFor(currencyName, currencySymbol);
   const shown = (value: number) => formatMoney(value, unit, currencySymbol);
-  let text = `${literalDiscordText(sourceName)} paid ${literalDiscordText(destinationName)} ${shown(amount)}.`;
+  let text = `${partyLabel(source, mentionUsers)} paid ${partyLabel(destination, mentionUsers)} ${shown(amount)}.`;
   if (balance !== undefined) text += ` Your balance is ${shown(balance)}.`;
   if (memo) text += ` Memo: ${literalDiscordText(memo)}.`;
   return text;
 }
 
-function renderPreview(
-  sourceName: string,
-  destinationName: string,
-  amount: number,
-  currencyName: string,
-  currencySymbol: string,
-  memo: string | null,
-): string {
+function renderPreview(source: Side, destination: Side, amount: number, currencyName: string, currencySymbol: string, memo: string | null): string {
   const unit = moneyUnitFor(currencyName, currencySymbol);
-  let text = `Pay ${formatMoney(amount, unit, currencySymbol)} from ${literalDiscordText(sourceName)} to ${literalDiscordText(destinationName)}?`;
+  let text = `Pay ${formatMoney(amount, unit, currencySymbol)} from ${partyLabel(source, true)} to ${partyLabel(destination, true)}?`;
   if (memo) text += ` Memo: ${literalDiscordText(memo)}.`;
   return text;
+}
+
+function partyLabel(side: Side, mentionUsers: boolean): string {
+  if (mentionUsers && side.kind === "wallet") {
+    const userId = userIdFromWallet(side.accountId);
+    if (userId) return `<@${userId}>`;
+  }
+  return literalDiscordText(side.name);
+}
+
+function userIdFromWallet(accountId: string): string | null {
+  const userId = accountId.startsWith("w") ? accountId.slice(1) : "";
+  return snowflakeSchema.safeParse(userId).success ? userId : null;
 }
 
 function storedReceipt(result: LedgerResult): string {

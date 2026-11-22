@@ -35,9 +35,9 @@ Reject transfers where the resolved account IDs are identical. Apply the Univers
 
 **Personal payments.** Keep the existing immediate, public flow. The command must still acknowledge success and show the payer’s resulting balance for person-to-person payments. On every route, format amounts as dollars with the shared formatter. For example, “Josh paid Alex $25.00. Your balance is $120.00.” Use the actual display names for source and recipient.
 
-**Treasury payments.** Send the initiating CEO a private preview with Confirm and Cancel buttons. For example, “Pay $75.00 from Corp Inc. to Josh?” Opening the preview moves zero funds. Give the confirmation a 10-minute lifetime. Show the successful receipt by updating the private message and removing the buttons. Cancel and expiry end the confirmation. An insufficient-funds response can leave the intent open until expiry so the same CEO can retry after funding the treasury.
+**Treasury payments.** Send the initiating CEO a private preview with Confirm and Cancel buttons. For example, “Pay $75.00 from Corp Inc. to <@user_id>?” Name the corporation literally and mention a member with their Discord user id. Opening the preview moves zero funds. Give the confirmation a 10-minute lifetime. Show the successful receipt by updating the private message and removing the buttons. Cancel and expiry end the confirmation. An insufficient-funds response can leave the intent open until expiry so the same CEO can retry after funding the treasury.
 
-Every successful receipt shows source, recipient, amount, and the memo when supplied. Include the memo in the treasury preview as well. Render display names and memo text literally, escaping Discord formatting where needed, and suppress all mention notifications in previews and receipts.
+Every successful receipt shows source, recipient, amount, and the memo when supplied. Include the memo in the treasury preview as well. Personal payments use display names. Treasury previews and receipts mention a member as `<@user_id>` and keep corporation names literal. Escape memo text and corporation names so Discord formatting is literal, and suppress all mention notifications in previews and receipts.
 
 ## Ledger and confirmation
 
