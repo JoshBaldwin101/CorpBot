@@ -13,6 +13,7 @@ import {
   type GuildMember,
 } from "discord.js";
 import type { Services } from "../domains/services.js";
+import type { DiscordProfile } from "../domains/universe.js";
 import { readDiscordAttachment } from "./attachments.js";
 import { executeCommand, executePrefix, parsePrefix, type PersonRef } from "./execute.js";
 import { confirmRow, parseConfirmId, parsePayIntentId, payConfirmRow, renderFoundingPreview } from "./preview.js";
@@ -44,6 +45,37 @@ export function createDiscordAdminChecker(token: string) {
 
 type GuildPayload = { owner_id: string; roles: { id: string; permissions: string }[] };
 type MemberPayload = { roles: string[] };
+
+export async function fetchDiscordProfiles(client: DiscordClient, userIds: string[]): Promise<DiscordProfile[]> {
+  const ids = [...new Set(userIds)].slice(0, 50);
+  const profiles: DiscordProfile[] = [];
+  await Promise.all(
+    ids.map(async (userId) => {
+      try {
+        const user = await client.users.fetch(userId, { force: true });
+        if (user.bot) return;
+        profiles.push({ userId: user.id, username: user.username, globalName: user.globalName, avatar: user.avatar });
+      } catch {
+        // Leave the hash unknown so the next page view can try again.
+      }
+    }),
+  );
+  return profiles;
+}
+
+function rememberSeenUser(
+  services: Services,
+  user: { id: string; username?: string; globalName?: string | null; avatar?: string | null; bot?: boolean; partial?: boolean },
+): void {
+  if (user.bot || user.partial || typeof user.username !== "string" || user.username.trim().length === 0) return;
+  try {
+    services.universe.rememberUsers([
+      { userId: user.id, username: user.username, globalName: user.globalName, avatar: user.avatar },
+    ]);
+  } catch {
+    // A profile picture is not worth failing the command.
+  }
+}
 
 export async function startBot(input: {
   token: string;
@@ -112,7 +144,9 @@ export function wireBot(
     if (message.author.bot) return;
     const invocation = parsePrefix(message.content);
     if (!invocation) return;
+    rememberSeenUser(services, message.author);
     const mentioned = invocation.targetUserId ? message.mentions.users.get(invocation.targetUserId) : undefined;
+    if (mentioned) rememberSeenUser(services, mentioned);
     const target = mentioned
       ? { userId: mentioned.id, username: mentioned.username, globalName: mentioned.globalName, isBot: mentioned.bot }
       : undefined;
@@ -198,6 +232,7 @@ async function replyToSlash(
   origin: string,
   onPublicationQueued?: () => void,
 ): Promise<void> {
+  rememberSeenUser(services, interaction.user);
   if (interaction.commandName === "company") {
     await interaction.reply({ content: "That command is now /corporation.", flags: MessageFlags.Ephemeral });
     return;
@@ -215,6 +250,7 @@ async function replyToSlash(
     return;
   }
   const user = interaction.options.getUser("user");
+  if (user) rememberSeenUser(services, user);
   const reply = executeCommand(services, {
     name: interaction.commandName,
     subcommand: sub ?? undefined,
@@ -286,6 +322,7 @@ async function editProfile(interaction: ChatInputCommandInteraction, services: S
 }
 
 async function replyToButton(interaction: ButtonInteraction, services: Services, origin: string): Promise<void> {
+  rememberSeenUser(services, interaction.user);
   const payment = parsePayIntentId(interaction.customId);
   if (payment) {
     await replyToPayment(interaction, services, payment);

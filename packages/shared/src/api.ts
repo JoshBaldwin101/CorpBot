@@ -109,6 +109,10 @@ export const companyMemberSchema = z.object({
   userId: snowflakeSchema,
   name: z.string(),
   joinedAt: z.string(),
+  avatar: z
+    .string()
+    .regex(/^(a_)?[0-9a-f]{32}$/i)
+    .nullable(),
 });
 
 export const shareHoldingSchema = z.object({

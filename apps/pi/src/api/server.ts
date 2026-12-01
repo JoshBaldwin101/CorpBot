@@ -1,8 +1,9 @@
-import { isOverviewRange, snowflakeSchema } from "@corpbot/shared";
+import { discordAvatarHash, isOverviewRange, snowflakeSchema } from "@corpbot/shared";
 import Fastify, { type FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { SqliteDatabase } from "../db/connection.js";
 import type { Services } from "../domains/services.js";
+import type { DiscordProfile } from "../domains/universe.js";
 import { AppError, errorBody } from "../errors.js";
 import { safeEqual } from "../ids.js";
 import { forumBlocker, type ForumAdapter } from "../publish/forum.js";
@@ -47,6 +48,7 @@ export type ServerDeps = {
   forums?: ForumAdapter;
   onPublicationQueued?: () => void;
   botStatus?: () => "ready" | "connecting" | "offline";
+  lookupUsers?: (userIds: string[]) => Promise<DiscordProfile[]>;
   logger?: boolean;
 };
 
@@ -241,11 +243,55 @@ function registerCompanyRoutes(app: FastifyInstance, deps: ServerDeps, prefix: "
     const session = requireSession(deps, request.headers["x-session-hash"]);
     const guildId = guildParam(request.params);
     const overview = deps.services.overview(session, guildId);
+    const detail = deps.services.companies.detail(guildId, companyParam(request.params), session.userId);
     return {
-      ...deps.services.companies.detail(guildId, companyParam(request.params), session.userId),
+      ...detail,
+      members: await withFreshAvatars(deps, detail.members),
       moneyUnit: overview.moneyUnit,
       currencySymbol: overview.currencySymbol,
     };
+  });
+}
+
+const AVATAR_LOOKUP_MS = 2500;
+
+async function withFreshAvatars<T extends { userId: string; avatar: string | null }>(deps: ServerDeps, members: T[]): Promise<T[]> {
+  if (!deps.lookupUsers || members.length === 0) return members;
+  const unknown = deps.services.universe.unknownAvatarIds(members.map((member) => member.userId));
+  if (unknown.length === 0) return members;
+  const found = await lookupProfiles(deps.services.universe.rememberUsers, deps.lookupUsers, unknown);
+  if (found.length === 0) return members;
+  const hashes = new Map(found.map((user) => [user.userId, discordAvatarHash(user.avatar)]));
+  return members.map((member) => (hashes.has(member.userId) ? { ...member, avatar: hashes.get(member.userId) ?? null } : member));
+}
+
+function lookupProfiles(
+  remember: (users: DiscordProfile[]) => void,
+  lookup: (userIds: string[]) => Promise<DiscordProfile[]>,
+  userIds: string[],
+): Promise<DiscordProfile[]> {
+  return new Promise((resolve) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      settled = true;
+      resolve([]);
+    }, AVATAR_LOOKUP_MS);
+    lookup(userIds).then(
+      (users) => {
+        clearTimeout(timer);
+        const profiles = Array.isArray(users) ? users : [];
+        try {
+          if (profiles.length > 0) remember(profiles);
+        } catch {
+          // The page can still show the pictures from this response.
+        }
+        if (!settled) resolve(profiles);
+      },
+      () => {
+        clearTimeout(timer);
+        if (!settled) resolve([]);
+      },
+    );
   });
 }
 

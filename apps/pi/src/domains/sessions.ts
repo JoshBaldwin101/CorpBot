@@ -1,4 +1,4 @@
-import { canManageGuild, snowflakeSchema } from "@corpbot/shared";
+import { canManageGuild, discordAvatarHash, snowflakeSchema } from "@corpbot/shared";
 import type { SqliteDatabase } from "../db/connection.js";
 import { AppError } from "../errors.js";
 import { nowIso } from "../ids.js";
@@ -66,13 +66,25 @@ export function createSessions(sqlite: SqliteDatabase, universe: UniverseDomain)
       if (!snowflakeSchema.safeParse(input.userId).success) throw new AppError("INVALID", "That user id is not valid.", 422);
       const guilds = input.guilds.filter((guild) => snowflakeSchema.safeParse(guild.id).success).slice(0, 200);
       const timestamp = nowIso();
+      const avatarKnown = input.avatar !== undefined;
       sqlite
         .prepare(
-          `INSERT INTO discord_users (user_id, username, global_name, updated_at)
-           VALUES (?, ?, ?, ?)
-           ON CONFLICT(user_id) DO UPDATE SET username = excluded.username, global_name = excluded.global_name, updated_at = excluded.updated_at`,
+          `INSERT INTO discord_users (user_id, username, global_name, avatar, updated_at)
+           VALUES (?, ?, ?, ?, ?)
+           ON CONFLICT(user_id) DO UPDATE SET
+             username = excluded.username,
+             global_name = excluded.global_name,
+             avatar = CASE WHEN ? = 1 THEN excluded.avatar ELSE discord_users.avatar END,
+             updated_at = excluded.updated_at`,
         )
-        .run(input.userId, input.username, input.globalName, timestamp);
+        .run(
+          input.userId,
+          input.username,
+          input.globalName,
+          avatarKnown ? (discordAvatarHash(input.avatar) ?? "") : null,
+          timestamp,
+          avatarKnown ? 1 : 0,
+        );
       sqlite
         .prepare(
           `INSERT INTO web_sessions (token_hash, user_id, issued_at, expires_at, revoked_at, username, global_name, avatar, guilds_json)

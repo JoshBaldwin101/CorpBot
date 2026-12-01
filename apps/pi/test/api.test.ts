@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { afterEach, describe, expect, it } from "vitest";
 import { buildServer } from "../src/api/server.js";
-import { GUILD_A, GUILD_B, USER_A, person, primeWork, tempApp } from "./helpers.js";
+import { GUILD_A, GUILD_B, USER_A, USER_B, person, primeWork, tempApp } from "./helpers.js";
 
 const hash = createHash("sha256").update("session-token").digest("hex");
 const apps: { close(): void }[] = [];
@@ -44,6 +44,9 @@ describe("pi api", () => {
       },
     });
     expect(created.statusCode).toBe(200);
+    expect((app.sqlite.prepare("SELECT avatar FROM discord_users WHERE user_id = ?").get(USER_A) as { avatar: string }).avatar).toBe(
+      "a1b2c3d4e5f6789012345678abcdef01",
+    );
     const auth = { authorization: "Bearer pi-test-token", "x-session-hash": hash };
     const me = await server.inject({ method: "GET", url: "/v1/me", headers: auth });
     expect(me.statusCode).toBe(200);
@@ -71,5 +74,91 @@ describe("pi api", () => {
     expect((await server.inject({ method: "GET", url: "/v1/me", headers: auth })).statusCode).toBe(401);
     await server.close();
     await denied.close();
+  });
+
+  it("fills a member avatar from Discord and does not ask again once it is known", async () => {
+    const app = tempApp();
+    apps.push(app);
+    primeWork(app.services, GUILD_A, 9, 0);
+    const created = app.services.companies.create({
+      guildId: GUILD_A,
+      founder: { userId: USER_B, username: "ensign", globalName: "Ensign" },
+      name: "Atreides",
+      idempotencyKey: "atreides",
+    });
+    app.services.sessions.create({
+      tokenHash: hash,
+      userId: USER_A,
+      username: "ada",
+      globalName: "Ada",
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      guilds: [{ id: GUILD_A, name: "Alpha", icon: null, owner: false, permissions: "0" }],
+    });
+    const avatar = "c1b2c3d4e5f6789012345678abcdef01";
+    let lookups = 0;
+    const server = buildServer({
+      services: app.services,
+      sqlite: app.sqlite,
+      internalToken: "pi-test-token",
+      resolveAdmin: async () => false,
+      lookupUsers: async (userIds) => {
+        lookups += 1;
+        expect(userIds).toEqual([USER_B]);
+        return [{ userId: USER_B, username: "ensign", globalName: "Ensign", avatar }];
+      },
+    });
+    const headers = { authorization: "Bearer pi-test-token", "x-session-hash": hash };
+    const first = await server.inject({ method: "GET", url: `/v1/guilds/${GUILD_A}/corporations/${created.companyId}`, headers });
+    expect(first.statusCode).toBe(200);
+    expect(first.json().members).toEqual([
+      expect.objectContaining({ userId: USER_B, name: "Ensign", avatar }),
+    ]);
+    expect(lookups).toBe(1);
+    expect((app.sqlite.prepare("SELECT avatar FROM discord_users WHERE user_id = ?").get(USER_B) as { avatar: string }).avatar).toBe(avatar);
+    app.services.economy.work({ guildId: GUILD_A, person: person(USER_B, "ensign"), idempotencyKey: "ensign-wage" });
+    const second = await server.inject({ method: "GET", url: `/v1/guilds/${GUILD_A}/corporations/${created.companyId}`, headers });
+    expect(second.json().members[0].avatar).toBe(avatar);
+    expect(lookups).toBe(1);
+    await server.close();
+  });
+
+  it("records a member with no custom Discord picture and does not look them up again", async () => {
+    const app = tempApp();
+    apps.push(app);
+    primeWork(app.services, GUILD_A, 9, 0);
+    const created = app.services.companies.create({
+      guildId: GUILD_A,
+      founder: { userId: USER_B, username: "ensign", globalName: "Ensign" },
+      name: "Atreides",
+      idempotencyKey: "atreides",
+    });
+    app.services.sessions.create({
+      tokenHash: hash,
+      userId: USER_A,
+      username: "ada",
+      globalName: "Ada",
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      guilds: [{ id: GUILD_A, name: "Alpha", icon: null, owner: false, permissions: "0" }],
+    });
+    let lookups = 0;
+    const server = buildServer({
+      services: app.services,
+      sqlite: app.sqlite,
+      internalToken: "pi-test-token",
+      resolveAdmin: async () => false,
+      lookupUsers: async () => {
+        lookups += 1;
+        return [{ userId: USER_B, username: "ensign", globalName: "Ensign", avatar: null }];
+      },
+    });
+    const headers = { authorization: "Bearer pi-test-token", "x-session-hash": hash };
+    const url = `/v1/guilds/${GUILD_A}/corporations/${created.companyId}`;
+    const first = await server.inject({ method: "GET", url, headers });
+    expect(first.statusCode).toBe(200);
+    expect(first.json().members[0].avatar).toBeNull();
+    expect((app.sqlite.prepare("SELECT avatar FROM discord_users WHERE user_id = ?").get(USER_B) as { avatar: string }).avatar).toBe("");
+    await server.inject({ method: "GET", url, headers });
+    expect(lookups).toBe(1);
+    await server.close();
   });
 });

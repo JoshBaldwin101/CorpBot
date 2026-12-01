@@ -317,7 +317,6 @@ export function CompanyPage() {
     return <StateMessage title="That corporation is not in this server.">{state.error}</StateMessage>;
   }
   const company = state.data;
-  const selfAvatar = discordAvatarUrl(me.user.id, me.user.avatar);
   const slogan = company.intro.trim();
   const status = company.listingStatus === "public" ? "Publicly listed" : "Privately held";
   const memberTotal = company.members.length > 0 ? company.members.length : company.memberCount;
@@ -372,7 +371,7 @@ export function CompanyPage() {
                 <div className="member-main">
                   <Avatar
                     className="avatar"
-                    src={member.userId === me.user.id ? selfAvatar : null}
+                    src={discordAvatarUrl(member.userId, member.avatar ?? (member.userId === me.user.id ? me.user.avatar : null))}
                     label={member.name}
                   />
                   <div className="member-copy">

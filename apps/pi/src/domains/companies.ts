@@ -1,4 +1,4 @@
-import { FOUNDING_SHARES, formatMoney, moneyUnitFor, ownershipPercent } from "@corpbot/shared";
+import { FOUNDING_SHARES, discordAvatarHash, formatMoney, moneyUnitFor, ownershipPercent } from "@corpbot/shared";
 import { createHash } from "node:crypto";
 import type { SqliteDatabase } from "../db/connection.js";
 import { withImmediate } from "../db/tx.js";
@@ -508,10 +508,14 @@ export function createCompanies(sqlite: SqliteDatabase, universe: UniverseDomain
     if (!row || row.status !== "active") throw new AppError("NOT_FOUND", "That corporation is not in this server.", 404);
     const members = sqlite
       .prepare(
-        `SELECT user_id, joined_at FROM company_memberships
-         WHERE guild_id = ? AND company_id = ? AND status = 'active' ORDER BY joined_at LIMIT 50`,
+        `SELECT m.user_id, m.joined_at, u.avatar
+         FROM company_memberships m
+         LEFT JOIN discord_users u ON u.user_id = m.user_id
+         WHERE m.guild_id = ? AND m.company_id = ? AND m.status = 'active'
+         ORDER BY m.joined_at
+         LIMIT 50`,
       )
-      .all(guildId, companyId) as { user_id: string; joined_at: string }[];
+      .all(guildId, companyId) as { user_id: string; joined_at: string; avatar: string | null }[];
     const holdings = sqlite
       .prepare(
         `SELECT holder_type, holder_user_id, holder_company_id, shares
@@ -535,6 +539,7 @@ export function createCompanies(sqlite: SqliteDatabase, universe: UniverseDomain
         userId: member.user_id,
         name: displayUser(sqlite, member.user_id),
         joinedAt: member.joined_at,
+        avatar: discordAvatarHash(member.avatar),
       })),
       holdings: holdings.map((holding) => ({
         holderType: holding.holder_type,

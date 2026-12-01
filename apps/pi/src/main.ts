@@ -1,6 +1,6 @@
-import { REST } from "discord.js";
+import { REST, type Client } from "discord.js";
 import { buildServer } from "./api/server.js";
-import { createDiscordAdminChecker, startBot } from "./bot/client.js";
+import { createDiscordAdminChecker, fetchDiscordProfiles, startBot } from "./bot/client.js";
 import { retireLegacyGuildCommands } from "./bot/legacy-commands.js";
 import { loadConfig } from "./config.js";
 import { openDatabase } from "./db/connection.js";
@@ -16,6 +16,7 @@ const sqlite = openDatabase(config.databasePath);
 migrate(sqlite, config.migrationsDir);
 const services = createServices(sqlite);
 let botReady = false;
+let discord: Client | undefined;
 let forums: ForumAdapter | undefined;
 let publisher: Publisher | undefined;
 const rest = new REST({ version: "10" }).setToken(config.discordBotToken);
@@ -46,6 +47,7 @@ const app = buildServer({
     void publisher?.sweep();
   },
   botStatus: () => (botReady ? "ready" : "connecting"),
+  lookupUsers: (userIds) => (discord ? fetchDiscordProfiles(discord, userIds) : Promise.resolve([])),
   logger: true,
 });
 
@@ -80,6 +82,7 @@ const bot = await startBot({
     void publisher?.sweep();
   },
 });
+discord = bot;
 forums = createDiscordForums(bot);
 publisher = createPublisher(sqlite, forums, { origin: config.publicWebOrigin });
 publisher.resume();

@@ -1,4 +1,4 @@
-import { DEFAULT_GUILD_SETTINGS, parseGuildSettings, parseGuildSettingsPatch, snowflakeSchema, type GuildSettings } from "@corpbot/shared";
+import { DEFAULT_GUILD_SETTINGS, discordAvatarHash, parseGuildSettings, parseGuildSettingsPatch, snowflakeSchema, type GuildSettings } from "@corpbot/shared";
 import { eq } from "drizzle-orm";
 import { drizzle, type BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
 import type { SqliteDatabase } from "../db/connection.js";
@@ -10,6 +10,13 @@ import { newId, nowIso } from "../ids.js";
 export type Orm = BetterSQLite3Database<typeof schema>;
 
 type GuildRow = { guild_id: string; status: "pending_setup" | "active" | "removed"; name: string | null };
+
+export type DiscordProfile = {
+  userId: string;
+  username: string;
+  globalName?: string | null;
+  avatar?: string | null;
+};
 
 export function createUniverse(sqlite: SqliteDatabase) {
   const orm: Orm = drizzle(sqlite, { schema });
@@ -128,12 +135,45 @@ export function createUniverse(sqlite: SqliteDatabase) {
       .run(guildId, walletId(userId), userId);
   }
 
+  function rememberUsers(users: DiscordProfile[]): void {
+    const statement = sqlite.prepare(
+      `INSERT INTO discord_users (user_id, username, global_name, avatar, updated_at)
+       VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(user_id) DO UPDATE SET
+         avatar = CASE WHEN ? = 1 THEN excluded.avatar ELSE discord_users.avatar END,
+         updated_at = excluded.updated_at`,
+    );
+    const timestamp = nowIso();
+    const write = sqlite.transaction((rows: DiscordProfile[]) => {
+      for (const user of rows) {
+        if (!snowflakeSchema.safeParse(user.userId).success || typeof user.username !== "string") continue;
+        const username = user.username.trim().slice(0, 64) || "Member";
+        const globalName = user.globalName?.trim().slice(0, 64) || null;
+        const known = user.avatar !== undefined;
+        statement.run(user.userId, username, globalName, known ? (discordAvatarHash(user.avatar) ?? "") : null, timestamp, known ? 1 : 0);
+      }
+    });
+    write(users);
+  }
+
+  function unknownAvatarIds(userIds: string[]): string[] {
+    const ids = [...new Set(userIds)].filter((userId) => snowflakeSchema.safeParse(userId).success).slice(0, 50);
+    if (ids.length === 0) return [];
+    const rows = sqlite
+      .prepare(`SELECT user_id, avatar FROM discord_users WHERE user_id IN (${ids.map(() => "?").join(",")})`)
+      .all(...ids) as { user_id: string; avatar: string | null }[];
+    const stored = new Map(rows.map((row) => [row.user_id, row.avatar]));
+    return ids.filter((userId) => !stored.has(userId) || stored.get(userId) === null);
+  }
+
   return {
     orm,
     getGuild,
     getSettingsUnlocked,
     ensureUniverseUnlocked,
     ensurePersonUnlocked,
+    rememberUsers,
+    unknownAvatarIds,
     ensureUniverse(guildId: string, name?: string | null) {
       return withImmediate(sqlite, () => ensureUniverseUnlocked(guildId, name));
     },
