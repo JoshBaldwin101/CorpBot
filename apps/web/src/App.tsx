@@ -2,6 +2,7 @@ import { Navigate, Route, Routes, useParams } from "react-router";
 import { Landing } from "./routes/Landing";
 import { DevOverview } from "./routes/dev-overview";
 import { AddServer, Companies, CompanyPage, GuildIndex, Overview, Settings } from "./routes/pages";
+import { Preferences } from "./routes/preferences";
 import { AppShell } from "./routes/shell";
 
 function LegacyCompanies() {
@@ -21,6 +22,7 @@ export function App() {
       {import.meta.env.DEV ? <Route path="/dev/overview" element={<DevOverview />} /> : null}
       <Route path="/app" element={<AppShell />}>
         <Route index element={<GuildIndex />} />
+        <Route path="preferences" element={<Preferences />} />
         <Route path="add-server" element={<AddServer />} />
         <Route path=":guildId" element={<Overview />} />
         <Route path=":guildId/corporations" element={<Companies />} />

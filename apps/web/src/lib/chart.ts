@@ -1,5 +1,6 @@
 export type SeriesPoint = { at: string; value: number };
 export type PlottedPoint = SeriesPoint & { x: number; y: number };
+export type ChartInterpolation = "linear" | "stepped";
 
 export const PAD_X = 2;
 const PAD_Y = 12;
@@ -8,6 +9,7 @@ export function plotSeries(
   points: SeriesPoint[],
   width: number,
   height: number,
+  interpolation: ChartInterpolation = "linear",
 ): { d: string; baselineY: number; points: PlottedPoint[] } | null {
   if (points.length === 0 || width <= 0 || height <= 0) return null;
   const times = points.map((point) => Date.parse(point.at));
@@ -32,7 +34,9 @@ export function plotSeries(
   const first = plotted[0];
   if (!first) return null;
   let d = `M ${first.x} ${first.y}`;
-  for (const point of plotted.slice(1)) d += ` L ${point.x} ${point.y}`;
+  for (const point of plotted.slice(1)) {
+    d += interpolation === "stepped" ? ` H ${point.x} V ${point.y}` : ` L ${point.x} ${point.y}`;
+  }
   return { d, baselineY: first.y, points: plotted };
 }
 

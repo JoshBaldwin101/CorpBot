@@ -13,13 +13,14 @@ const mixed = [
   { at: "2026-11-17T15:00:00.000Z", value: 20 },
 ];
 
-function chart(change: number, points: { at: string; value: number }[]) {
+function chart(change: number, points: { at: string; value: number }[], interpolation?: "linear" | "stepped") {
   return renderToStaticMarkup(
     createElement(BalanceChart, {
       points,
       change,
       formatValue: (value: number) => String(value),
       formatTime: (iso: string) => iso,
+      interpolation,
     }),
   );
 }
@@ -58,5 +59,13 @@ describe("balance chart stroke", () => {
     expect(coords[1]).not.toBe(coords[3]);
     expect(coords[2]).not.toBe(coords[4]);
     expect(coords[3]).not.toBe(coords[5]);
+  });
+
+  it("draws a vertical step when interpolation is stepped", () => {
+    const { d } = line(chart(15, rising, "stepped"));
+    expect(d.startsWith("M ")).toBe(true);
+    expect(d.match(/ H /g)).toHaveLength(1);
+    expect(d.match(/ V /g)).toHaveLength(1);
+    expect(d).not.toMatch(/ L /);
   });
 });

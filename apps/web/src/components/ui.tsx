@@ -30,7 +30,17 @@ export function Delta({ value, unit, symbol }: { value: number; unit: MoneyUnit;
   );
 }
 
-export function Activity({ items, unit, symbol }: { items: LedgerTransactionView[]; unit: MoneyUnit; symbol: string }) {
+export function Activity({
+  items,
+  unit,
+  symbol,
+  hour12 = true,
+}: {
+  items: LedgerTransactionView[];
+  unit: MoneyUnit;
+  symbol: string;
+  hour12?: boolean;
+}) {
   if (items.length === 0) return <p className="muted">No entries yet. /work in Discord is how a balance starts.</p>;
   return (
     <div>
@@ -38,7 +48,7 @@ export function Activity({ items, unit, symbol }: { items: LedgerTransactionView
         <div className="row" key={item.id}>
           <div>
             <strong>{item.label}</strong>
-            <div className="muted">{new Date(item.at).toLocaleString()}</div>
+            <div className="muted">{new Date(item.at).toLocaleString(undefined, { hour12 })}</div>
           </div>
           <Delta value={item.delta} unit={unit} symbol={symbol} />
         </div>
@@ -111,11 +121,13 @@ export function ProfileMenu({
   name,
   username,
   avatarUrl,
+  onPreferences,
   onLogout,
 }: {
   name: string;
   username?: string;
   avatarUrl: string;
+  onPreferences: () => void;
   onLogout: () => void;
 }) {
   const display = name.trim();
@@ -133,6 +145,7 @@ export function ProfileMenu({
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
         <DropdownMenu.Content className="menu" align="end">
+          <DropdownMenu.Item onSelect={onPreferences}>Preferences</DropdownMenu.Item>
           <DropdownMenu.Item onSelect={onLogout}>Sign out</DropdownMenu.Item>
         </DropdownMenu.Content>
       </DropdownMenu.Portal>

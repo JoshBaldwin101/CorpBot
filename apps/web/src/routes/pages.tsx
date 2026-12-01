@@ -36,8 +36,8 @@ import { resolveOverviewAccent, type Accent } from "../lib/trend";
 import { useShell } from "./shell";
 
 export function GuildIndex() {
-  const { guilds, inviteUrl, me } = useShell();
-  const chosen = selectGuild(guilds, { userId: me.user.id, storage: localStorage });
+  const { guilds, inviteUrl, me, preferences } = useShell();
+  const chosen = selectGuild(guilds, { userId: me.user.id, storage: localStorage, defaultGuild: preferences.defaultGuild });
   if (chosen) return <Navigate to={`/app/${chosen.id}`} replace />;
   const canAdd = Boolean(inviteUrl) && guilds.some((guild) => guild.canManage && !guild.botInstalled);
   if (canAdd) {
@@ -113,11 +113,14 @@ export function AddServer() {
 export function Overview() {
   const { guildId = "" } = useParams();
   const navigate = useNavigate();
-  const { guilds, inviteUrl, me, setOverviewAccent } = useShell();
+  const { guilds, inviteUrl, me, preferences, setOverviewAccent } = useShell();
   const guild = guilds.find((item) => item.id === guildId);
-  const [rangeState, setRangeState] = useState<{ guildId: string; range: OverviewRange }>({ guildId, range: "1D" });
-  if (rangeState.guildId !== guildId) setRangeState({ guildId, range: "1D" });
-  const range = rangeState.guildId === guildId ? rangeState.range : "1D";
+  const [rangeState, setRangeState] = useState<{ guildId: string; range: OverviewRange }>({
+    guildId,
+    range: preferences.defaultRange,
+  });
+  if (rangeState.guildId !== guildId) setRangeState({ guildId, range: preferences.defaultRange });
+  const range = rangeState.guildId === guildId ? rangeState.range : preferences.defaultRange;
   const overview = useGet<Overview>(guild?.botInstalled ? `/api/guilds/${guildId}/overview` : null, 15000);
   const history = useGet<OverviewHistory>(guild?.botInstalled ? `/api/guilds/${guildId}/overview/history?range=${range}` : null, 15000);
   const syncedBalance = useRef<number | null>(null);
@@ -212,7 +215,8 @@ export function Overview() {
             points={historyReady.points}
             change={historyReady.change}
             formatValue={money}
-            formatTime={formatChartTime}
+            formatTime={(iso) => formatChartTime(iso, preferences.timeFormat)}
+            interpolation={preferences.chartStyle}
           />
         ) : history.loading ? (
           <div className="skeleton-block" />

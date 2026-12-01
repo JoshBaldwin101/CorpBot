@@ -38,4 +38,21 @@ describe("guild selection", () => {
     rememberGuild("user", "100000000000000001", storage);
     expect(selectGuild(guilds, { userId: "user", storage })?.name).toBe("Beta");
   });
+
+  it("opens a pinned server when it is still installed, and otherwise keeps the last visit", () => {
+    const storage = memory();
+    rememberGuild("user", "100000000000000003", storage);
+    expect(selectGuild(guilds, { userId: "user", storage, defaultGuild: "100000000000000002" })?.name).toBe("Beta");
+    expect(selectGuild(guilds, { userId: "user", storage, defaultGuild: "last" })?.name).toBe("Zeta");
+    expect(selectGuild(guilds, { userId: "user", storage, defaultGuild: "100000000000000001" })?.name).toBe("Zeta");
+    expect(selectGuild(guilds, { userId: "user", storage, defaultGuild: "999" })?.name).toBe("Zeta");
+    expect(
+      selectGuild(guilds, {
+        userId: "user",
+        deepLink: "100000000000000003",
+        storage,
+        defaultGuild: "100000000000000002",
+      })?.name,
+    ).toBe("Zeta");
+  });
 });

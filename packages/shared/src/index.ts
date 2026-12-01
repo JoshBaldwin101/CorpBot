@@ -65,4 +65,4 @@ export {
 } from "./money.js";
 export type { MoneyUnit } from "./money.js";
 export { OVERVIEW_RANGES, formatChartTime, isOverviewRange, rangeWindow } from "./ranges.js";
-export type { OverviewRange, RangeWindow } from "./ranges.js";
+export type { ChartTimeFormat, OverviewRange, RangeWindow } from "./ranges.js";

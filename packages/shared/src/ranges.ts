@@ -40,12 +40,18 @@ export function rangeWindow(range: OverviewRange, asOf: Date): RangeWindow {
   return { range, start: null, end, label: "All-time change", detail: "Available lifetime" };
 }
 
-export function formatChartTime(iso: string): string {
+export type ChartTimeFormat = "12h" | "24h";
+
+export function formatChartTime(iso: string, format: ChartTimeFormat = "12h"): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
-  const hours = String(date.getUTCHours()).padStart(2, "0");
+  const hours = date.getUTCHours();
   const minutes = String(date.getUTCMinutes()).padStart(2, "0");
-  return `${MONTHS[date.getUTCMonth()]} ${date.getUTCDate()}, ${date.getUTCFullYear()}, ${hours}:${minutes} UTC`;
+  const clock =
+    format === "24h"
+      ? `${String(hours).padStart(2, "0")}:${minutes}`
+      : `${hours % 12 || 12}:${minutes} ${hours < 12 ? "AM" : "PM"}`;
+  return `${MONTHS[date.getUTCMonth()]} ${date.getUTCDate()}, ${date.getUTCFullYear()}, ${clock} UTC`;
 }
 
 function addUtcMonths(asOf: Date, months: number): Date {

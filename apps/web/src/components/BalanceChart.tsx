@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { PointerEvent } from "react";
-import { plotSeries, pointerToPoint } from "../lib/chart";
+import { plotSeries, pointerToPoint, type ChartInterpolation } from "../lib/chart";
 
 const VIEW_W = 640;
 const VIEW_H = 260;
@@ -10,13 +10,15 @@ export function BalanceChart({
   change,
   formatValue,
   formatTime,
+  interpolation = "linear",
 }: {
   points: { at: string; value: number }[];
   change: number;
   formatValue: (value: number) => string;
   formatTime: (iso: string) => string;
+  interpolation?: ChartInterpolation;
 }) {
-  const plot = plotSeries(points, VIEW_W, VIEW_H);
+  const plot = plotSeries(points, VIEW_W, VIEW_H, interpolation);
   const [active, setActive] = useState<number | null>(null);
   if (!plot) return null;
   const inspected = active === null ? null : plot.points[active];

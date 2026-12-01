@@ -4,12 +4,15 @@ import { NavLink, Navigate, Outlet, useLocation, useNavigate, useParams } from "
 import { Brand, ProfileMenu, ServerMenu, StateMessage } from "../components/ui";
 import { apiSend, useGet } from "../lib/api";
 import { forgetGuild, rememberGuild } from "../lib/guilds";
+import { DEFAULT_PREFERENCES, loadPreferences, savePreferences, type Preferences } from "../lib/preferences";
 import type { Accent } from "../lib/trend";
 
 type ShellValue = {
   me: Me;
   guilds: GuildSummary[];
   inviteUrl: string | null;
+  preferences: Preferences;
+  setPreferences: (next: Preferences) => void;
   setOverviewAccent: (accent: Accent) => void;
 };
 
@@ -31,7 +34,23 @@ export function AppShell() {
   const { guildId } = useParams();
   const knownGuilds = guilds.data?.guilds;
   const userId = me.data?.user.id;
+  const [preferenceState, setPreferenceState] = useState<{ userId: string; preferences: Preferences } | null>(null);
+  const preferences =
+    userId == null
+      ? DEFAULT_PREFERENCES
+      : preferenceState?.userId === userId
+        ? preferenceState.preferences
+        : loadPreferences(userId, localStorage);
+  if (userId && preferenceState?.userId !== userId) {
+    setPreferenceState({ userId, preferences });
+  }
   const current = knownGuilds?.find((guild) => guild.id === guildId);
+
+  function setPreferences(next: Preferences) {
+    if (!userId) return;
+    savePreferences(userId, next, localStorage);
+    setPreferenceState({ userId, preferences: loadPreferences(userId, localStorage) });
+  }
 
   useEffect(() => {
     if (!guildId || !userId || !knownGuilds) return;
@@ -75,6 +94,8 @@ export function AppShell() {
     me: me.data,
     guilds: guilds.data.guilds,
     inviteUrl: config.data?.inviteUrl ?? null,
+    preferences,
+    setPreferences,
     setOverviewAccent,
   };
   const signedInId = me.data.user.id;
@@ -105,6 +126,7 @@ export function AppShell() {
               name={displayName}
               username={me.data.user.username}
               avatarUrl={discordAvatarUrl(signedInId, me.data.user.avatar)}
+              onPreferences={() => navigate("/app/preferences")}
               onLogout={() => {
                 forgetGuild(signedInId, localStorage);
                 void apiSend("/api/auth/logout", "POST").finally(() => navigate("/"));

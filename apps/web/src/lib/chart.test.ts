@@ -18,6 +18,40 @@ describe("balance chart geometry", () => {
     expect(start && end && end.x !== start.x && end.y < start.y).toBe(true);
   });
 
+  it("holds a value flat, then climbs vertically", () => {
+    const series = [
+      { at: "2026-11-17T00:00:00.000Z", value: 8 },
+      { at: "2026-11-17T15:00:00.000Z", value: 20 },
+    ];
+    const plot = plotSeries(series, 640, 260, "stepped");
+    const linear = plotSeries(series, 640, 260, "linear");
+    const start = plot?.points[0];
+    const end = plot?.points[1];
+    expect(start && end && plot?.d).toBe(`M ${start?.x} ${start?.y} H ${end?.x} V ${end?.y}`);
+    expect(plot?.d).not.toMatch(/ L /);
+    expect(start && end && end.x !== start.x && end.y < start.y).toBe(true);
+    expect(plot?.points).toEqual(linear?.points);
+  });
+
+  it("steps through later points without diagonals", () => {
+    const plot = plotSeries(
+      [
+        { at: "2026-11-17T00:00:00.000Z", value: 8 },
+        { at: "2026-11-17T08:00:00.000Z", value: 20 },
+        { at: "2026-11-17T16:00:00.000Z", value: 12 },
+      ],
+      640,
+      260,
+      "stepped",
+    );
+    expect(plot?.d.startsWith("M ")).toBe(true);
+    expect(plot?.d.match(/ H /g)).toHaveLength(2);
+    expect(plot?.d.match(/ V /g)).toHaveLength(2);
+    expect(plot?.d).not.toMatch(/ L /);
+    const last = plot?.points[2];
+    expect(last && plot?.d.endsWith(`H ${last.x} V ${last.y}`)).toBe(true);
+  });
+
   it("draws a flat line when the period does not move", () => {
     const plot = plotSeries(
       [
@@ -30,6 +64,16 @@ describe("balance chart geometry", () => {
     expect(plot?.d).toContain("H");
     expect(plot?.d).not.toContain("V");
     expect(plot?.points).toHaveLength(2);
+    const stepped = plotSeries(
+      [
+        { at: "2026-11-17T15:00:00.000Z", value: 10 },
+        { at: "2026-11-17T15:00:00.000Z", value: 10 },
+      ],
+      100,
+      40,
+      "stepped",
+    );
+    expect(stepped?.d).toBe(plot?.d);
   });
 
   it("picks the nearest inspected point", () => {

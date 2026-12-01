@@ -78,6 +78,7 @@ export function DevOverview() {
               change={15}
               formatValue={money}
               formatTime={formatChartTime}
+              interpolation="linear"
             />
           </div>
           <div className="overview-ranges">

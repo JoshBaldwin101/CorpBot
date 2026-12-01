@@ -39,12 +39,16 @@ export function forgetGuild(userId: string, storage: GuildStorage): void {
 
 export function selectGuild<T extends SelectableGuild>(
   guilds: T[],
-  options: { userId: string; deepLink?: string | null; storage: GuildStorage },
+  options: { userId: string; deepLink?: string | null; storage: GuildStorage; defaultGuild?: string | null },
 ): T | null {
   const installed = installedGuilds(guilds);
   if (options.deepLink) {
     const linked = installed.find((guild) => guild.id === options.deepLink);
     if (linked) return linked;
+  }
+  if (options.defaultGuild && options.defaultGuild !== "last") {
+    const preferred = installed.find((guild) => guild.id === options.defaultGuild);
+    if (preferred) return preferred;
   }
   const remembered = installed.find((guild) => guild.id === options.storage.getItem(storageKey(options.userId)));
   return remembered ?? installed[0] ?? null;

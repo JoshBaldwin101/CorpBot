@@ -25,7 +25,13 @@ describe("overview ranges", () => {
   });
 
   it("labels chart instants in UTC", () => {
-    expect(formatChartTime("2026-11-17T15:04:00.000Z")).toBe("Nov 17, 2026, 15:04 UTC");
+    expect(formatChartTime("2026-11-17T15:04:00.000Z")).toBe("Nov 17, 2026, 3:04 PM UTC");
+    expect(formatChartTime("2026-11-17T15:04:00.000Z", "24h")).toBe("Nov 17, 2026, 15:04 UTC");
+    expect(formatChartTime("2026-11-17T00:00:00.000Z")).toBe("Nov 17, 2026, 12:00 AM UTC");
+    expect(formatChartTime("2026-11-17T00:05:00.000Z")).toBe("Nov 17, 2026, 12:05 AM UTC");
+    expect(formatChartTime("2026-11-17T12:00:00.000Z")).toBe("Nov 17, 2026, 12:00 PM UTC");
+    expect(formatChartTime("2026-11-17T12:30:00.000Z", "24h")).toBe("Nov 17, 2026, 12:30 UTC");
+    expect(formatChartTime("not-a-date")).toBe("not-a-date");
   });
 
   it("keeps the opening and closing points when a series is bounded", () => {
