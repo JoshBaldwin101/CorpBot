@@ -68,7 +68,7 @@ export function createEconomy(sqlite: SqliteDatabase, universe: UniverseDomain) 
         .get(input.guildId, input.idempotencyKey) as { payload_hash: string; result_json: string } | undefined;
       if (ledgerReplay) {
         if (ledgerReplay.payload_hash !== hash) {
-          throw new AppError("CONFLICT", "That request was already used for a different action.", 409);
+          throw new AppError("CONFLICT", "That was already used for something else. Nothing new was changed.", 409);
         }
         return JSON.parse(ledgerReplay.result_json) as WorkResult;
       }

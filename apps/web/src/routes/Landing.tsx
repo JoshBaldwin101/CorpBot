@@ -7,7 +7,7 @@ import { useGet } from "../lib/api";
 
 const errors: Record<string, string> = {
   signin: "Discord did not finish signing you in.",
-  upstream: "The ledger could not open a session. Nothing was saved.",
+  upstream: "Sign-in couldn't be completed. Nothing was saved.",
   session: "Sign in again to continue.",
 };
 

@@ -18,7 +18,7 @@ export function readLedgerReplay(
     .get(guildId, idempotencyKey) as Stored | undefined;
   if (!row) return undefined;
   if (row.payload_hash !== payloadHash) {
-    throw new AppError("CONFLICT", "That request was already used for a different action.", 409);
+    throw new AppError("CONFLICT", "That was already used for something else. Nothing new was changed.", 409);
   }
   return JSON.parse(row.result_json) as LedgerResult;
 }
@@ -34,7 +34,7 @@ export function readReceiptReplay(
     .get(guildId, idempotencyKey) as Stored | undefined;
   if (!row) return undefined;
   if (row.payload_hash !== payloadHash) {
-    throw new AppError("CONFLICT", "That request was already used for a different action.", 409);
+    throw new AppError("CONFLICT", "That was already used for something else. Nothing new was changed.", 409);
   }
   return JSON.parse(row.result_json) as LedgerResult;
 }
@@ -81,7 +81,7 @@ export function postBalanced(
 
   const sum = input.entries.reduce((total, entry) => total + entry.delta, 0);
   if (input.entries.length === 0 || sum !== 0 || input.entries.some((entry) => entry.delta === 0 || !Number.isSafeInteger(entry.delta))) {
-    throw new AppError("INVALID", "That posting is not balanced.", 422);
+    throw new AppError("INVALID", "That couldn't be completed. Nothing was changed.", 422);
   }
 
   const update = sqlite.prepare(

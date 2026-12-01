@@ -36,7 +36,7 @@ export function createUniverse(sqlite: SqliteDatabase) {
 
   function requireGuildId(guildId: string): void {
     if (!snowflakeSchema.safeParse(guildId).success) {
-      throw new AppError("INVALID", "That server id is not valid.", 422);
+      throw new AppError("INVALID", "That server isn't available.", 422);
     }
   }
 
@@ -122,7 +122,7 @@ export function createUniverse(sqlite: SqliteDatabase) {
 
   function ensurePersonUnlocked(guildId: string, userId: string, username: string, globalName?: string | null): void {
     if (!snowflakeSchema.safeParse(userId).success) {
-      throw new AppError("INVALID", "That user id is not valid.", 422);
+      throw new AppError("INVALID", "That account isn't available.", 422);
     }
     const timestamp = nowIso();
     sqlite

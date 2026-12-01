@@ -94,7 +94,9 @@ export function createPayments(sqlite: SqliteDatabase, universe: UniverseDomain)
     return withImmediate(sqlite, () => {
       const existing = intentByKey(input.guildId, input.idempotencyKey);
       if (existing) {
-        if (existing.payload_hash !== hash) throw new AppError("CONFLICT", "That request was already used for a different action.", 409);
+        if (existing.payload_hash !== hash) {
+          throw new AppError("CONFLICT", "That was already used for something else. Nothing new was changed.", 409);
+        }
         return replayIntent(existing, now);
       }
       const ledger = readLedgerReplay(sqlite, input.guildId, input.idempotencyKey, hash);
@@ -151,7 +153,9 @@ export function createPayments(sqlite: SqliteDatabase, universe: UniverseDomain)
       } catch (error) {
         if (!isConstraint(error)) throw error;
         const raced = intentByKey(input.guildId, input.idempotencyKey);
-        if (!raced || raced.payload_hash !== hash) throw new AppError("CONFLICT", "That request was already used for a different action.", 409);
+        if (!raced || raced.payload_hash !== hash) {
+          throw new AppError("CONFLICT", "That was already used for something else. Nothing new was changed.", 409);
+        }
         return replayIntent(raced, now);
       }
       return {

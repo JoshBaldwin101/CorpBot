@@ -73,7 +73,7 @@ export function createDiscordForums(client: Client): ForumAdapter {
           reason: "CorpBot corporation listing",
         });
         const starter = await thread.fetchStarterMessage();
-        if (!starter) throw new ForumError("ambiguous", "Discord did not confirm the corporation post.");
+        if (!starter) throw new ForumError("ambiguous", "The forum post couldn't be matched. Link the existing post or retry.");
         return { threadId: thread.id, messageId: starter.id };
       } catch (error) {
         if (error instanceof ForumError) throw error;
@@ -174,10 +174,12 @@ function mapDiscordError(error: unknown, during: "create" | "edit" | "missing"):
   }
   if (text.includes("locked") || code === 160005) return new ForumError("locked", "That corporation thread is locked.");
   if (text.includes("timeout") || text.includes("aborted") || text.includes("timed out")) {
-    return new ForumError("timeout", "Discord did not answer.");
+    return new ForumError("timeout", "Discord didn't respond. It will be tried again.");
   }
-  if (during === "create" && text.includes("unknown")) return new ForumError("ambiguous", "Discord did not confirm the corporation post.");
-  return new ForumError("unavailable", "Discord did not accept the corporation post.");
+  if (during === "create" && text.includes("unknown")) {
+    return new ForumError("ambiguous", "The forum post couldn't be matched. Link the existing post or retry.");
+  }
+  return new ForumError("unavailable", "Discord didn't accept the post. It will be tried again.");
 }
 
 export type { ForumPostRef };

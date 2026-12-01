@@ -194,7 +194,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     const body = parseBody(publicationBody, request.body);
     if (body.action === "link") {
       if (!body.threadId || !body.messageId) throw new AppError("INVALID", "Name the thread and the starter message.", 422);
-      if (!deps.forums) throw new AppError("UNAVAILABLE", "Forum checks are unavailable.", 503);
+      if (!deps.forums) throw new AppError("UNAVAILABLE", "CorpBot can't reach Discord right now.", 503);
       const settings = deps.services.universe.getSettings(guildId);
       const thread = await deps.forums.inspectThread(body.threadId);
       const starter = await deps.forums.readStarter(body.threadId, body.messageId);
@@ -353,7 +353,7 @@ async function assertForumChange(deps: ServerDeps, guildId: string, patch: Recor
   if (!Object.prototype.hasOwnProperty.call(patch, "forumChannelId") || patch.forumChannelId === null) return;
   const forumId = snowflakeSchema.safeParse(patch.forumChannelId);
   if (!forumId.success) throw new AppError("INVALID", "That forum is not in this server.", 422);
-  if (!deps.forums) throw new AppError("UNAVAILABLE", "Forum checks are unavailable.", 503);
+  if (!deps.forums) throw new AppError("UNAVAILABLE", "CorpBot can't reach Discord right now.", 503);
   const forum = await deps.forums.getForum(guildId, forumId.data);
   const blocker = forumBlocker(forum, guildId);
   if (blocker) throw new AppError("INVALID", blocker, 422);

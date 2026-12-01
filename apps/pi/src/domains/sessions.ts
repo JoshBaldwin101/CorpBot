@@ -62,8 +62,8 @@ export function createSessions(sqlite: SqliteDatabase, universe: UniverseDomain)
       expiresAt: string;
       guilds: SessionGuild[];
     }): SessionView {
-      if (!/^[a-f0-9]{64}$/.test(input.tokenHash)) throw new AppError("INVALID", "That session is not valid.", 422);
-      if (!snowflakeSchema.safeParse(input.userId).success) throw new AppError("INVALID", "That user id is not valid.", 422);
+      if (!/^[a-f0-9]{64}$/.test(input.tokenHash)) throw new AppError("INVALID", "Sign in again.", 422);
+      if (!snowflakeSchema.safeParse(input.userId).success) throw new AppError("INVALID", "Sign in again.", 422);
       const guilds = input.guilds.filter((guild) => snowflakeSchema.safeParse(guild.id).success).slice(0, 200);
       const timestamp = nowIso();
       const avatarKnown = input.avatar !== undefined;

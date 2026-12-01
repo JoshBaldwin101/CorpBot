@@ -84,7 +84,7 @@ export function createPublisher(sqlite: SqliteDatabase, forums: ForumAdapter, op
       if (snapshot.mode === "reconcile") {
         const found = await forums.findByProfile(snapshot.forumChannelId, profileUrl(options.origin, guildId, companyId));
         if (found === "unknown") {
-          repair(snapshot, "ambiguous", "CorpBot could not tell whether the forum post already exists. Link the existing post or retry.");
+          repair(snapshot, "ambiguous", "The forum post couldn't be matched. Link the existing post or retry.");
           return;
         }
         if (!found) {
@@ -274,7 +274,7 @@ function logoFile(bytes: Buffer | null, contentType: string | null): ForumMessag
   }
 
   function fail(snapshot: Snapshot, error: unknown): void {
-    const forumError = error instanceof ForumError ? error : new ForumError("unavailable", "Discord did not accept the corporation post.");
+    const forumError = error instanceof ForumError ? error : new ForumError("unavailable", "Discord didn't accept the post. It will be tried again.");
     if (forumError.code === "forbidden" || forumError.code === "missing" || forumError.code === "locked" || forumError.code === "ambiguous") {
       repair(snapshot, forumError.code, forumError.message);
       return;
@@ -282,7 +282,7 @@ function logoFile(bytes: Buffer | null, contentType: string | null): ForumMessag
     if (!snapshot.threadId && snapshot.mode !== "edit") {
       release(snapshot, "reconciling", {
         code: forumError.code,
-        message: "Discord did not confirm the post. CorpBot will look for it before trying again.",
+        message: "Discord didn't confirm the post. It will be tried again.",
       });
       return;
     }

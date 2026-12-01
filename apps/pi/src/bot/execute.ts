@@ -157,7 +157,7 @@ function runCorporation(services: Services, call: SlashCall, guildId: string): s
   if (sub === "profile-publish") {
     if (!company) throw new AppError("INVALID", "Name the corporation.", 422);
     const published = services.companies.requestPublish({ guildId, actorUserId: call.user.userId, company, asAdmin: false });
-    return `${published.name} is queued for the server forum.`;
+    return `${published.name} will be posted in the server forum.`;
   }
   if (!company) throw new AppError("INVALID", "Name the corporation.", 422);
   if (sub === "info") {

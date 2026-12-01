@@ -28,7 +28,7 @@ const app = buildServer({
   forums: {
     listForums: (guildId) => forums?.listForums(guildId) ?? Promise.resolve([]),
     getForum: (guildId, channelId) => {
-      if (!forums) return Promise.reject(new AppError("UNAVAILABLE", "Forum checks are unavailable.", 503));
+      if (!forums) return Promise.reject(new AppError("UNAVAILABLE", "CorpBot can't reach Discord right now.", 503));
       return forums.getForum(guildId, channelId);
     },
     createPost: (forumId, message) => {

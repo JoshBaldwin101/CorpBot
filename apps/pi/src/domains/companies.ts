@@ -249,7 +249,9 @@ export function createCompanies(sqlite: SqliteDatabase, universe: UniverseDomain
           companyId,
         ) as { shares: number }
       ).shares;
-      if (issued !== FOUNDING_SHARES || held !== FOUNDING_SHARES) throw new AppError("INVALID", "Share issuance did not balance.", 422);
+      if (issued !== FOUNDING_SHARES || held !== FOUNDING_SHARES) {
+        throw new AppError("INVALID", "The corporation could not be created. Nothing was charged.", 422);
+      }
       const wallet = walletId(input.founder.userId);
       const total = fee + deposit;
       if (total > 0) {

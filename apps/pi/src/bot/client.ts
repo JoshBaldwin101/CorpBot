@@ -374,9 +374,12 @@ async function replyToButton(interaction: ButtonInteraction, services: Services,
       draftId: parsed.draftId,
       quoteHash: parsed.quoteHash,
     });
-    const link = created.publication === "pending" ? "The forum post is on its way." : `Profile: ${origin}${created.profilePath}`;
+    const publication =
+      created.publication === "pending"
+        ? "The forum post is on its way."
+        : `Profile: ${origin}${created.profilePath} The forum post waits until a forum is set.`;
     await interaction.update({
-      content: `${created.name} is incorporated. You hold ${created.founderShares} of ${created.issuedShares} common shares. ${link} Publication: ${created.publication === "pending" ? "queued" : "off until a forum is set"}.`,
+      content: `${created.name} is incorporated. You hold ${created.founderShares} of ${created.issuedShares} common shares. ${publication}`,
       components: [],
     });
   } catch (error) {

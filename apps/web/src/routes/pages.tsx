@@ -55,7 +55,7 @@ export function GuildIndex() {
     <section className="narrow">
       <StateMessage title={guilds.length === 0 ? "No servers yet." : "A server admin can install CorpBot."}>
         {guilds.length === 0
-          ? "Discord did not return a server for this account."
+          ? "This account isn't in any servers."
           : "You can open an overview here after CorpBot is in a server you belong to."}
       </StateMessage>
     </section>
@@ -90,7 +90,7 @@ export function AddServer() {
       {!inviteUrl ? (
         <StateMessage title="The install link isn't available.">A server admin can add CorpBot from Discord.</StateMessage>
       ) : pending.length === 0 ? (
-        <p className="muted">Every server you can manage already has CorpBot, or Discord didn't return one.</p>
+        <p className="muted">Every server you can manage already has CorpBot.</p>
       ) : (
         pending.map((guild) => (
           <a key={guild.id} className="row" href={withGuildInvite(inviteUrl, guild.id)} target="_blank" rel="noopener noreferrer">
@@ -163,7 +163,7 @@ export function Overview() {
 
   if (!guild) {
     return (
-      <StateMessage title="That server is not in this session.">
+      <StateMessage title="That server isn't on this account.">
         <Link to="/app">Choose a server</Link>
       </StateMessage>
     );
@@ -528,7 +528,7 @@ export function Settings() {
 
 function memberNameHint(style: GuildSettings["memberName"]): string {
   if (style === "nickname") {
-    return "The nickname set in this server. Someone without one is shown by their display name. Opening a corporation asks Discord for the current nicknames.";
+    return "The nickname set in this server. Someone without one is shown by their display name.";
   }
   if (style === "username") return "The unique account username. It is the same in every server.";
   return "Discord's display name, the name on their account. The username is used when they have not set one.";
@@ -589,7 +589,7 @@ function Publications({ guildId }: { guildId: string }) {
   return (
     <div>
       <h2 className="section">Forum listings</h2>
-      <p className="muted">Changing the forum applies to future posts. A deleted or locked thread needs an explicit repair.</p>
+      <p className="muted">Changing the forum applies to future posts. A deleted or locked thread has to be retried or linked.</p>
       {parsed.publications.map((item) => (
         <div className="row" key={item.companyId}>
           <div>
@@ -609,10 +609,10 @@ function Publications({ guildId }: { guildId: string }) {
                   action: item.state === "not_published" ? "publish" : "retry",
                 })
                   .then(() => {
-                    setNote(`${item.name} is queued.`);
+                    setNote(`${item.name} will be posted.`);
                     state.reload();
                   })
-                  .catch((error: unknown) => setNote(error instanceof Error ? error.message : "Not queued."));
+                  .catch((error: unknown) => setNote(error instanceof Error ? error.message : "That wasn't posted."));
               }}
             >
               {item.state === "not_published" ? "Publish" : "Retry"}
@@ -681,8 +681,8 @@ function initials(name: string): string {
 
 function publicationLabel(state: string | null): string {
   if (state === "published") return "Posted in the server forum.";
-  if (state === "pending" || state === "publishing") return "Discord publication is queued.";
-  if (state === "reconciling") return "CorpBot is checking whether the forum post already exists.";
+  if (state === "pending" || state === "publishing") return "The forum post is on its way.";
+  if (state === "reconciling") return "Still posting to the forum.";
   if (state === "repair_required") return "The forum listing needs an admin to retry or link the existing post.";
   return "Discord publication is off.";
 }
