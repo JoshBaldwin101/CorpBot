@@ -28,6 +28,15 @@ describe("guild settings", () => {
     expect(parseGuildSettings({ ...DEFAULT_GUILD_SETTINGS, corporationCap: 1.5 }).ok).toBe(false);
   });
 
+  it("defaults member names to the Discord display name and rejects an unknown style", () => {
+    expect(DEFAULT_GUILD_SETTINGS.memberName).toBe("display_name");
+    expect(parseGuildSettings({ ...DEFAULT_GUILD_SETTINGS, memberName: "nickname" }).ok).toBe(true);
+    expect(parseGuildSettings({ ...DEFAULT_GUILD_SETTINGS, memberName: "username" }).ok).toBe(true);
+    const rejected = parseGuildSettings({ ...DEFAULT_GUILD_SETTINGS, memberName: "handle" });
+    expect(rejected.ok).toBe(false);
+    if (!rejected.ok) expect(rejected.message).toBe("Choose a display name, a server nickname, or a username.");
+  });
+
   it("allows a zero cooldown and merges a partial patch", () => {
     const parsed = parseGuildSettingsPatch(DEFAULT_GUILD_SETTINGS, { workCooldownSeconds: 0, workMin: 1, workMax: 1 });
     expect(parsed.ok).toBe(true);

@@ -161,4 +161,61 @@ describe("pi api", () => {
     expect(lookups).toBe(1);
     await server.close();
   });
+
+  it("names members from the guild preference", async () => {
+    const app = tempApp();
+    apps.push(app);
+    primeWork(app.services, GUILD_A, 9, 0);
+    const created = app.services.companies.create({
+      guildId: GUILD_A,
+      founder: { userId: USER_B, username: "ensign", globalName: "Ensign" },
+      name: "Atreides",
+      idempotencyKey: "atreides-names",
+    });
+    app.services.sessions.create({
+      tokenHash: hash,
+      userId: USER_A,
+      username: "ada",
+      globalName: "Ada",
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      guilds: [{ id: GUILD_A, name: "Alpha", icon: null, owner: false, permissions: "0" }],
+    });
+    let nicknameLookups = 0;
+    const server = buildServer({
+      services: app.services,
+      sqlite: app.sqlite,
+      internalToken: "pi-test-token",
+      resolveAdmin: async () => false,
+      lookupUsers: async () => [],
+      lookupNicknames: async (guildId, userIds) => {
+        nicknameLookups += 1;
+        expect(guildId).toBe(GUILD_A);
+        expect(userIds).toContain(USER_B);
+        return [{ userId: USER_B, nickname: nicknameLookups === 1 ? "Duke" : null }];
+      },
+    });
+    const headers = { authorization: "Bearer pi-test-token", "x-session-hash": hash };
+    const url = `/v1/guilds/${GUILD_A}/corporations/${created.companyId}`;
+    const displayName = await server.inject({ method: "GET", url, headers });
+    expect(displayName.json().members[0].name).toBe("Ensign");
+    expect(displayName.json().ceoName).toBe("Ensign");
+    expect(nicknameLookups).toBe(0);
+
+    app.services.universe.updateSettings(GUILD_A, USER_A, { memberName: "username" });
+    const username = await server.inject({ method: "GET", url, headers });
+    expect(username.json().members[0].name).toBe("ensign");
+    expect(username.json().founderName).toBe("ensign");
+    expect(nicknameLookups).toBe(0);
+
+    app.services.universe.updateSettings(GUILD_A, USER_A, { memberName: "nickname" });
+    const nickname = await server.inject({ method: "GET", url, headers });
+    expect(nickname.json().members[0].name).toBe("Duke");
+    expect(nickname.json().ceoName).toBe("Duke");
+    expect(nicknameLookups).toBe(1);
+
+    const cleared = await server.inject({ method: "GET", url, headers });
+    expect(cleared.json().members[0].name).toBe("Ensign");
+    expect(nicknameLookups).toBe(2);
+    await server.close();
+  });
 });

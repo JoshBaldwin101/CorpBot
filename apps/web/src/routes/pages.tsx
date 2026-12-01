@@ -490,6 +490,20 @@ export function Settings() {
           <span>New corporations stop once this many exist. Lowering the cap leaves the ones already open until the total falls under it.</span>
         </label>
         <ForumField guildId={guildId} value={form.forumChannelId} onChange={(forumChannelId) => setForm({ ...form, forumChannelId })} />
+        <h2 className="section">Names</h2>
+        <p className="lede">How members are named on corporation pages in this server.</p>
+        <label className="field">
+          <span>Member name</span>
+          <select
+            value={form.memberName}
+            onChange={(event) => setForm({ ...form, memberName: event.target.value as GuildSettings["memberName"] })}
+          >
+            <option value="display_name">Display name</option>
+            <option value="nickname">Server nickname</option>
+            <option value="username">Username</option>
+          </select>
+          <span>{memberNameHint(form.memberName)}</span>
+        </label>
         <label className="field check">
           <input type="checkbox" checked={form.workEnabled} onChange={(event) => setForm({ ...form, workEnabled: event.target.checked })} />
           <span>Work enabled</span>
@@ -510,6 +524,14 @@ export function Settings() {
       <Publications guildId={guildId} />
     </section>
   );
+}
+
+function memberNameHint(style: GuildSettings["memberName"]): string {
+  if (style === "nickname") {
+    return "The nickname set in this server. Someone without one is shown by their display name. Opening a corporation asks Discord for the current nicknames.";
+  }
+  if (style === "username") return "The unique account username. It is the same in every server.";
+  return "Discord's display name, the name on their account. The username is used when they have not set one.";
 }
 
 function ForumField({ guildId, value, onChange }: { guildId: string; value: string | null; onChange: (value: string | null) => void }) {

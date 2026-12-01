@@ -1,4 +1,12 @@
-import { DEFAULT_GUILD_SETTINGS, discordAvatarHash, parseGuildSettings, parseGuildSettingsPatch, snowflakeSchema, type GuildSettings } from "@corpbot/shared";
+import {
+  DEFAULT_GUILD_SETTINGS,
+  discordAvatarHash,
+  parseGuildSettings,
+  parseGuildSettingsPatch,
+  snowflakeSchema,
+  type GuildSettings,
+  type MemberNameStyle,
+} from "@corpbot/shared";
 import { eq } from "drizzle-orm";
 import { drizzle, type BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
 import type { SqliteDatabase } from "../db/connection.js";
@@ -16,6 +24,11 @@ export type DiscordProfile = {
   username: string;
   globalName?: string | null;
   avatar?: string | null;
+};
+
+export type GuildNickname = {
+  userId: string;
+  nickname: string | null;
 };
 
 export function createUniverse(sqlite: SqliteDatabase) {
@@ -45,6 +58,7 @@ export function createUniverse(sqlite: SqliteDatabase) {
       minStartingCapital: row.minStartingCapital,
       corporationCap: row.corporationCap,
       forumChannelId: row.forumChannelId,
+      memberName: row.memberName as GuildSettings["memberName"],
     });
     if (!parsed.ok) throw new AppError("INVALID", parsed.message, 422);
     return parsed.value;
@@ -69,8 +83,8 @@ export function createUniverse(sqlite: SqliteDatabase) {
         .prepare(
           `INSERT INTO guild_settings (
             guild_id, work_enabled, work_min, work_max, work_cooldown_seconds, transfers_enabled, companies_enabled,
-            currency_name, currency_symbol, filing_fee, min_starting_capital, corporation_cap, forum_channel_id, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            currency_name, currency_symbol, filing_fee, min_starting_capital, corporation_cap, forum_channel_id, member_name, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           guildId,
@@ -86,6 +100,7 @@ export function createUniverse(sqlite: SqliteDatabase) {
           defaults.minStartingCapital,
           defaults.corporationCap,
           defaults.forumChannelId,
+          defaults.memberName,
           timestamp,
         );
       const insertAccount = sqlite.prepare(
@@ -166,6 +181,18 @@ export function createUniverse(sqlite: SqliteDatabase) {
     return ids.filter((userId) => !stored.has(userId) || stored.get(userId) === null);
   }
 
+  function rememberNicknames(guildId: string, rows: GuildNickname[]): void {
+    if (!snowflakeSchema.safeParse(guildId).success) return;
+    const statement = sqlite.prepare("UPDATE universe_members SET nickname = ? WHERE guild_id = ? AND user_id = ?");
+    const write = sqlite.transaction((items: GuildNickname[]) => {
+      for (const row of items) {
+        if (!snowflakeSchema.safeParse(row.userId).success) continue;
+        statement.run(cleanNickname(row.nickname), guildId, row.userId);
+      }
+    });
+    write(rows);
+  }
+
   return {
     orm,
     getGuild,
@@ -173,6 +200,7 @@ export function createUniverse(sqlite: SqliteDatabase) {
     ensureUniverseUnlocked,
     ensurePersonUnlocked,
     rememberUsers,
+    rememberNicknames,
     unknownAvatarIds,
     ensureUniverse(guildId: string, name?: string | null) {
       return withImmediate(sqlite, () => ensureUniverseUnlocked(guildId, name));
@@ -203,7 +231,7 @@ export function createUniverse(sqlite: SqliteDatabase) {
             `UPDATE guild_settings SET
               work_enabled = ?, work_min = ?, work_max = ?, work_cooldown_seconds = ?,
               transfers_enabled = ?, companies_enabled = ?, currency_name = ?, currency_symbol = ?,
-              filing_fee = ?, min_starting_capital = ?, corporation_cap = ?, forum_channel_id = ?, updated_at = ?
+              filing_fee = ?, min_starting_capital = ?, corporation_cap = ?, forum_channel_id = ?, member_name = ?, updated_at = ?
              WHERE guild_id = ?`,
           )
           .run(
@@ -219,6 +247,7 @@ export function createUniverse(sqlite: SqliteDatabase) {
             next.minStartingCapital,
             next.corporationCap,
             next.forumChannelId,
+            next.memberName,
             timestamp,
             guildId,
           );
@@ -241,9 +270,39 @@ export function walletId(userId: string): string {
   return `w${userId}`;
 }
 
-export function displayUser(sqlite: SqliteDatabase, userId: string): string {
-  const row = sqlite
-    .prepare("SELECT username, global_name FROM discord_users WHERE user_id = ?")
-    .get(userId) as { username: string | null; global_name: string | null } | undefined;
-  return row?.global_name || row?.username || "Member";
+type StoredName = { username: string | null; global_name: string | null; nickname: string | null };
+
+export function displayUser(sqlite: SqliteDatabase, userId: string, scope?: { guildId: string; style?: MemberNameStyle }): string {
+  const style = scope?.style ?? (scope ? storedMemberName(sqlite, scope.guildId) : "display_name");
+  const row = scope
+    ? (sqlite
+        .prepare(
+          `SELECT u.username AS username, u.global_name AS global_name, m.nickname AS nickname
+           FROM discord_users u
+           LEFT JOIN universe_members m ON m.user_id = u.user_id AND m.guild_id = ?
+           WHERE u.user_id = ?`,
+        )
+        .get(scope.guildId, userId) as StoredName | undefined)
+    : (sqlite.prepare("SELECT username, global_name, NULL AS nickname FROM discord_users WHERE user_id = ?").get(userId) as StoredName | undefined);
+  return formatStoredName(row, style);
+}
+
+function storedMemberName(sqlite: SqliteDatabase, guildId: string): MemberNameStyle {
+  const row = sqlite.prepare("SELECT member_name FROM guild_settings WHERE guild_id = ?").get(guildId) as { member_name: string } | undefined;
+  if (row?.member_name === "nickname" || row?.member_name === "username") return row.member_name;
+  return "display_name";
+}
+
+function formatStoredName(row: StoredName | undefined, style: MemberNameStyle): string {
+  const username = row?.username?.trim() || "";
+  const displayName = row?.global_name?.trim() || "";
+  const nickname = row?.nickname?.trim() || "";
+  if (style === "username") return username || "Member";
+  if (style === "nickname") return nickname || displayName || username || "Member";
+  return displayName || username || "Member";
+}
+
+function cleanNickname(value: string | null): string | null {
+  const trimmed = value?.trim().slice(0, 32) ?? "";
+  return trimmed || null;
 }

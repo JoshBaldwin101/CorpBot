@@ -104,6 +104,11 @@ export function assertCompanyName(name: string): string {
 }
 
 export function createCompanies(sqlite: SqliteDatabase, universe: UniverseDomain) {
+  function nameOf(guildId: string): (userId: string) => string {
+    const style = universe.getSettings(guildId).memberName;
+    return (userId) => displayUser(sqlite, userId, { guildId, style });
+  }
+
   function resolve(guildId: string, nameOrId: string): CompanyRow {
     const trimmed = nameOrId.trim().replace(/\s+/g, " ");
     const byId = sqlite.prepare("SELECT * FROM companies WHERE guild_id = ? AND id = ?").get(guildId, trimmed) as CompanyRow | undefined;
@@ -500,7 +505,8 @@ export function createCompanies(sqlite: SqliteDatabase, universe: UniverseDomain
       founder_user_id: string;
       listing_status: string;
     }[];
-    return rows.map((row) => summarize(guildId, row, viewerUserId));
+    const label = nameOf(guildId);
+    return rows.map((row) => summarize(guildId, row, viewerUserId, label));
   }
 
   function detail(guildId: string, companyId: string, viewerUserId: string) {
@@ -530,14 +536,15 @@ export function createCompanies(sqlite: SqliteDatabase, universe: UniverseDomain
     const issued = sqlite
       .prepare("SELECT issued FROM company_share_classes WHERE guild_id = ? AND company_id = ? AND class_name = 'common'")
       .get(guildId, companyId) as { issued: number } | undefined;
+    const label = nameOf(guildId);
     return {
-      ...summarize(guildId, row, viewerUserId),
+      ...summarize(guildId, row, viewerUserId, label),
       founderUserId: row.founder_user_id,
-      founderName: displayUser(sqlite, row.founder_user_id),
+      founderName: label(row.founder_user_id),
       issuedShares: issued?.issued ?? 0,
       members: members.map((member) => ({
         userId: member.user_id,
-        name: displayUser(sqlite, member.user_id),
+        name: label(member.user_id),
         joinedAt: member.joined_at,
         avatar: discordAvatarHash(member.avatar),
       })),
@@ -545,9 +552,7 @@ export function createCompanies(sqlite: SqliteDatabase, universe: UniverseDomain
         holderType: holding.holder_type,
         holderId: holding.holder_user_id ?? holding.holder_company_id ?? "",
         holderName:
-          holding.holder_type === "user"
-            ? displayUser(sqlite, holding.holder_user_id ?? "")
-            : companyName(guildId, holding.holder_company_id ?? ""),
+          holding.holder_type === "user" ? label(holding.holder_user_id ?? "") : companyName(guildId, holding.holder_company_id ?? ""),
         shares: holding.shares,
       })),
     };
@@ -571,12 +576,13 @@ export function createCompanies(sqlite: SqliteDatabase, universe: UniverseDomain
          ORDER BY joined_at LIMIT ? OFFSET ?`,
       )
       .all(guildId, company.id, size, (safePage - 1) * size) as { user_id: string; joined_at: string }[];
+    const label = nameOf(guildId);
     return {
       companyId: company.id,
       name: company.name,
       page: safePage,
       pageCount: Math.max(1, Math.ceil(total / size)),
-      members: rows.map((row) => ({ userId: row.user_id, name: displayUser(sqlite, row.user_id), joinedAt: row.joined_at })),
+      members: rows.map((row) => ({ userId: row.user_id, name: label(row.user_id), joinedAt: row.joined_at })),
     };
   }
 
@@ -584,6 +590,7 @@ export function createCompanies(sqlite: SqliteDatabase, universe: UniverseDomain
     guildId: string,
     row: { id: string; name: string; ceo_user_id: string; founder_user_id: string; listing_status?: string },
     viewerUserId: string,
+    label: (userId: string) => string,
   ) {
     const treasury = sqlite
       .prepare("SELECT balance FROM accounts WHERE guild_id = ? AND id = ?")
@@ -610,7 +617,7 @@ export function createCompanies(sqlite: SqliteDatabase, universe: UniverseDomain
       id: row.id,
       name: row.name,
       ceoUserId: row.ceo_user_id,
-      ceoName: displayUser(sqlite, row.ceo_user_id),
+      ceoName: label(row.ceo_user_id),
       treasury: treasury?.balance ?? 0,
       memberCount,
       joined,

@@ -1,6 +1,6 @@
 import { REST, type Client } from "discord.js";
 import { buildServer } from "./api/server.js";
-import { createDiscordAdminChecker, fetchDiscordProfiles, startBot } from "./bot/client.js";
+import { createDiscordAdminChecker, fetchDiscordProfiles, fetchGuildNicknames, startBot } from "./bot/client.js";
 import { retireLegacyGuildCommands } from "./bot/legacy-commands.js";
 import { loadConfig } from "./config.js";
 import { openDatabase } from "./db/connection.js";
@@ -48,6 +48,7 @@ const app = buildServer({
   },
   botStatus: () => (botReady ? "ready" : "connecting"),
   lookupUsers: (userIds) => (discord ? fetchDiscordProfiles(discord, userIds) : Promise.resolve([])),
+  lookupNicknames: (guildId, userIds) => (discord ? fetchGuildNicknames(discord, guildId, userIds) : Promise.resolve([])),
   logger: true,
 });
 

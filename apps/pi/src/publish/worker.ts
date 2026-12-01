@@ -2,6 +2,7 @@ import type { SqliteDatabase } from "../db/connection.js";
 import { withImmediate } from "../db/tx.js";
 import { newId, nowIso } from "../ids.js";
 import { logoFilename } from "../domains/logo.js";
+import { displayUser } from "../domains/universe.js";
 import { ForumError, type ForumAdapter, type ForumMessage } from "./forum.js";
 import { profileUrl, starterBody } from "./message.js";
 
@@ -133,8 +134,8 @@ export function createPublisher(sqlite: SqliteDatabase, forums: ForumAdapter, op
         companyId,
         name: row.name,
         intro: row.intro,
-        ceoName: row.ceo_name,
-        founderName: row.founder_name,
+        ceoName: displayUser(sqlite, row.ceo_user_id, { guildId }),
+        founderName: displayUser(sqlite, row.founder_user_id, { guildId }),
         revision: row.revision,
         logoId: row.logo_id,
         logoBytes: logo?.bytes ?? null,
@@ -301,16 +302,12 @@ function logoFile(bytes: Buffer | null, contentType: string | null): ForumMessag
       .prepare(
         `SELECT c.name AS name, c.ceo_user_id AS ceo_user_id, c.founder_user_id AS founder_user_id,
                 COALESCE(p.intro, '') AS intro, COALESCE(p.revision, 0) AS revision, p.logo_id AS logo_id,
-                COALESCE(ceo.global_name, ceo.username, 'Member') AS ceo_name,
-                COALESCE(founder.global_name, founder.username, 'Member') AS founder_name,
                 pub.state AS state, pub.forum_channel_id AS forum_channel_id, pub.thread_id AS thread_id,
                 pub.starter_message_id AS starter_message_id, pub.attempts AS attempts,
                 pub.lease_expires_at AS lease_expires_at, pub.next_attempt_at AS next_attempt_at
          FROM corporation_publications pub
          JOIN companies c ON c.guild_id = pub.guild_id AND c.id = pub.company_id
          LEFT JOIN corporation_profiles p ON p.guild_id = pub.guild_id AND p.company_id = pub.company_id
-         LEFT JOIN discord_users ceo ON ceo.user_id = c.ceo_user_id
-         LEFT JOIN discord_users founder ON founder.user_id = c.founder_user_id
          WHERE pub.guild_id = ? AND pub.company_id = ?`,
       )
       .get(guildId, companyId) as
@@ -319,8 +316,8 @@ function logoFile(bytes: Buffer | null, contentType: string | null): ForumMessag
           intro: string;
           revision: number;
           logo_id: string | null;
-          ceo_name: string;
-          founder_name: string;
+          ceo_user_id: string;
+          founder_user_id: string;
           state: string;
           forum_channel_id: string | null;
           thread_id: string | null;

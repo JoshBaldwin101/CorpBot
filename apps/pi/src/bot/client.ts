@@ -10,10 +10,9 @@ import {
   type ChatInputCommandInteraction,
   type Client as DiscordClient,
   type Guild,
-  type GuildMember,
 } from "discord.js";
 import type { Services } from "../domains/services.js";
-import type { DiscordProfile } from "../domains/universe.js";
+import type { DiscordProfile, GuildNickname } from "../domains/universe.js";
 import { readDiscordAttachment } from "./attachments.js";
 import { executeCommand, executePrefix, parsePrefix, type PersonRef } from "./execute.js";
 import { confirmRow, parseConfirmId, parsePayIntentId, payConfirmRow, renderFoundingPreview } from "./preview.js";
@@ -61,6 +60,24 @@ export async function fetchDiscordProfiles(client: DiscordClient, userIds: strin
     }),
   );
   return profiles;
+}
+
+export async function fetchGuildNicknames(client: DiscordClient, guildId: string, userIds: string[]): Promise<GuildNickname[]> {
+  const ids = [...new Set(userIds)].slice(0, 50);
+  const guild = client.guilds.cache.get(guildId) ?? (await client.guilds.fetch(guildId).catch(() => null));
+  if (!guild || ids.length === 0) return [];
+  const found: GuildNickname[] = [];
+  await Promise.all(
+    ids.map(async (userId) => {
+      try {
+        const member = await guild.members.fetch({ user: userId, force: true });
+        found.push({ userId: member.id, nickname: member.nickname });
+      } catch {
+        // Keep the stored nickname when Discord does not answer for this member.
+      }
+    }),
+  );
+  return found;
 }
 
 function rememberSeenUser(
@@ -154,10 +171,13 @@ export function wireBot(
       invocation,
       target,
       guildId: message.guild?.id ?? null,
-      user: personFromAuthor(message.author.id, message.author.username, message.author.bot, message.member),
+      user: personFromAuthor(message.author.id, message.author.username, message.author.globalName, message.author.bot),
       idempotencyKey: `msg:${message.id}`,
       origin,
     });
+    noteServerNickname(services, message.guild?.id ?? null, message.author.id, message.member);
+    const mentionedMember = invocation.targetUserId ? message.mentions.members?.get(invocation.targetUserId) : undefined;
+    if (mentionedMember) noteServerNickname(services, message.guild?.id ?? null, mentionedMember.id, mentionedMember);
     void message.reply(text);
   });
 }
@@ -247,6 +267,7 @@ async function replyToSlash(
       const message = error instanceof Error ? error.message : "That corporation action failed.";
       await interaction.editReply({ content: message });
     }
+    noteServerNickname(services, interaction.guildId, interaction.user.id, interaction.member);
     return;
   }
   const user = interaction.options.getUser("user");
@@ -280,6 +301,7 @@ async function replyToSlash(
     components: reply.confirmIntentId ? [payConfirmRow(reply.confirmIntentId)] : undefined,
     allowedMentions: interaction.commandName === "pay" ? { parse: [] } : undefined,
   });
+  noteServerNickname(services, interaction.guildId, interaction.user.id, interaction.member);
 }
 
 async function previewCreate(interaction: ChatInputCommandInteraction, services: Services): Promise<void> {
@@ -335,6 +357,7 @@ async function replyToButton(interaction: ButtonInteraction, services: Services,
     await interaction.reply({ content: "You need to be in this server. Nothing was charged.", flags: MessageFlags.Ephemeral });
     return;
   }
+  noteServerNickname(services, interaction.guildId, interaction.user.id, member);
   if (parsed.action === "cancel") {
     try {
       services.companies.cancelDraft({ guildId: interaction.guildId, userId: interaction.user.id, draftId: parsed.draftId });
@@ -404,10 +427,26 @@ async function replyToPayment(
     const message = error instanceof Error ? error.message : "Nothing was moved.";
     await interaction.reply({ content: message, flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
   }
+  noteServerNickname(services, interaction.guildId, interaction.user.id, interaction.member);
 }
 
-function personFromAuthor(id: string, username: string, isBot: boolean, member: GuildMember | null): PersonRef {
-  return { userId: id, username, globalName: member?.displayName ?? null, isBot };
+function personFromAuthor(id: string, username: string, globalName: string | null, isBot: boolean): PersonRef {
+  return { userId: id, username, globalName, isBot };
+}
+
+function noteServerNickname(
+  services: Services,
+  guildId: string | null,
+  userId: string,
+  member: { nickname?: string | null; nick?: string | null } | null,
+): void {
+  if (!guildId || !member) return;
+  const nickname = "nickname" in member ? member.nickname ?? null : member.nick ?? null;
+  try {
+    services.universe.rememberNicknames(guildId, [{ userId, nickname }]);
+  } catch {
+    // A server nickname is not worth failing the command.
+  }
 }
 
 function isDisallowedIntent(error: unknown): boolean {

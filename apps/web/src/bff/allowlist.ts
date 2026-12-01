@@ -89,6 +89,7 @@ const SETTING_KEYS = [
   "minStartingCapital",
   "corporationCap",
   "forumChannelId",
+  "memberName",
 ] as const;
 
 export function publicationAction(input: unknown): { action: "publish" | "retry" | "link"; threadId?: string; messageId?: string } | null {

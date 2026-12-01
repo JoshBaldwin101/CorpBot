@@ -4,6 +4,12 @@ export const MAX_MONEY = Number.MAX_SAFE_INTEGER;
 
 export const snowflakeSchema = z.string().regex(/^[0-9]{17,20}$/);
 
+export const memberNameSchema = z.enum(["display_name", "nickname", "username"], {
+  errorMap: () => ({ message: "Choose a display name, a server nickname, or a username." }),
+});
+
+export type MemberNameStyle = z.infer<typeof memberNameSchema>;
+
 export const FOUNDING_SHARES = 1000;
 
 export const guildSettingsSchema = z
@@ -20,6 +26,7 @@ export const guildSettingsSchema = z
     minStartingCapital: z.number().int().min(0).max(MAX_MONEY),
     corporationCap: z.number().int().min(0).max(1_000_000),
     forumChannelId: snowflakeSchema.nullable(),
+    memberName: memberNameSchema,
   })
   .superRefine((value, ctx) => {
     if (!Number.isSafeInteger(value.filingFee + value.minStartingCapital)) {
@@ -45,6 +52,7 @@ export const DEFAULT_GUILD_SETTINGS: GuildSettings = {
   minStartingCapital: 0,
   corporationCap: 100,
   forumChannelId: null,
+  memberName: "display_name",
 };
 
 export function parseGuildSettings(

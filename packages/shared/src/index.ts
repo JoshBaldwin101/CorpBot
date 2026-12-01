@@ -3,11 +3,12 @@ export {
   FOUNDING_SHARES,
   MAX_MONEY,
   guildSettingsSchema,
+  memberNameSchema,
   parseGuildSettings,
   parseGuildSettingsPatch,
   snowflakeSchema,
 } from "./settings.js";
-export type { GuildSettings } from "./settings.js";
+export type { GuildSettings, MemberNameStyle } from "./settings.js";
 export {
   apiErrorSchema,
   companyDetailSchema,

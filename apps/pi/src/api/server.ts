@@ -3,7 +3,7 @@ import Fastify, { type FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { SqliteDatabase } from "../db/connection.js";
 import type { Services } from "../domains/services.js";
-import type { DiscordProfile } from "../domains/universe.js";
+import type { DiscordProfile, GuildNickname } from "../domains/universe.js";
 import { AppError, errorBody } from "../errors.js";
 import { safeEqual } from "../ids.js";
 import { forumBlocker, type ForumAdapter } from "../publish/forum.js";
@@ -49,6 +49,7 @@ export type ServerDeps = {
   onPublicationQueued?: () => void;
   botStatus?: () => "ready" | "connecting" | "offline";
   lookupUsers?: (userIds: string[]) => Promise<DiscordProfile[]>;
+  lookupNicknames?: (guildId: string, userIds: string[]) => Promise<GuildNickname[]>;
   logger?: boolean;
 };
 
@@ -243,7 +244,11 @@ function registerCompanyRoutes(app: FastifyInstance, deps: ServerDeps, prefix: "
     const session = requireSession(deps, request.headers["x-session-hash"]);
     const guildId = guildParam(request.params);
     const overview = deps.services.overview(session, guildId);
-    const detail = deps.services.companies.detail(guildId, companyParam(request.params), session.userId);
+    const companyId = companyParam(request.params);
+    let detail = deps.services.companies.detail(guildId, companyId, session.userId);
+    if (await refreshNicknames(deps, guildId, namedUserIds(detail))) {
+      detail = deps.services.companies.detail(guildId, companyId, session.userId);
+    }
     return {
       ...detail,
       members: await withFreshAvatars(deps, detail.members),
@@ -263,6 +268,55 @@ async function withFreshAvatars<T extends { userId: string; avatar: string | nul
   if (found.length === 0) return members;
   const hashes = new Map(found.map((user) => [user.userId, discordAvatarHash(user.avatar)]));
   return members.map((member) => (hashes.has(member.userId) ? { ...member, avatar: hashes.get(member.userId) ?? null } : member));
+}
+
+function namedUserIds(detail: {
+  ceoUserId: string;
+  founderUserId: string;
+  members: { userId: string }[];
+  holdings: { holderType: string; holderId: string }[];
+}): string[] {
+  return [
+    detail.ceoUserId,
+    detail.founderUserId,
+    ...detail.members.map((member) => member.userId),
+    ...detail.holdings.filter((holding) => holding.holderType === "user").map((holding) => holding.holderId),
+  ];
+}
+
+async function refreshNicknames(deps: ServerDeps, guildId: string, userIds: string[]): Promise<boolean> {
+  if (!deps.lookupNicknames) return false;
+  if (deps.services.universe.getSettings(guildId).memberName !== "nickname") return false;
+  const ids = [...new Set(userIds)].filter((userId) => snowflakeSchema.safeParse(userId).success).slice(0, 50);
+  if (ids.length === 0) return false;
+  const found = await lookupWithin(AVATAR_LOOKUP_MS, deps.lookupNicknames(guildId, ids), [] as GuildNickname[]);
+  if (found.length === 0) return false;
+  try {
+    deps.services.universe.rememberNicknames(guildId, found);
+  } catch {
+    return false;
+  }
+  return true;
+}
+
+function lookupWithin<T>(ms: number, work: Promise<T>, fallback: T): Promise<T> {
+  return new Promise((resolve) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      settled = true;
+      resolve(fallback);
+    }, ms);
+    work.then(
+      (value) => {
+        clearTimeout(timer);
+        if (!settled) resolve(value);
+      },
+      () => {
+        clearTimeout(timer);
+        if (!settled) resolve(fallback);
+      },
+    );
+  });
 }
 
 function lookupProfiles(
