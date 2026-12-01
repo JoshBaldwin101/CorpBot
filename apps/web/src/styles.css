@@ -153,20 +153,25 @@ a { color: inherit; }
 .note { margin: 12px 0; }
 .preferences h1 { margin: 0; font-size: clamp(1.8rem, 4vw, 2.4rem); line-height: 1.05; letter-spacing: -0.045em; font-weight: 520; }
 .preferences .lede { margin-top: 8px; }
+.pref-title { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.pref-back { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 2.75rem; height: 2.75rem; margin: 0; padding: 0; border: 0; color: #ffffff; cursor: pointer; }
+.pref-back:hover { color: #a8f07a; }
 .pref-block { margin-top: 8px; padding-top: 20px; border-top: 1px solid #292c2e; }
 .pref-block h2 { margin: 0; font-size: 1rem; font-weight: 560; }
-.pref-heading { display: flex; align-items: center; gap: 8px; }
 .pref-help { margin: 6px 0 14px; }
 .pref-guilds { display: flex; flex-direction: column; }
 .pref-guild { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 12px 0; border-top: 1px solid #292c2e; cursor: pointer; }
 .pref-guild input { accent-color: #a8f07a; margin: 0; flex: none; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 .pref-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .pref-card { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 14px 14px 16px; border: 1px solid #292c2e; border-radius: 12px; background: #101112; text-align: left; cursor: pointer; }
-.pref-card[aria-pressed="true"] { border-color: #a8f07a; }
+.pref-card[data-selected="true"] { border-color: #a8f07a; }
+.pref-card:focus-within { outline: 2px solid #a8f07a; outline-offset: 3px; }
 .pref-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-weight: 560; }
+.pref-card-title { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
 .pref-card-caption { color: #a6acaf; font-size: 0.92rem; line-height: 1.35; }
 .pref-mark { width: 1.35rem; height: 1.35rem; border: 1px solid #a6acaf; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; flex: none; color: #000000; }
-.pref-card[aria-pressed="true"] .pref-mark { background: #a8f07a; border-color: #a8f07a; }
+.pref-card[data-selected="true"] .pref-mark { background: #a8f07a; border-color: #a8f07a; }
 .pref-chart-preview { width: 100%; height: 92px; display: block; }
 .pref-chart-preview line { stroke: #292c2e; stroke-width: 1; vector-effect: non-scaling-stroke; }
 .pref-chart-preview path { fill: none; stroke: #a8f07a; stroke-width: 2; stroke-linejoin: miter; vector-effect: non-scaling-stroke; }

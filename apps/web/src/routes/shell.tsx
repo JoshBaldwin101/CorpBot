@@ -121,7 +121,9 @@ export function AppShell() {
             </nav>
           </div>
           <div className="nav-row">
-            <ServerMenu guilds={value.guilds} currentId={guildId} canAdd={Boolean(value.inviteUrl)} />
+            {location.pathname === "/app/preferences" ? null : (
+              <ServerMenu guilds={value.guilds} currentId={guildId} canAdd={Boolean(value.inviteUrl)} />
+            )}
             <ProfileMenu
               name={displayName}
               username={me.data.user.username}

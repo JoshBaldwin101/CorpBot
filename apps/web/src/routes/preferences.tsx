@@ -1,6 +1,7 @@
 import { discordGuildIconUrl } from "@corpbot/shared";
-import { Check, History, Info } from "lucide-react";
-import { useState } from "react";
+import { ArrowLeft, Check, History, Info } from "lucide-react";
+import { useState, type MouseEvent } from "react";
+import { useNavigate } from "react-router";
 import { RangeTabs } from "../components/RangeTabs";
 import { Avatar } from "../components/ui";
 import { installedGuilds } from "../lib/guilds";
@@ -13,6 +14,7 @@ const CHART_OPTIONS: { id: ChartStyle; title: string; caption: string }[] = [
 ];
 
 export function Preferences() {
+  const navigate = useNavigate();
   const { guilds, preferences, setPreferences } = useShell();
   const installed = installedGuilds(guilds);
   const pinned = installed.some((guild) => guild.id === preferences.defaultGuild);
@@ -23,7 +25,12 @@ export function Preferences() {
 
   return (
     <section className="narrow preferences">
-      <h1>Preferences</h1>
+      <div className="pref-title">
+        <button type="button" className="pref-back" aria-label="Go back" onClick={() => navigate(-1)}>
+          <ArrowLeft size={28} strokeWidth={2.25} aria-hidden="true" />
+        </button>
+        <h1>Preferences</h1>
+      </div>
       <p className="lede">Personal settings for this device. They apply in every server.</p>
 
       <section className="pref-block">
@@ -61,31 +68,34 @@ export function Preferences() {
       </section>
 
       <section className="pref-block">
-        <div className="pref-heading">
-          <h2>Chart style</h2>
-          <InfoTip label="About chart style" text="Technically more accurate, maybe less visually dramatic." />
-        </div>
+        <h2>Chart style</h2>
         <p className="pref-help muted">How balance changes are drawn.</p>
-        <div className="pref-cards" role="group" aria-label="Chart style">
+        <div className="pref-cards" role="radiogroup" aria-label="Chart style">
           {CHART_OPTIONS.map((option) => {
             const selected = preferences.chartStyle === option.id;
             return (
-              <button
-                key={option.id}
-                type="button"
-                className="pref-card"
-                aria-pressed={selected}
-                onClick={() => update({ chartStyle: option.id })}
-              >
+              <label key={option.id} className="pref-card" data-selected={selected ? "true" : "false"}>
+                <input
+                  type="radio"
+                  name="chart-style"
+                  className="sr-only"
+                  checked={selected}
+                  onChange={() => update({ chartStyle: option.id })}
+                />
                 <span className="pref-card-head">
-                  {option.title}
+                  <span className="pref-card-title">
+                    {option.title}
+                    {option.id === "stepped" ? (
+                      <InfoTip label="About stepped charts" text="Technically more accurate, maybe less visually dramatic." />
+                    ) : null}
+                  </span>
                   <span className="pref-mark" aria-hidden="true">
                     {selected ? <Check size={14} strokeWidth={2.75} /> : null}
                   </span>
                 </span>
                 <ChartPreview style={option.id} />
                 <span className="pref-card-caption">{option.caption}</span>
-              </button>
+              </label>
             );
           })}
         </div>
@@ -123,14 +133,23 @@ export function Preferences() {
 
 function InfoTip({ label, text }: { label: string; text: string }) {
   const [open, setOpen] = useState(false);
+
+  function stop(event: MouseEvent) {
+    event.preventDefault();
+    event.stopPropagation();
+  }
+
   return (
-    <span className="info-tip" data-open={open ? "true" : "false"}>
+    <span className="info-tip" data-open={open ? "true" : "false"} onClick={stop}>
       <button
         type="button"
         className="info-tip-button"
         aria-label={label}
-        aria-describedby="chart-style-tip"
-        onClick={() => setOpen(true)}
+        aria-describedby="stepped-chart-tip"
+        onClick={(event) => {
+          stop(event);
+          setOpen(true);
+        }}
         onBlur={() => setOpen(false)}
         onKeyDown={(event) => {
           if (event.key !== "Escape") return;
@@ -140,7 +159,7 @@ function InfoTip({ label, text }: { label: string; text: string }) {
       >
         <Info size={16} aria-hidden="true" />
       </button>
-      <span id="chart-style-tip" role="tooltip" className="info-tip-bubble">
+      <span id="stepped-chart-tip" role="tooltip" className="info-tip-bubble">
         {text}
       </span>
     </span>
