@@ -38,7 +38,7 @@ export function CorporationCard({
           {status} · {members}
         </span>
         <span className="corp-card-treasury">
-          <Wallet size={15} aria-hidden="true" />
+          <Wallet size={18} aria-hidden="true" />
           <span>{treasuryLabel(company.treasury, moneyUnit, currencySymbol)}</span>
         </span>
       </span>
