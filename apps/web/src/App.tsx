@@ -1,7 +1,8 @@
 import { Navigate, Route, Routes, useParams } from "react-router";
 import { Landing } from "./routes/Landing";
 import { DevOverview } from "./routes/dev-overview";
-import { AddServer, Companies, CompanyPage, GuildIndex, Overview, Settings } from "./routes/pages";
+import { Companies } from "./routes/corporations";
+import { AddServer, CompanyPage, GuildIndex, Overview, Settings } from "./routes/pages";
 import { Preferences } from "./routes/preferences";
 import { AppShell } from "./routes/shell";
 

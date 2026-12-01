@@ -360,6 +360,149 @@ a { color: inherit; }
   }
 }
 
+.registry { max-width: 1080px; }
+.registry h1 { margin: 0; font-size: clamp(1.8rem, 4vw, 2.4rem); line-height: 1.05; letter-spacing: -0.045em; font-weight: 520; }
+.registry-count { margin: 6px 0 18px; color: #a6acaf; }
+.registry-toolbar { display: flex; align-items: stretch; gap: 12px; margin: 0 0 18px; }
+.registry-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0 14px;
+  border: 1px solid #292c2e;
+  border-radius: 12px;
+  color: #a6acaf;
+}
+.registry-search input { flex: 1; min-width: 0; border: 0; padding: 10px 0; background: transparent; }
+.registry-search input::placeholder { color: #6d7478; }
+.registry-select {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  border: 1px solid #292c2e;
+  border-radius: 12px;
+  padding: 0 14px;
+}
+.registry-select-field { display: flex; min-width: 0; }
+.registry-select select {
+  font: inherit;
+  appearance: none;
+  width: auto;
+  min-width: 0;
+  border: 0;
+  padding: 10px 0;
+  color: #ffffff;
+  background: transparent;
+  cursor: pointer;
+}
+.registry-select select option { color: #ffffff; background-color: #101112; }
+.registry-chevron {
+  display: block;
+  flex: none;
+  width: 0;
+  height: 0;
+  border-left: 5px solid transparent;
+  border-right: 5px solid transparent;
+  border-top: 6px solid #a6acaf;
+}
+.registry-sort { color: #a6acaf; white-space: nowrap; }
+.registry-sort select { color: #ffffff; }
+.registry-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; scroll-margin-top: 16px; }
+.corp-card {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid #292c2e;
+  border-radius: 16px;
+  text-decoration: none;
+  transition: border-color 150ms ease;
+}
+.corp-card-banner {
+  width: clamp(96px, 34%, 168px);
+  aspect-ratio: 16 / 9;
+  border-radius: 10px;
+  object-fit: cover;
+  flex: none;
+  background: #1b1d1f;
+}
+.corp-card-initials {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #3a3e42;
+  color: #e4e7e9;
+  font-weight: 700;
+  font-style: italic;
+  letter-spacing: -0.04em;
+  line-height: 1;
+}
+.corp-card-initials[data-len="1"],
+.corp-card-initials[data-len="2"] { font-size: 2rem; }
+.corp-card-initials[data-len="3"] { font-size: 1.45rem; }
+.corp-card-initials[data-len="4"] { font-size: 1.15rem; }
+.corp-card-body { display: flex; flex-direction: column; justify-content: center; gap: 2px; min-width: 0; }
+.corp-card-name {
+  font-weight: 620;
+  line-height: 1.25;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  transition: color 150ms ease;
+}
+.corp-card-meta { color: #a6acaf; font-size: 0.92rem; }
+.corp-card-treasury {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  color: #a6acaf;
+  font-variant-numeric: tabular-nums;
+}
+.corp-card-treasury svg { flex: none; transition: color 150ms ease; }
+.corp-card:focus-visible { border-color: #a8f07a; }
+.corp-card:focus-visible .corp-card-name,
+.corp-card:focus-visible .corp-card-treasury svg { color: #a8f07a; }
+.registry-pages { display: flex; align-items: center; justify-content: center; gap: 12px 16px; margin-top: 20px; }
+.registry-pages button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid #292c2e;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.registry-pages button:disabled { opacity: 0.4; cursor: default; }
+.registry-pages span { color: #a6acaf; font-variant-numeric: tabular-nums; }
+
+@media (hover: hover) {
+  .corp-card:hover { border-color: #a8f07a; }
+  .corp-card:hover .corp-card-name,
+  .corp-card:hover .corp-card-treasury svg { color: #a8f07a; }
+  .registry-pages button:not(:disabled):hover { border-color: #a8f07a; color: #a8f07a; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .corp-card,
+  .corp-card-name,
+  .corp-card-treasury svg { transition: none; }
+}
+@media (max-width: 720px) {
+  .registry-toolbar { flex-wrap: wrap; }
+  .registry-search,
+  .registry-select { flex: 1 1 100%; min-width: 0; }
+  .registry-chevron { margin-left: auto; }
+  .registry-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
 #nl-badge-frame {
   display: none !important;
 }

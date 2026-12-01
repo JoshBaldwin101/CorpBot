@@ -1,6 +1,5 @@
 import {
   companyDetailSchema,
-  companyListSchema,
   discordAvatarUrl,
   forumListSchema,
   formatChangePercent,
@@ -243,67 +242,6 @@ export function Overview() {
       <div className="overview-breakdown">
         {chartable && historyReady ? <ChangeBreakdown rows={historyReady.breakdown} formatAmount={signed} /> : null}
       </div>
-    </section>
-  );
-}
-
-export function Companies() {
-  const { guildId = "" } = useParams();
-  const { guilds } = useShell();
-  const guild = guilds.find((item) => item.id === guildId);
-  const [query, setQuery] = useState("");
-  const search = query.trim();
-  const state = useGet<{
-    moneyUnit: "usd" | "custom";
-    currencySymbol: string;
-    companies: {
-      id: string;
-      name: string;
-      treasury: number;
-      isCeo: boolean;
-      memberCount: number;
-      logoVersion: string | null;
-      listingStatus: "private" | "public";
-    }[];
-  }>(guild?.botInstalled ? `/api/guilds/${guildId}/corporations${search ? `?q=${encodeURIComponent(search)}` : ""}` : null);
-  if (!guild?.botInstalled) return <Install name={guild?.name ?? "This server"} inviteUrl={null} />;
-  if (state.loading && !state.data) return <div className="skeleton" />;
-  if (state.error || !state.data || !companyListSchema.safeParse(state.data).success) {
-    return <StateMessage title="Corporations are unavailable.">{state.error}</StateMessage>;
-  }
-  const listed = state.data;
-  return (
-    <section className="narrow">
-      <h1>Corporations</h1>
-      <form
-        className="search"
-        onSubmit={(event) => {
-          event.preventDefault();
-        }}
-      >
-        <label className="field">
-          <span>Search this server</span>
-          <input type="search" value={query} maxLength={40} onChange={(event) => setQuery(event.target.value)} />
-        </label>
-      </form>
-      {listed.companies.length === 0 ? (
-        <p className="muted">{search ? "No corporation matches that name." : "No corporations yet. In Discord, use /corporation create."}</p>
-      ) : null}
-      {listed.companies.map((company) => (
-        <Link className="row" key={company.id} to={`/app/${guildId}/corporations/${company.id}`}>
-          <Logo guildId={guildId} companyId={company.id} name={company.name} version={company.logoVersion} />
-          <div className="grow">
-            <strong>{company.name}</strong>
-            <div className="muted">
-              {company.listingStatus === "public" ? "Publicly listed" : "Privately held"}
-              {" · "}
-              {company.memberCount} {company.memberCount === 1 ? "member" : "members"}
-              {company.isCeo ? " · Chief executive" : ""}
-            </div>
-          </div>
-          <span>{formatMoney(company.treasury, listed.moneyUnit, listed.currencySymbol)}</span>
-        </Link>
-      ))}
     </section>
   );
 }
