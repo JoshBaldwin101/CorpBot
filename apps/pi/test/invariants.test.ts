@@ -95,7 +95,7 @@ describe("guild isolation and work", () => {
     const replay = services.economy.work({ guildId: GUILD_A, person: person(USER_A, "ada"), idempotencyKey: "once", now });
     expect(replay.award).toBe(15);
     expect(walletBalance(sqlite, GUILD_A, USER_A)).toBe(15);
-    expect(() => services.economy.work({ guildId: GUILD_A, person: person(USER_B, "bea"), idempotencyKey: "once" })).toThrow(/different action/);
+    expect(() => services.economy.work({ guildId: GUILD_A, person: person(USER_B, "bea"), idempotencyKey: "once" })).toThrow(/already used for something else/);
     expect(walletBalance(sqlite, GUILD_A, USER_B)).toBe(0);
   });
 });
