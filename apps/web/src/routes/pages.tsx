@@ -489,6 +489,17 @@ export function Settings() {
           />
           <span>New corporations stop once this many exist. Lowering the cap leaves the ones already open until the total falls under it.</span>
         </label>
+        <label className="field">
+          <span>Member cap</span>
+          <input
+            type="number"
+            value={form.memberCap}
+            min={1}
+            max={1_000_000}
+            onChange={(event) => setForm({ ...form, memberCap: Number(event.target.value) })}
+          />
+          <span>The chief executive counts. Lowering the cap leaves current members until the roster falls under it.</span>
+        </label>
         <ForumField guildId={guildId} value={form.forumChannelId} onChange={(forumChannelId) => setForm({ ...form, forumChannelId })} />
         <h2 className="section">Names</h2>
         <p className="lede">How members are named on corporation pages in this server.</p>

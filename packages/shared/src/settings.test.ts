@@ -28,6 +28,14 @@ describe("guild settings", () => {
     expect(parseGuildSettings({ ...DEFAULT_GUILD_SETTINGS, corporationCap: 1.5 }).ok).toBe(false);
   });
 
+  it("defaults the member cap to 100 and rejects a cap below one", () => {
+    expect(DEFAULT_GUILD_SETTINGS.memberCap).toBe(100);
+    expect(parseGuildSettings({ ...DEFAULT_GUILD_SETTINGS, memberCap: 1 }).ok).toBe(true);
+    expect(parseGuildSettings({ ...DEFAULT_GUILD_SETTINGS, memberCap: 100 }).ok).toBe(true);
+    expect(parseGuildSettings({ ...DEFAULT_GUILD_SETTINGS, memberCap: 0 }).ok).toBe(false);
+    expect(parseGuildSettings({ ...DEFAULT_GUILD_SETTINGS, memberCap: 1.5 }).ok).toBe(false);
+  });
+
   it("defaults member names to the Discord display name and rejects an unknown style", () => {
     expect(DEFAULT_GUILD_SETTINGS.memberName).toBe("display_name");
     expect(parseGuildSettings({ ...DEFAULT_GUILD_SETTINGS, memberName: "nickname" }).ok).toBe(true);

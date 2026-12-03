@@ -13,6 +13,7 @@ export const guildSettings = sqliteTable("guild_settings", {
   filingFee: integer("filing_fee").notNull(),
   minStartingCapital: integer("min_starting_capital").notNull(),
   corporationCap: integer("corporation_cap").notNull(),
+  memberCap: integer("member_cap").notNull(),
   forumChannelId: text("forum_channel_id"),
   memberName: text("member_name").notNull(),
   updatedAt: text("updated_at").notNull(),

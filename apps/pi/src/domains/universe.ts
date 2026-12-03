@@ -57,6 +57,7 @@ export function createUniverse(sqlite: SqliteDatabase) {
       filingFee: row.filingFee,
       minStartingCapital: row.minStartingCapital,
       corporationCap: row.corporationCap,
+      memberCap: row.memberCap,
       forumChannelId: row.forumChannelId,
       memberName: row.memberName as GuildSettings["memberName"],
     });
@@ -83,8 +84,8 @@ export function createUniverse(sqlite: SqliteDatabase) {
         .prepare(
           `INSERT INTO guild_settings (
             guild_id, work_enabled, work_min, work_max, work_cooldown_seconds, transfers_enabled, companies_enabled,
-            currency_name, currency_symbol, filing_fee, min_starting_capital, corporation_cap, forum_channel_id, member_name, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            currency_name, currency_symbol, filing_fee, min_starting_capital, corporation_cap, member_cap, forum_channel_id, member_name, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           guildId,
@@ -99,6 +100,7 @@ export function createUniverse(sqlite: SqliteDatabase) {
           defaults.filingFee,
           defaults.minStartingCapital,
           defaults.corporationCap,
+          defaults.memberCap,
           defaults.forumChannelId,
           defaults.memberName,
           timestamp,
@@ -231,7 +233,7 @@ export function createUniverse(sqlite: SqliteDatabase) {
             `UPDATE guild_settings SET
               work_enabled = ?, work_min = ?, work_max = ?, work_cooldown_seconds = ?,
               transfers_enabled = ?, companies_enabled = ?, currency_name = ?, currency_symbol = ?,
-              filing_fee = ?, min_starting_capital = ?, corporation_cap = ?, forum_channel_id = ?, member_name = ?, updated_at = ?
+              filing_fee = ?, min_starting_capital = ?, corporation_cap = ?, member_cap = ?, forum_channel_id = ?, member_name = ?, updated_at = ?
              WHERE guild_id = ?`,
           )
           .run(
@@ -246,6 +248,7 @@ export function createUniverse(sqlite: SqliteDatabase) {
             next.filingFee,
             next.minStartingCapital,
             next.corporationCap,
+            next.memberCap,
             next.forumChannelId,
             next.memberName,
             timestamp,

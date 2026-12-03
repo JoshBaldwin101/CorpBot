@@ -30,6 +30,7 @@ describe("sqlite", () => {
       "0005_payment_intents.sql",
       "0006_discord_user_avatar.sql",
       "0007_member_name.sql",
+      "0008_member_cap.sql",
     ]);
     expect(second).toEqual([]);
     sqlite
@@ -47,6 +48,9 @@ describe("sqlite", () => {
       .run(new Date().toISOString());
     expect(
       (sqlite.prepare("SELECT corporation_cap AS cap FROM guild_settings WHERE guild_id = '100000000000000010'").get() as { cap: number }).cap,
+    ).toBe(100);
+    expect(
+      (sqlite.prepare("SELECT member_cap AS cap FROM guild_settings WHERE guild_id = '100000000000000010'").get() as { cap: number }).cap,
     ).toBe(100);
     sqlite.prepare("INSERT INTO guilds (guild_id, status, installed_at, name) VALUES ('100000000000000009', 'pending_setup', ?, 'Backup')").run(new Date().toISOString());
     const backupDir = join(dir, "backups");

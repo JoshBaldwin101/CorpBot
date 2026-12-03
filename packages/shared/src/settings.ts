@@ -25,6 +25,7 @@ export const guildSettingsSchema = z
     filingFee: z.number().int().min(0).max(MAX_MONEY),
     minStartingCapital: z.number().int().min(0).max(MAX_MONEY),
     corporationCap: z.number().int().min(0).max(1_000_000),
+    memberCap: z.number().int().min(1).max(1_000_000),
     forumChannelId: snowflakeSchema.nullable(),
     memberName: memberNameSchema,
   })
@@ -51,6 +52,7 @@ export const DEFAULT_GUILD_SETTINGS: GuildSettings = {
   filingFee: 0,
   minStartingCapital: 0,
   corporationCap: 100,
+  memberCap: 100,
   forumChannelId: null,
   memberName: "display_name",
 };

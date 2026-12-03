@@ -12,6 +12,8 @@ import { ForumError, type ForumAdapter, type ForumMessage, type ForumPostRef } f
 import { createPublisher } from "../src/publish/worker.js";
 import { GUILD_A, GUILD_B, USER_A, USER_B, person, primeWork, tempApp, walletBalance } from "./helpers.js";
 
+const USER_C = "200000000000000003";
+
 const apps: { close(): void }[] = [];
 afterEach(() => {
   for (const app of apps.splice(0)) app.close();
@@ -336,6 +338,78 @@ describe("corporation cap", () => {
     ).toThrow(/under 1/);
     expect(walletBalance(app.sqlite, GUILD_A, USER_A)).toBe(100);
     expect(app.sqlite.prepare("SELECT COUNT(*) AS count FROM companies WHERE guild_id = ? AND name = 'Pending'").get(GUILD_A)).toEqual({ count: 0 });
+  });
+});
+
+describe("member cap", () => {
+  it("defaults to 100, blocks a new member at the cap, and lets someone join after a seat opens", () => {
+    const app = open();
+    app.services.universe.ensureUniverse(GUILD_A, "Alpha");
+    expect(app.services.universe.getSettings(GUILD_A).memberCap).toBe(100);
+    app.services.universe.updateSettings(GUILD_A, USER_A, { memberCap: 2 });
+
+    const company = app.services.companies.create({
+      guildId: GUILD_A,
+      founder: person(USER_A, "ada"),
+      name: "Roster",
+      idempotencyKey: "roster",
+    });
+    expect(
+      app.services.companies.join({
+        guildId: GUILD_A,
+        person: person(USER_B, "bea"),
+        company: company.companyId,
+        idempotencyKey: "bea-joins",
+      }).already,
+    ).toBe(false);
+    expect(() =>
+      app.services.companies.join({
+        guildId: GUILD_A,
+        person: person(USER_C, "cam"),
+        company: company.companyId,
+        idempotencyKey: "cam-blocked",
+      }),
+    ).toThrow(/under 2/);
+    expect(
+      app.services.companies.join({
+        guildId: GUILD_A,
+        person: person(USER_B, "bea"),
+        company: company.companyId,
+        idempotencyKey: "bea-again",
+      }).already,
+    ).toBe(true);
+
+    app.services.companies.leave({
+      guildId: GUILD_A,
+      person: person(USER_B, "bea"),
+      company: company.companyId,
+      idempotencyKey: "bea-leaves",
+    });
+    expect(
+      app.services.companies.join({
+        guildId: GUILD_A,
+        person: person(USER_C, "cam"),
+        company: company.companyId,
+        idempotencyKey: "cam-after",
+      }).name,
+    ).toBe("Roster");
+
+    app.services.universe.updateSettings(GUILD_A, USER_A, { memberCap: 1 });
+    expect(
+      (
+        app.sqlite
+          .prepare("SELECT COUNT(*) AS count FROM company_memberships WHERE guild_id = ? AND company_id = ? AND status = 'active'")
+          .get(GUILD_A, company.companyId) as { count: number }
+      ).count,
+    ).toBe(2);
+    expect(() =>
+      app.services.companies.join({
+        guildId: GUILD_A,
+        person: person(USER_B, "bea"),
+        company: company.companyId,
+        idempotencyKey: "bea-over",
+      }),
+    ).toThrow(/under 1/);
   });
 });
 

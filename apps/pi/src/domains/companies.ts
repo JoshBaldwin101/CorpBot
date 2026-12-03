@@ -138,6 +138,20 @@ export function createCompanies(sqlite: SqliteDatabase, universe: UniverseDomain
     );
   }
 
+  function assertMemberRoom(guildId: string, companyId: string, cap: number): void {
+    const row = sqlite
+      .prepare(
+        "SELECT COUNT(*) AS count FROM company_memberships WHERE guild_id = ? AND company_id = ? AND status = 'active'",
+      )
+      .get(guildId, companyId) as { count: number };
+    if (row.count < cap) return;
+    throw new AppError(
+      "CONFLICT",
+      `This corporation has ${row.count} members. The limit is ${cap}, so someone new can join once the total is under ${cap}.`,
+      409,
+    );
+  }
+
   function create(input: {
     guildId: string;
     founder: Person;
@@ -330,6 +344,7 @@ export function createCompanies(sqlite: SqliteDatabase, universe: UniverseDomain
         .get(input.guildId, company.id, input.person.userId) as { id: string } | undefined;
       const result = { companyId: company.id, name: company.name, joined: true, already: Boolean(active) };
       if (!active) {
+        assertMemberRoom(input.guildId, company.id, settings.memberCap);
         sqlite
           .prepare(
             `INSERT INTO company_memberships (guild_id, id, company_id, user_id, status, joined_at, left_at)
