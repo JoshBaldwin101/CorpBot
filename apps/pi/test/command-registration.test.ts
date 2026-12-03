@@ -129,6 +129,12 @@ describe("registered command shapes", () => {
       "work",
     ]);
     expect(describeCommandShapes(expected)).toContain("/pay amount* user corporation+ from+ memo");
+    const work = expected.find((entry) => entry.name === "work");
+    expect(work?.options.map((option) => option.name)).toEqual(["employer"]);
+    expect(work?.options[0]).toMatchObject({ required: false, autocomplete: true });
+    expect(expected.find((entry) => entry.name === "w")?.options).toEqual([]);
+    expect(describeCommandShapes(expected)).toContain("/work employer+");
+    expect(describeCommandShapes(expected)).not.toContain("/w employer");
   });
 
   it("accepts a Discord payload that omits false flags and rejects stale payment commands", () => {

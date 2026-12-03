@@ -2,6 +2,8 @@ import {
   CASH_MOVEMENTS,
   boundStepPoints,
   cashMovementKey,
+  corporateEfficiency,
+  corporateRevenue as corporateRevenuePayout,
   rangeWindow,
   type OverviewRange,
 } from "@corpbot/shared";
@@ -10,8 +12,17 @@ import type { SqliteDatabase } from "../db/connection.js";
 import { withImmediate } from "../db/tx.js";
 import { AppError } from "../errors.js";
 import { nowIso, payloadHash } from "../ids.js";
+import { treasuryId } from "./companies.js";
 import { accountBalance, postBalanced, readReceiptReplay, writeReceipt, type LedgerResult } from "./ledger.js";
 import { walletId, type UniverseDomain } from "./universe.js";
+
+/** Shown first in `/work` employer. Selecting it mints nothing for a corporation. */
+export const SELF_EMPLOYMENT_NAME = "-- Self Employment --";
+/**
+ * Submitted value for {@link SELF_EMPLOYMENT_NAME}. Company ids are `c` plus 24 hex
+ * characters, so this cannot collide with a corporation.
+ */
+export const SELF_EMPLOYMENT_VALUE = "self";
 
 export type WorkResult = {
   status: "paid" | "cooldown";
@@ -22,7 +33,20 @@ export type WorkResult = {
   nextEligibleAt: string | null;
   retryAfterSeconds: number;
   transactionId: string | null;
+  employerCompanyId: string | null;
+  employerName: string | null;
+  corporateRevenue: number;
 };
+
+type ResolvedEmployer = { companyId: string; name: string } | null;
+
+function employerToken(employer: string | null | undefined): string {
+  if (employer === undefined || employer === null) return "last";
+  const value = employer.trim();
+  if (!value) return "last";
+  if (value === SELF_EMPLOYMENT_VALUE || value === SELF_EMPLOYMENT_NAME) return "self";
+  return value;
+}
 
 export type TransferResult = {
   amount: number;
@@ -53,15 +77,67 @@ export function createEconomy(sqlite: SqliteDatabase, universe: UniverseDomain) 
     }
   }
 
+  function eligibleEmployer(guildId: string, userId: string, companyId: string): ResolvedEmployer {
+    const row = sqlite
+      .prepare(
+        `SELECT c.id AS id, c.name AS name
+         FROM companies c
+         WHERE c.guild_id = ? AND c.id = ? AND c.status = 'active'
+           AND (
+             c.ceo_user_id = ?
+             OR EXISTS (
+               SELECT 1 FROM company_memberships m
+               WHERE m.guild_id = c.guild_id AND m.company_id = c.id AND m.user_id = ? AND m.status = 'active'
+             )
+           )`,
+      )
+      .get(guildId, companyId, userId, userId) as { id: string; name: string } | undefined;
+    return row ? { companyId: row.id, name: row.name } : null;
+  }
+
+  function rememberedEmployer(guildId: string, userId: string): ResolvedEmployer {
+    const row = sqlite
+      .prepare("SELECT company_id FROM work_employers WHERE guild_id = ? AND user_id = ?")
+      .get(guildId, userId) as { company_id: string | null } | undefined;
+    if (!row?.company_id) return null;
+    return eligibleEmployer(guildId, userId, row.company_id);
+  }
+
+  function resolveEmployer(guildId: string, userId: string, employer: string | null | undefined): ResolvedEmployer {
+    const token = employerToken(employer);
+    if (token === "last") return rememberedEmployer(guildId, userId);
+    if (token === "self") return null;
+    const resolved = eligibleEmployer(guildId, userId, token);
+    if (!resolved) {
+      throw new AppError("INVALID", "You can work for yourself or for a corporation you belong to.", 422);
+    }
+    return resolved;
+  }
+
+  function rememberEmployer(guildId: string, userId: string, employer: ResolvedEmployer): void {
+    sqlite
+      .prepare(
+        `INSERT INTO work_employers (guild_id, user_id, company_id) VALUES (?, ?, ?)
+         ON CONFLICT(guild_id, user_id) DO UPDATE SET company_id = excluded.company_id`,
+      )
+      .run(guildId, userId, employer?.companyId ?? null);
+  }
+
   function work(input: {
     guildId: string;
     person: Person;
     idempotencyKey: string;
     now?: Date;
+    employer?: string | null;
   }): WorkResult {
     assertPerson(input.person);
     const now = input.now ?? new Date();
-    const hash = payloadHash({ op: "work", guildId: input.guildId, userId: input.person.userId });
+    const hash = payloadHash({
+      op: "work",
+      guildId: input.guildId,
+      userId: input.person.userId,
+      employer: employerToken(input.employer),
+    });
     const result = withImmediate(sqlite, () => {
       const ledgerReplay = sqlite
         .prepare("SELECT payload_hash, result_json FROM ledger_transactions WHERE guild_id = ? AND idempotency_key = ?")
@@ -79,8 +155,14 @@ export function createEconomy(sqlite: SqliteDatabase, universe: UniverseDomain) 
       universe.ensurePersonUnlocked(input.guildId, input.person.userId, input.person.username, input.person.globalName);
       const settings = universe.getSettingsUnlocked(input.guildId);
       if (!settings.workEnabled) throw new AppError("FORBIDDEN", "Work is turned off in this server.", 403);
+      const employer = resolveEmployer(input.guildId, input.person.userId, input.employer);
       const wallet = walletId(input.person.userId);
       const balance = accountBalance(sqlite, input.guildId, wallet);
+      const employerFields = {
+        employerCompanyId: employer?.companyId ?? null,
+        employerName: employer?.name ?? null,
+        corporateRevenue: 0,
+      };
       if (settings.workCooldownSeconds > 0) {
         const cooldown = sqlite
           .prepare("SELECT next_eligible_at FROM work_cooldowns WHERE guild_id = ? AND user_id = ?")
@@ -97,6 +179,7 @@ export function createEconomy(sqlite: SqliteDatabase, universe: UniverseDomain) 
               nextEligibleAt: cooldown.next_eligible_at,
               retryAfterSeconds: Math.ceil((next - now.getTime()) / 1000),
               transactionId: null,
+              ...employerFields,
             };
             writeReceipt(sqlite, input.guildId, input.idempotencyKey, hash, blocked);
             return blocked;
@@ -119,6 +202,21 @@ export function createEconomy(sqlite: SqliteDatabase, universe: UniverseDomain) 
           .run(input.guildId, input.person.userId, nextEligibleAt);
       }
 
+      let corporateRevenue = 0;
+      let efficiency: number | null = null;
+      if (employer && award > 0) {
+        const memberCount = (
+          sqlite
+            .prepare(
+              "SELECT COUNT(*) AS count FROM company_memberships WHERE guild_id = ? AND company_id = ? AND status = 'active'",
+            )
+            .get(input.guildId, employer.companyId) as { count: number }
+        ).count;
+        efficiency = corporateEfficiency(settings.memberCap, memberCount);
+        corporateRevenue = corporateRevenuePayout(award, settings.corporateRevenueRateBps, efficiency);
+      }
+      rememberEmployer(input.guildId, input.person.userId, employer);
+
       if (award === 0) {
         const zero: WorkResult = {
           status: "paid",
@@ -129,6 +227,7 @@ export function createEconomy(sqlite: SqliteDatabase, universe: UniverseDomain) 
           nextEligibleAt,
           retryAfterSeconds: 0,
           transactionId: null,
+          ...employerFields,
         };
         writeReceipt(sqlite, input.guildId, input.idempotencyKey, hash, zero);
         return zero;
@@ -141,10 +240,19 @@ export function createEconomy(sqlite: SqliteDatabase, universe: UniverseDomain) 
         actorUserId: input.person.userId,
         operationType: "work",
         createdAt: nowIso(now),
-        context: { label: "Wage" },
+        context: employer
+          ? {
+              label: "Wage",
+              companyId: employer.companyId,
+              companyName: employer.name,
+              corporateRevenue,
+              corporateEfficiency: efficiency,
+            }
+          : { label: "Wage" },
         entries: [
           { accountId: wallet, delta: award },
-          { accountId: "sys_issue", delta: -award },
+          ...(employer && corporateRevenue > 0 ? [{ accountId: treasuryId(employer.companyId), delta: corporateRevenue }] : []),
+          { accountId: "sys_issue", delta: -(award + corporateRevenue) },
         ],
         result: {
           status: "paid",
@@ -155,6 +263,8 @@ export function createEconomy(sqlite: SqliteDatabase, universe: UniverseDomain) 
           nextEligibleAt,
           retryAfterSeconds: 0,
           transactionId: null,
+          ...employerFields,
+          corporateRevenue,
         },
       });
       return asWork(posted);
@@ -375,7 +485,9 @@ function historyLabel(operation: string, delta: number, context: Record<string, 
   const company = typeof context.companyName === "string" ? context.companyName : "corporation";
   const toName = typeof context.toName === "string" ? context.toName : "member";
   const fromName = typeof context.fromName === "string" ? context.fromName : "member";
-  if (operation === "work") return "Wage";
+  if (operation === "work") {
+    return typeof context.companyName === "string" && context.companyName.length > 0 ? `Wage at ${context.companyName}` : "Wage";
+  }
   if (operation === "transfer") return delta < 0 ? `To ${toName}` : `From ${fromName}`;
   if (operation === "company_deposit") return `Deposited to ${company}`;
   if (operation === "corporation_founding") return `Founded ${company}`;

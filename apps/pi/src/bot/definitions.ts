@@ -4,6 +4,14 @@ function corporationOption(option: SlashCommandStringOption): SlashCommandString
   return option.setName("corporation").setDescription("Corporation name").setRequired(true).setAutocomplete(true);
 }
 
+function employerOption(option: SlashCommandStringOption): SlashCommandStringOption {
+  return option
+    .setName("employer")
+    .setDescription("Who you are working for. Leave this empty to repeat your last choice.")
+    .setRequired(false)
+    .setAutocomplete(true);
+}
+
 const corporation = new SlashCommandBuilder()
   .setName("corporation")
   .setDescription("Found or join a corporation in this server.")
@@ -66,7 +74,11 @@ const corporation = new SlashCommandBuilder()
   );
 
 export const commandDefinitions = [
-  new SlashCommandBuilder().setName("work").setDescription("Draw this server's configured wage.").setDMPermission(false),
+  new SlashCommandBuilder()
+    .setName("work")
+    .setDescription("Draw this server's configured wage.")
+    .setDMPermission(false)
+    .addStringOption(employerOption),
   new SlashCommandBuilder().setName("w").setDescription("Draw this server's configured wage.").setDMPermission(false),
   new SlashCommandBuilder().setName("balance").setDescription("Show your balance in this server.").setDMPermission(false),
   new SlashCommandBuilder().setName("bal").setDescription("Show your balance in this server.").setDMPermission(false),

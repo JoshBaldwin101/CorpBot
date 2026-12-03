@@ -66,10 +66,11 @@ describe("pi api", () => {
       method: "PATCH",
       url: `/v1/guilds/${GUILD_A}/settings`,
       headers: auth,
-      payload: { workMin: 4, workMax: 4, workCooldownSeconds: 0 },
+      payload: { workMin: 4, workMax: 4, workCooldownSeconds: 0, corporateRevenueRateBps: 1000 },
     });
     expect(saved.statusCode).toBe(200);
     expect(app.services.universe.getSettings(GUILD_A).workMin).toBe(4);
+    expect(app.services.universe.getSettings(GUILD_A).corporateRevenueRateBps).toBe(1000);
     app.services.sessions.revoke(hash);
     expect((await server.inject({ method: "GET", url: "/v1/me", headers: auth })).statusCode).toBe(401);
     await server.close();
@@ -110,6 +111,7 @@ describe("pi api", () => {
     const headers = { authorization: "Bearer pi-test-token", "x-session-hash": hash };
     const first = await server.inject({ method: "GET", url: `/v1/guilds/${GUILD_A}/corporations/${created.companyId}`, headers });
     expect(first.statusCode).toBe(200);
+    expect(first.json().corporateEfficiency).toBe(1);
     expect(first.json().members).toEqual([
       expect.objectContaining({ userId: USER_B, name: "Ensign", avatar }),
     ]);

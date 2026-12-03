@@ -182,6 +182,7 @@ export const companyDetailSchema = companyListItemSchema.extend({
   founderUserId: snowflakeSchema,
   founderName: z.string(),
   issuedShares: z.number().int().nonnegative(),
+  corporateEfficiency: z.number().min(0).max(1),
   members: z.array(companyMemberSchema),
   holdings: z.array(shareHoldingSchema),
   moneyUnit: z.enum(["usd", "custom"]),

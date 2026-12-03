@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import type { AutocompleteInteraction, Client } from "discord.js";
 import { commandDefinitions } from "../src/bot/definitions.js";
+import { SELF_EMPLOYMENT_NAME, SELF_EMPLOYMENT_VALUE } from "../src/domains/economy.js";
 import { PAY_FROM_WALLET_NAME, PAY_FROM_WALLET_VALUE } from "../src/domains/payments.js";
 import { corporationSuggestScope, replyToAutocomplete, wireBot } from "../src/bot/client.js";
 import type { SqliteDatabase } from "../src/db/connection.js";
@@ -302,6 +303,48 @@ describe("autocomplete interactions", () => {
     await replyToAutocomplete(account.interaction, app.services);
     expect(account.captured.choices?.[0]).toEqual({ name: PAY_FROM_WALLET_NAME, value: PAY_FROM_WALLET_VALUE });
     expect(account.captured.choices?.length).toBeLessThanOrEqual(25);
+  });
+
+  it("offers self employment first, then corporations the member runs or belongs to", async () => {
+    const app = open();
+    const led = found(app, GUILD_A, USER_A, "ada", "Zulu");
+    const joined = found(app, GUILD_A, USER_B, "bea", "Aaa");
+    found(app, GUILD_A, USER_B, "bea", "Gamma");
+    app.services.companies.join({
+      guildId: GUILD_A,
+      person: person(USER_A, "ada"),
+      company: joined.companyId,
+      idempotencyKey: "ada-joins",
+    });
+
+    const employer = autocomplete({ commandName: "work", focusedName: "employer", focusedValue: "", userId: USER_A });
+    await replyToAutocomplete(employer.interaction, app.services);
+    const employerNames = employer.captured.choices?.map((choice) => choice.name) ?? [];
+    expect(employer.captured.choices?.[0]).toEqual({ name: SELF_EMPLOYMENT_NAME, value: SELF_EMPLOYMENT_VALUE });
+    expect(employerNames).not.toContain("Gamma");
+    expect(employerNames.indexOf("Zulu")).toBeGreaterThan(0);
+    expect(employerNames.indexOf("Aaa")).toBeGreaterThan(employerNames.indexOf("Zulu"));
+    expect(employer.captured.choices?.find((choice) => choice.name === "Zulu")?.value).toBe(led.companyId);
+
+    for (let index = 0; index < 30; index += 1) {
+      found(app, GUILD_A, USER_A, "ada", `Corp ${String(index).padStart(2, "0")}`);
+    }
+    const capped = autocomplete({ commandName: "work", focusedName: "employer", focusedValue: "", userId: USER_A });
+    await replyToAutocomplete(capped.interaction, app.services);
+    expect(capped.captured.choices).toHaveLength(25);
+    expect(capped.captured.choices?.[0]).toEqual({ name: SELF_EMPLOYMENT_NAME, value: SELF_EMPLOYMENT_VALUE });
+
+    const typed = autocomplete({ commandName: "work", focusedName: "employer", focusedValue: "self", userId: USER_A });
+    await replyToAutocomplete(typed.interaction, app.services);
+    expect(typed.captured.choices?.[0]).toEqual({ name: SELF_EMPLOYMENT_NAME, value: SELF_EMPLOYMENT_VALUE });
+
+    const short = autocomplete({ commandName: "w", focusedName: "employer", focusedValue: "", userId: USER_A });
+    await replyToAutocomplete(short.interaction, app.services);
+    expect(short.captured.choices).toEqual([]);
+
+    const named = autocomplete({ commandName: "work", focusedName: "employer", focusedValue: "aaa", userId: USER_A });
+    await replyToAutocomplete(named.interaction, app.services);
+    expect(named.captured.choices?.map((choice) => choice.name)).toEqual(["Aaa"]);
   });
 });
 

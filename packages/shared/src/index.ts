@@ -10,6 +10,13 @@ export {
 } from "./settings.js";
 export type { GuildSettings, MemberNameStyle } from "./settings.js";
 export {
+  CORPORATE_EFFICIENCY_EXPONENT,
+  OPTIMAL_MEMBERSHIP_DIVISOR,
+  corporateEfficiency,
+  corporateRevenue,
+  formatCorporateEfficiency,
+} from "./corporate-efficiency.js";
+export {
   apiErrorSchema,
   companyDetailSchema,
   companyListItemSchema,

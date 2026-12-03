@@ -89,6 +89,7 @@ const SETTING_KEYS = [
   "minStartingCapital",
   "corporationCap",
   "memberCap",
+  "corporateRevenueRateBps",
   "forumChannelId",
   "memberName",
 ] as const;

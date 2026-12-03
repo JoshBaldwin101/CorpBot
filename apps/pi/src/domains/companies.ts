@@ -1,4 +1,4 @@
-import { FOUNDING_SHARES, discordAvatarHash, formatMoney, moneyUnitFor, ownershipPercent } from "@corpbot/shared";
+import { FOUNDING_SHARES, corporateEfficiency, discordAvatarHash, formatMoney, moneyUnitFor, ownershipPercent } from "@corpbot/shared";
 import { createHash } from "node:crypto";
 import type { SqliteDatabase } from "../db/connection.js";
 import { withImmediate } from "../db/tx.js";
@@ -13,7 +13,7 @@ const DRAFT_TTL_MS = 10 * 60 * 1000;
 
 const RESERVED_NAMES = new Set(["corpbot", "corp inc", "corpinc", "system", "admin", "treasury", "corp"]);
 
-export type CorporationSuggestScope = "all" | "member" | "ceo" | "join";
+export type CorporationSuggestScope = "all" | "member" | "ceo" | "join" | "employer";
 
 export type CorporationSuggestion = {
   id: string;
@@ -554,8 +554,11 @@ export function createCompanies(sqlite: SqliteDatabase, universe: UniverseDomain
       .prepare("SELECT issued FROM company_share_classes WHERE guild_id = ? AND company_id = ? AND class_name = 'common'")
       .get(guildId, companyId) as { issued: number } | undefined;
     const label = nameOf(guildId);
+    const summarized = summarize(guildId, row, viewerUserId, label);
+    const memberCap = universe.getSettings(guildId).memberCap;
     return {
-      ...summarize(guildId, row, viewerUserId, label),
+      ...summarized,
+      corporateEfficiency: corporateEfficiency(memberCap, summarized.memberCount),
       founderUserId: row.founder_user_id,
       founderName: label(row.founder_user_id),
       issuedShares: issued?.issued ?? 0,
@@ -1090,7 +1093,7 @@ export function createCompanies(sqlite: SqliteDatabase, universe: UniverseDomain
     if (!guildId) return [];
     const scope = input.scope ?? "all";
     const userId = input.userId?.trim() ?? "";
-    if ((scope === "member" || scope === "ceo") && !userId) return [];
+    if ((scope === "member" || scope === "ceo" || scope === "employer") && !userId) return [];
 
     const escaped = escapeLike(normalizeCompanyName(input.query ?? ""));
     const filters = ["c.guild_id = ?", "c.status = 'active'", "c.normalized_name LIKE ? ESCAPE '\\'"];
@@ -1114,14 +1117,24 @@ export function createCompanies(sqlite: SqliteDatabase, universe: UniverseDomain
         )`,
       );
       params.push(userId);
+    } else if (scope === "employer") {
+      filters.push(
+        `(c.ceo_user_id = ? OR EXISTS (
+          SELECT 1 FROM company_memberships m
+          WHERE m.guild_id = c.guild_id AND m.company_id = c.id AND m.user_id = ? AND m.status = 'active'
+        ))`,
+      );
+      params.push(userId, userId);
     }
+    const rankCeo = scope === "employer";
+    if (rankCeo) params.push(userId);
     params.push(`${escaped}%`, SUGGEST_LIMIT);
     const rows = sqlite
       .prepare(
         `SELECT c.id AS id, c.name AS name
          FROM companies c
          WHERE ${filters.join(" AND ")}
-         ORDER BY CASE WHEN c.normalized_name LIKE ? ESCAPE '\\' THEN 0 ELSE 1 END, c.name, c.id
+         ORDER BY ${rankCeo ? "CASE WHEN c.ceo_user_id = ? THEN 0 ELSE 1 END, " : ""}CASE WHEN c.normalized_name LIKE ? ESCAPE '\\' THEN 0 ELSE 1 END, c.name, c.id
          LIMIT ?`,
       )
       .all(...params) as { id: string; name: string }[];

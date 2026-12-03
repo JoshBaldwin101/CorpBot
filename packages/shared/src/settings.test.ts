@@ -45,6 +45,21 @@ describe("guild settings", () => {
     if (!rejected.ok) expect(rejected.message).toBe("Choose a display name, a server nickname, or a username.");
   });
 
+  it("defaults corporate revenue to nothing and stores a percent as basis points", () => {
+    expect(DEFAULT_GUILD_SETTINGS.corporateRevenueRateBps).toBe(0);
+    expect(parseGuildSettings({ ...DEFAULT_GUILD_SETTINGS, corporateRevenueRateBps: 0 }).ok).toBe(true);
+    expect(parseGuildSettings({ ...DEFAULT_GUILD_SETTINGS, corporateRevenueRateBps: 10_000 }).ok).toBe(true);
+    expect(parseGuildSettings({ ...DEFAULT_GUILD_SETTINGS, corporateRevenueRateBps: -1 }).ok).toBe(false);
+    expect(parseGuildSettings({ ...DEFAULT_GUILD_SETTINGS, corporateRevenueRateBps: 10_001 }).ok).toBe(false);
+    expect(parseGuildSettings({ ...DEFAULT_GUILD_SETTINGS, corporateRevenueRateBps: 10.5 }).ok).toBe(false);
+    const parsed = parseGuildSettingsPatch(DEFAULT_GUILD_SETTINGS, { corporateRevenueRateBps: 1000 });
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(parsed.value.corporateRevenueRateBps).toBe(1000);
+      expect(parsed.value.currencySymbol).toBe("CR");
+    }
+  });
+
   it("allows a zero cooldown and merges a partial patch", () => {
     const parsed = parseGuildSettingsPatch(DEFAULT_GUILD_SETTINGS, { workCooldownSeconds: 0, workMin: 1, workMax: 1 });
     expect(parsed.ok).toBe(true);

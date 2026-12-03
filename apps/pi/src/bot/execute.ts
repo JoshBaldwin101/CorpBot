@@ -1,4 +1,4 @@
-import { formatDuration } from "@corpbot/shared";
+import { formatCorporateEfficiency, formatDuration } from "@corpbot/shared";
 import { AppError } from "../errors.js";
 import type { Services } from "../domains/services.js";
 
@@ -112,9 +112,11 @@ function runWork(services: Services, call: SlashCall, guildId: string): string {
     guildId,
     person: call.user,
     idempotencyKey: call.idempotencyKey,
+    employer: call.name === "work" && typeof call.options.employer === "string" ? call.options.employer : undefined,
   });
   const next = result.nextEligibleAt ? ` Next wage ${formatDuration(Math.ceil((Date.parse(result.nextEligibleAt) - Date.now()) / 1000))}.` : "";
-  return `Issued ${result.award} ${result.currencySymbol}. Balance ${result.balance} ${result.currencySymbol}.${next}`;
+  const workedFor = result.employerName ? `Worked for ${result.employerName}. ` : "";
+  return `${workedFor}Issued ${result.award} ${result.currencySymbol}. Balance ${result.balance} ${result.currencySymbol}.${next}`;
 }
 
 function runBalance(services: Services, call: SlashCall, guildId: string): string {
@@ -164,7 +166,7 @@ function runCorporation(services: Services, call: SlashCall, guildId: string): s
     const found = services.companies.resolve(guildId, company);
     const detail = services.companies.detail(guildId, found.id, call.user.userId);
     const holding = detail.listingStatus === "public" ? "Publicly listed" : "Privately held";
-    return `${detail.name}. ${holding}. Chief executive ${detail.ceoName}. Treasury ${detail.treasury}. Members ${detail.memberCount}. Founder holds ${detail.founderShares} of ${detail.issuedShares}.`;
+    return `${detail.name}. ${holding}. Chief executive ${detail.ceoName}. Treasury ${detail.treasury}. Members ${detail.memberCount}. Founder holds ${detail.founderShares} of ${detail.issuedShares}. Corporate efficiency ${formatCorporateEfficiency(detail.corporateEfficiency)}.`;
   }
   if (sub === "join") {
     const joined = services.companies.join({ guildId, person: call.user, company, idempotencyKey: call.idempotencyKey });

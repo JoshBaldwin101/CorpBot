@@ -4,6 +4,7 @@ import {
   forumListSchema,
   formatChangePercent,
   formatChartTime,
+  formatCorporateEfficiency,
   formatMoney,
   formatSignedMoney,
   publicationListSchema,
@@ -294,6 +295,10 @@ export function CompanyPage() {
           <dt>Members</dt>
           <dd>{memberTotal.toLocaleString("en-US")}</dd>
         </div>
+        <div className="corp-stat">
+          <dt>Corporate efficiency</dt>
+          <dd>{formatCorporateEfficiency(company.corporateEfficiency)}</dd>
+        </div>
       </dl>
       <h2 className="section">Members</h2>
       {company.members.length > 0 ? (
@@ -407,10 +412,13 @@ export function Settings() {
   const { guildId = "" } = useParams();
   const state = useGet<SettingsResponse>(`/api/guilds/${guildId}/settings`);
   const [form, setForm] = useState<GuildSettings | null>(null);
+  const [rateText, setRateText] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   useEffect(() => {
-    if (state.data) setForm(state.data.settings);
+    if (!state.data) return;
+    setForm(state.data.settings);
+    setRateText(String(state.data.settings.corporateRevenueRateBps / 100));
   }, [state.data]);
   if (state.status === 403) return <StateMessage title="An admin has to change the wage.">Manage Server is the office that edits this.</StateMessage>;
   if (state.loading && !state.data) return <div className="skeleton" />;
@@ -499,6 +507,28 @@ export function Settings() {
             onChange={(event) => setForm({ ...form, memberCap: Number(event.target.value) })}
           />
           <span>The chief executive counts. Lowering the cap leaves current members until the roster falls under it.</span>
+        </label>
+        <label className="field">
+          <span>Corporate revenue rate</span>
+          <input
+            type="number"
+            value={rateText}
+            min={0}
+            max={100}
+            step={0.01}
+            onChange={(event) => {
+              const text = event.target.value;
+              setRateText(text);
+              const percent = Number(text);
+              const corporateRevenueRateBps =
+                text.trim() === "" ? 0 : Number.isFinite(percent) ? Math.round(percent * 100) : form.corporateRevenueRateBps;
+              setForm({ ...form, corporateRevenueRateBps });
+            }}
+          />
+          <span>
+            Percent of a member's wage the corporation earns when that member works for it. 10 is 10%. The member keeps their full wage. Corporate
+            efficiency lowers this once the roster is past about a quarter of the member cap. Zero earns the corporation nothing.
+          </span>
         </label>
         <ForumField guildId={guildId} value={form.forumChannelId} onChange={(forumChannelId) => setForm({ ...form, forumChannelId })} />
         <h2 className="section">Names</h2>

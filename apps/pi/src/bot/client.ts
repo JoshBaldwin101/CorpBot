@@ -17,6 +17,7 @@ import { readDiscordAttachment } from "./attachments.js";
 import { executeCommand, executePrefix, parsePrefix, type PersonRef } from "./execute.js";
 import { confirmRow, parseConfirmId, parsePayIntentId, payConfirmRow, renderFoundingPreview } from "./preview.js";
 import { QuoteChangedError, type CorporationSuggestScope } from "../domains/companies.js";
+import { SELF_EMPLOYMENT_NAME, SELF_EMPLOYMENT_VALUE } from "../domains/economy.js";
 import { PAY_FROM_WALLET_NAME, PAY_FROM_WALLET_VALUE } from "../domains/payments.js";
 
 const ADMINISTRATOR = 0x8n;
@@ -188,6 +189,12 @@ function showsPersonalWallet(query: string): boolean {
   return PAY_FROM_WALLET_NAME.toLowerCase().includes(typed);
 }
 
+function showsSelfEmployment(query: string): boolean {
+  const typed = query.trim().replace(/\s+/g, " ").toLowerCase();
+  if (!typed) return true;
+  return SELF_EMPLOYMENT_NAME.toLowerCase().includes(typed);
+}
+
 export function corporationSuggestScope(subcommand: string | null): CorporationSuggestScope | null {
   switch (subcommand) {
     case "info":
@@ -213,8 +220,10 @@ export async function replyToAutocomplete(interaction: AutocompleteInteraction, 
       await interaction.respond([]);
       return;
     }
-    const scope =
-      interaction.commandName === "pay"
+    const workEmployer = interaction.commandName === "work" && focused.name === "employer";
+    const scope = workEmployer
+      ? "employer"
+      : interaction.commandName === "pay"
         ? focused.name === "corporation"
           ? "all"
           : focused.name === "from"
@@ -228,6 +237,7 @@ export async function replyToAutocomplete(interaction: AutocompleteInteraction, 
       return;
     }
     const payFromWallet = interaction.commandName === "pay" && focused.name === "from" && showsPersonalWallet(focused.value);
+    const selfEmployment = workEmployer && showsSelfEmployment(focused.value);
     const choices = services.companies
       .suggest({
         guildId: interaction.guildId,
@@ -236,11 +246,14 @@ export async function replyToAutocomplete(interaction: AutocompleteInteraction, 
         scope,
       })
       .map((choice) => ({ name: choice.name, value: choice.id }));
-    // Discord accepts at most 25 autocomplete choices. The wallet row takes one of them.
-    const limited = payFromWallet ? choices.slice(0, 24) : choices;
-    await interaction.respond(
-      payFromWallet ? [{ name: PAY_FROM_WALLET_NAME, value: PAY_FROM_WALLET_VALUE }, ...limited] : limited,
-    );
+    // Discord accepts at most 25 autocomplete choices. A leading sentinel takes one of them.
+    const limited = payFromWallet || selfEmployment ? choices.slice(0, 24) : choices;
+    const sentinel = selfEmployment
+      ? [{ name: SELF_EMPLOYMENT_NAME, value: SELF_EMPLOYMENT_VALUE }]
+      : payFromWallet
+        ? [{ name: PAY_FROM_WALLET_NAME, value: PAY_FROM_WALLET_VALUE }]
+        : [];
+    await interaction.respond([...sentinel, ...limited]);
   } catch {
     await interaction.respond([]).catch(() => undefined);
   }
@@ -286,6 +299,7 @@ async function replyToSlash(
       name: interaction.options.getString("name") ?? undefined,
       corporation: interaction.options.getString("corporation") ?? interaction.options.getString("company") ?? undefined,
       from: interaction.options.getString("from") ?? undefined,
+      employer: interaction.options.getString("employer") ?? undefined,
       memo: interaction.options.getString("memo") ?? undefined,
       amount: interaction.options.getInteger("amount") ?? undefined,
       page: interaction.options.getInteger("page") ?? undefined,

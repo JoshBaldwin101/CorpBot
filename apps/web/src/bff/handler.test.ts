@@ -83,7 +83,7 @@ describe("bff boundary", () => {
       new Request("https://corpbot.app/api/guilds/100000000000000001/settings", {
         method: "PATCH",
         headers: { ...authed, origin: "https://corpbot.app", "x-csrf-token": "csrf-1", "content-type": "application/json" },
-        body: JSON.stringify({ workMin: 4, evil: "no" }),
+        body: JSON.stringify({ workMin: 4, corporateRevenueRateBps: 1000, evil: "no" }),
       }),
       deps(fetchImpl),
     );
@@ -95,7 +95,7 @@ describe("bff boundary", () => {
     expect(headers.get("cf-access-client-id")).toBe("cf-id");
     expect(headers.get("x-session-hash")).toBe(createHash("sha256").update("raw-session").digest("hex"));
     expect(headers.get("x-session-hash")).not.toBe("raw-session");
-    expect(JSON.parse(String(call?.init.body))).toEqual({ workMin: 4 });
+    expect(JSON.parse(String(call?.init.body))).toEqual({ workMin: 4, corporateRevenueRateBps: 1000 });
   });
 
   it("exchanges a valid callback without putting the discord token in the browser cookie", async () => {

@@ -115,7 +115,7 @@ a { color: inherit; }
 .corp-status { flex: none; color: #a6acaf; font-size: 0.75rem; letter-spacing: 0.04em; border: 1px solid #292c2e; border-radius: 999px; padding: 4px 10px; white-space: nowrap; }
 .corp-slogan { margin: 6px 0 0; color: #a6acaf; overflow-wrap: anywhere; }
 .corp-discord { flex: none; margin-left: auto; max-width: 100%; }
-.corp-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 28px; border-top: 1px solid #292c2e; }
+.corp-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 28px; border-top: 1px solid #292c2e; }
 .corp-stat { min-width: 0; padding: 16px 20px 4px 0; }
 .corp-stat + .corp-stat { border-left: 1px solid #292c2e; padding-left: 20px; }
 .corp-stat dt { margin: 0 0 6px; color: #a6acaf; font-size: 0.92rem; font-weight: 500; }
@@ -187,6 +187,11 @@ a { color: inherit; }
 }
 @media (max-width: 480px) {
   .chart-readout { height: 2.8em; }
+}
+@media (max-width: 900px) {
+  .corp-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .corp-stat:nth-child(2n + 1) { border-left: 0; padding-left: 0; }
+  .corp-stat:nth-child(n + 3) { border-top: 1px solid #292c2e; }
 }
 @media (max-width: 720px) {
   .corp-summary { grid-template-columns: minmax(0, 1fr); }
