@@ -46,7 +46,7 @@ export function Landing() {
             Sign in with Discord
           </a>
           <a className="pill test-server" href={TEST_SERVER_INVITE} target="_blank" rel="noopener noreferrer">
-            Join the Test Server
+            Join the Discord
           </a>
           <span className="info-tip">
             <button className="pill ghost" type="button" disabled aria-describedby="add-discord-soon">
