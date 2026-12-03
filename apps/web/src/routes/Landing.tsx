@@ -1,9 +1,9 @@
-import type { PublicConfig } from "@corpbot/shared";
 import { useSearchParams } from "react-router";
 import { MarketBackdrop } from "../components/MarketBackdrop";
 import { Taglines } from "../components/Taglines";
 import { Brand } from "../components/ui";
-import { useGet } from "../lib/api";
+
+const TEST_SERVER_INVITE = "https://discord.gg/GcvTZTfbRN";
 
 const errors: Record<string, string> = {
   signin: "Discord did not finish signing you in.",
@@ -13,7 +13,6 @@ const errors: Record<string, string> = {
 
 export function Landing() {
   const [params] = useSearchParams();
-  const config = useGet<PublicConfig>("/api/config");
   const error = params.get("error");
   const next = params.get("next");
   const signIn = next ? `/api/auth/discord/start?next=${encodeURIComponent(next)}` : "/api/auth/discord/start";
@@ -46,11 +45,17 @@ export function Landing() {
             </svg>
             Sign in with Discord
           </a>
-          {config.data?.inviteUrl ? (
-            <a className="pill ghost" href={config.data.inviteUrl}>
+          <a className="pill test-server" href={TEST_SERVER_INVITE} target="_blank" rel="noopener noreferrer">
+            Join the Test Server
+          </a>
+          <span className="info-tip">
+            <button className="pill ghost" type="button" disabled aria-describedby="add-discord-soon">
               Add to Discord
-            </a>
-          ) : null}
+            </button>
+            <span id="add-discord-soon" role="tooltip" className="info-tip-bubble">
+              Coming soon! Join the Discord test server to try it out now.
+            </span>
+          </span>
         </div>
       </main>
     </div>

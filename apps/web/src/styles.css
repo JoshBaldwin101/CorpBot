@@ -234,7 +234,11 @@ a { color: inherit; }
 }
 .landing .hero h1 { max-width: none; color: #f4efe2; text-shadow: 0 0 28px rgba(255, 214, 160, 0.16); }
 .landing .pill:not(.ghost) { background: #f4efe4; color: #16130f; }
+.landing .pill.test-server { background: var(--color-gain); color: #16130f; }
+.landing .pill.test-server:hover { background: #b7f592; }
 .landing .pill.ghost { box-shadow: inset 0 0 0 1px rgba(244, 239, 226, 0.35); }
+.landing .info-tip .pill:disabled { pointer-events: none; }
+.landing .info-tip .info-tip-bubble { max-width: min(22rem, 80vw); }
 .landing-shade {
   position: fixed;
   inset: 0;
