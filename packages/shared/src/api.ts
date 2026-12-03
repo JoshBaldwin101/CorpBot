@@ -113,6 +113,7 @@ export const companyMemberSchema = z.object({
     .string()
     .regex(/^(a_)?[0-9a-f]{32}$/i)
     .nullable(),
+  wage: z.number().int().nonnegative().nullable(),
 });
 
 export const shareHoldingSchema = z.object({

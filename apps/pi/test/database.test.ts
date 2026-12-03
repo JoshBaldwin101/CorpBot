@@ -32,6 +32,7 @@ describe("sqlite", () => {
       "0007_member_name.sql",
       "0008_member_cap.sql",
       "0009_corporate_revenue.sql",
+      "0010_payroll.sql",
     ]);
     expect(second).toEqual([]);
     sqlite
@@ -60,6 +61,9 @@ describe("sqlite", () => {
           .get() as { rate: number }
       ).rate,
     ).toBe(0);
+    expect(
+      (sqlite.prepare("SELECT pay_cycle AS cycle FROM guild_settings WHERE guild_id = '100000000000000010'").get() as { cycle: string }).cycle,
+    ).toBe("daily");
     sqlite.prepare("INSERT INTO guilds (guild_id, status, installed_at, name) VALUES ('100000000000000009', 'pending_setup', ?, 'Backup')").run(new Date().toISOString());
     const backupDir = join(dir, "backups");
     return backupDatabase(sqlite, backupDir, 7).then(async (firstBackup) => {

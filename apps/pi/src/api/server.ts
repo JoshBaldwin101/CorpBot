@@ -1,4 +1,4 @@
-import { discordAvatarHash, isOverviewRange, snowflakeSchema } from "@corpbot/shared";
+import { discordAvatarHash, isOverviewRange, MAX_MONEY, snowflakeSchema } from "@corpbot/shared";
 import Fastify, { type FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { SqliteDatabase } from "../db/connection.js";
@@ -256,6 +256,22 @@ function registerCompanyRoutes(app: FastifyInstance, deps: ServerDeps, prefix: "
       currencySymbol: overview.currencySymbol,
     };
   });
+
+  app.patch(`/v1/guilds/:guildId/${prefix}/:companyId/members/:userId/wage`, async (request) => {
+    const session = requireSession(deps, request.headers["x-session-hash"]);
+    const guildId = guildParam(request.params);
+    deps.services.overview(session, guildId);
+    const companyId = companyParam(request.params);
+    const userId = memberParam(request.params);
+    const body = parseBody(z.object({ wage: z.number().int().min(0).max(MAX_MONEY) }), request.body);
+    return deps.services.companies.setWage({
+      guildId,
+      actorUserId: session.userId,
+      companyId,
+      userId,
+      wage: body.wage,
+    });
+  });
 }
 
 const AVATAR_LOOKUP_MS = 2500;
@@ -382,6 +398,12 @@ function companyParam(params: unknown): string {
   const companyId = (params as { companyId?: string }).companyId ?? "";
   if (!/^c[0-9a-f]{24}$/.test(companyId)) throw new AppError("NOT_FOUND", "That corporation is not in this server.", 404);
   return companyId;
+}
+
+function memberParam(params: unknown): string {
+  const userId = (params as { userId?: string }).userId ?? "";
+  if (!snowflakeSchema.safeParse(userId).success) throw new AppError("NOT_FOUND", "That member is not in this corporation.", 404);
+  return userId;
 }
 
 function parseBody<T>(schema: z.ZodType<T>, body: unknown): T {

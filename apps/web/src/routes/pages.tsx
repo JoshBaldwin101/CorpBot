@@ -323,6 +323,18 @@ export function CompanyPage() {
                   </div>
                 </div>
                 {shares !== undefined ? <span className="member-shares">{shareCountLabel(shares)}</span> : null}
+                {company.isCeo && member.wage !== null ? (
+                  <MemberWage
+                    guildId={guildId}
+                    companyId={company.id}
+                    userId={member.userId}
+                    name={member.name}
+                    wage={member.wage}
+                    moneyUnit={company.moneyUnit}
+                    currencySymbol={company.currencySymbol}
+                    onSaved={state.reload}
+                  />
+                ) : null}
                 <MemberMenu userId={member.userId} name={member.name} showFire={company.isCeo && member.userId !== company.ceoUserId} />
               </li>
             );
@@ -406,6 +418,107 @@ function MemberSubtitle({
 
 function shareCountLabel(shares: number): string {
   return `${shares.toLocaleString("en-US")} ${shares === 1 ? "share" : "shares"}`;
+}
+
+function MemberWage({
+  guildId,
+  companyId,
+  userId,
+  name,
+  wage,
+  moneyUnit,
+  currencySymbol,
+  onSaved,
+}: {
+  guildId: string;
+  companyId: string;
+  userId: string;
+  name: string;
+  wage: number;
+  moneyUnit: CompanyDetail["moneyUnit"];
+  currencySymbol: string;
+  onSaved: () => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(String(wage));
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const amount = formatMoney(wage, moneyUnit, currencySymbol);
+  if (!editing) {
+    return (
+      <div className="member-wage">
+        <span className="member-wage-label">Wage</span>
+        <span className="member-shares">{amount}</span>
+        <button
+          type="button"
+          className="icon-button"
+          aria-label={`Edit wage for ${name}`}
+          onClick={() => {
+            setDraft(String(wage));
+            setError(null);
+            setEditing(true);
+          }}
+        >
+          <Pencil size={14} aria-hidden="true" />
+        </button>
+      </div>
+    );
+  }
+  return (
+    <form
+      className="member-wage-edit"
+      onSubmit={(event) => {
+        event.preventDefault();
+        const trimmed = draft.trim();
+        if (!/^\d+$/.test(trimmed)) {
+          setError("Enter a whole amount.");
+          return;
+        }
+        const next = Number(trimmed);
+        if (!Number.isSafeInteger(next)) {
+          setError("Enter a whole amount.");
+          return;
+        }
+        setSaving(true);
+        setError(null);
+        void apiSend(`/api/guilds/${guildId}/corporations/${companyId}/members/${userId}/wage`, "PATCH", { wage: next })
+          .then(() => {
+            setEditing(false);
+            onSaved();
+          })
+          .catch((caught: unknown) => setError(caught instanceof Error ? caught.message : "Not saved."))
+          .finally(() => setSaving(false));
+      }}
+    >
+      <label className="member-wage-label" htmlFor={`wage-${userId}`}>
+        Wage
+      </label>
+      <input
+        id={`wage-${userId}`}
+        aria-label={`Wage for ${name}`}
+        inputMode="numeric"
+        value={draft}
+        autoFocus
+        onChange={(event) => setDraft(event.target.value)}
+      />
+      <button className="pill" type="submit" disabled={saving}>
+        {saving ? "Saving" : "Save"}
+      </button>
+      <button
+        className="pill ghost"
+        type="button"
+        disabled={saving}
+        onClick={() => {
+          setDraft(String(wage));
+          setError(null);
+          setEditing(false);
+        }}
+      >
+        Cancel
+      </button>
+      {error ? <span className="loss">{error}</span> : null}
+    </form>
+  );
 }
 
 export function Settings() {
@@ -531,6 +644,18 @@ export function Settings() {
           </span>
         </label>
         <ForumField guildId={guildId} value={form.forumChannelId} onChange={(forumChannelId) => setForm({ ...form, forumChannelId })} />
+        <h2 className="section">Payroll</h2>
+        <p className="lede">
+          Each active member is paid their current wage from that corporation&apos;s treasury. If the treasury is short, the cash on hand is split in
+          proportion to wages and the rest is forfeited.
+        </p>
+        <label className="field">
+          <span>Pay cycle</span>
+          <select value={form.payCycle} onChange={(event) => setForm({ ...form, payCycle: event.target.value as GuildSettings["payCycle"] })}>
+            <option value="daily">Daily, 00:00 UTC</option>
+          </select>
+          <span>Payroll runs at the start of the cycle and uses the wages saved at that moment.</span>
+        </label>
         <h2 className="section">Names</h2>
         <p className="lede">How members are named on corporation pages in this server.</p>
         <label className="field">

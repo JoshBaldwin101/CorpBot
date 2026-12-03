@@ -1,5 +1,6 @@
 export const CASH_MOVEMENTS = [
   { key: "wages", label: "Wages earned" },
+  { key: "payroll", label: "Payroll" },
   { key: "received", label: "Payments received" },
   { key: "sent", label: "Payments sent" },
   { key: "deposits", label: "Deposits to corporations" },
@@ -12,6 +13,7 @@ export type CashMovementKey = (typeof CASH_MOVEMENTS)[number]["key"];
 
 export function cashMovementKey(operation: string, delta: number): CashMovementKey {
   if (operation === "work" && delta > 0) return "wages";
+  if (operation === "payroll" && delta > 0) return "payroll";
   if (operation === "transfer" && delta > 0) return "received";
   if (operation === "transfer" && delta < 0) return "sent";
   if (operation === "company_deposit" && delta < 0) return "deposits";

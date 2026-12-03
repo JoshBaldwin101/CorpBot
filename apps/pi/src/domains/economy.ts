@@ -492,6 +492,7 @@ function historyLabel(operation: string, delta: number, context: Record<string, 
   if (operation === "company_deposit") return `Deposited to ${company}`;
   if (operation === "corporation_founding") return `Founded ${company}`;
   if (operation === "company_pay") return delta < 0 ? `Paid from ${company}` : `Payment from ${company}`;
+  if (operation === "payroll") return `Payroll from ${company}`;
   return operation;
 }
 

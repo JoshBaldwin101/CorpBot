@@ -1,5 +1,5 @@
 import { discordAvatarHash, discordInviteUrl } from "@corpbot/shared";
-import { isAllowed, normalizeApiPath, publicationAction, settingsPatch, toPiPath } from "./allowlist.js";
+import { isAllowed, normalizeApiPath, publicationAction, settingsPatch, toPiPath, wagePatch } from "./allowlist.js";
 import {
   clearCookie,
   codeChallenge,
@@ -170,16 +170,20 @@ async function proxy(request: Request, pathname: string, search: URLSearchParams
   if (request.method === "PATCH" || request.method === "POST") {
     const text = await request.text();
     if (text.length > 65_536) return json(413, { error: { code: "INVALID", message: "That request is too large." } });
+    const wageRoute = /\/members\/[0-9]{17,20}\/wage$/.test(pathname);
     try {
       const parsed = text ? JSON.parse(text) : {};
-      body = request.method === "POST" ? publicationAction(parsed) : settingsPatch(parsed);
+      body = wageRoute ? wagePatch(parsed) : request.method === "POST" ? publicationAction(parsed) : settingsPatch(parsed);
     } catch {
       return json(422, { error: { code: "INVALID", message: "That request is not valid." } });
     }
     if (!body) {
-      return json(422, {
-        error: { code: "INVALID", message: request.method === "POST" ? "That publication action is not valid." : "Settings must be an object." },
-      });
+      const message = wageRoute
+        ? "That wage is not valid."
+        : request.method === "POST"
+          ? "That publication action is not valid."
+          : "Settings must be an object.";
+      return json(422, { error: { code: "INVALID", message } });
     }
   }
   const upstream = await piFetch(deps, path, { method: request.method, sessionHash: hash, body });

@@ -1,4 +1,4 @@
-import { FOUNDING_SHARES, corporateEfficiency, discordAvatarHash, formatMoney, moneyUnitFor, ownershipPercent } from "@corpbot/shared";
+import { FOUNDING_SHARES, MAX_MONEY, corporateEfficiency, discordAvatarHash, formatMoney, moneyUnitFor, ownershipPercent } from "@corpbot/shared";
 import { createHash } from "node:crypto";
 import type { SqliteDatabase } from "../db/connection.js";
 import { withImmediate } from "../db/tx.js";
@@ -531,14 +531,13 @@ export function createCompanies(sqlite: SqliteDatabase, universe: UniverseDomain
     if (!row || row.status !== "active") throw new AppError("NOT_FOUND", "That corporation is not in this server.", 404);
     const members = sqlite
       .prepare(
-        `SELECT m.user_id, m.joined_at, u.avatar
+        `SELECT m.user_id, m.joined_at, m.wage, u.avatar
          FROM company_memberships m
          LEFT JOIN discord_users u ON u.user_id = m.user_id
          WHERE m.guild_id = ? AND m.company_id = ? AND m.status = 'active'
-         ORDER BY m.joined_at
-         LIMIT 50`,
+         ORDER BY m.joined_at`,
       )
-      .all(guildId, companyId) as { user_id: string; joined_at: string; avatar: string | null }[];
+      .all(guildId, companyId) as { user_id: string; joined_at: string; wage: number; avatar: string | null }[];
     const holdings = sqlite
       .prepare(
         `SELECT holder_type, holder_user_id, holder_company_id, shares
@@ -555,6 +554,7 @@ export function createCompanies(sqlite: SqliteDatabase, universe: UniverseDomain
       .get(guildId, companyId) as { issued: number } | undefined;
     const label = nameOf(guildId);
     const summarized = summarize(guildId, row, viewerUserId, label);
+    const viewerIsCeo = row.ceo_user_id === viewerUserId;
     const memberCap = universe.getSettings(guildId).memberCap;
     return {
       ...summarized,
@@ -567,6 +567,7 @@ export function createCompanies(sqlite: SqliteDatabase, universe: UniverseDomain
         name: label(member.user_id),
         joinedAt: member.joined_at,
         avatar: discordAvatarHash(member.avatar),
+        wage: viewerIsCeo ? member.wage : null,
       })),
       holdings: holdings.map((holding) => ({
         holderType: holding.holder_type,
@@ -960,6 +961,27 @@ export function createCompanies(sqlite: SqliteDatabase, universe: UniverseDomain
     });
   }
 
+  function setWage(input: { guildId: string; actorUserId: string; companyId: string; userId: string; wage: number }) {
+    if (!Number.isSafeInteger(input.wage) || input.wage < 0 || input.wage > MAX_MONEY) {
+      throw new AppError("INVALID", "A wage must be a whole amount.", 422);
+    }
+    return withImmediate(sqlite, () => {
+      const company = sqlite.prepare("SELECT * FROM companies WHERE guild_id = ? AND id = ?").get(input.guildId, input.companyId) as
+        | CompanyRow
+        | undefined;
+      if (!company || company.status !== "active") throw new AppError("NOT_FOUND", "That corporation is not in this server.", 404);
+      assertCeo(company, input.actorUserId);
+      const updated = sqlite
+        .prepare(
+          `UPDATE company_memberships SET wage = ?
+           WHERE guild_id = ? AND company_id = ? AND user_id = ? AND status = 'active'`,
+        )
+        .run(input.wage, input.guildId, company.id, input.userId);
+      if (updated.changes !== 1) throw new AppError("NOT_FOUND", "That member is not in this corporation.", 404);
+      return { companyId: company.id, userId: input.userId, wage: input.wage };
+    });
+  }
+
   function assertCeo(company: CompanyRow, userId: string): void {
     if (company.ceo_user_id !== userId) {
       throw new AppError("FORBIDDEN", "Only the chief executive can change this corporation.", 403);
@@ -1155,6 +1177,7 @@ export function createCompanies(sqlite: SqliteDatabase, universe: UniverseDomain
     listForViewer,
     detail,
     members,
+    setWage,
     suggest,
     resolve,
     quote,

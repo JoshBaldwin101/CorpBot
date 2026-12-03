@@ -8,6 +8,10 @@ export const memberNameSchema = z.enum(["display_name", "nickname", "username"],
   errorMap: () => ({ message: "Choose a display name, a server nickname, or a username." }),
 });
 
+export const payCycleSchema = z.enum(["daily"], {
+  errorMap: () => ({ message: "Choose a daily pay cycle." }),
+});
+
 export type MemberNameStyle = z.infer<typeof memberNameSchema>;
 
 export const FOUNDING_SHARES = 1000;
@@ -29,6 +33,7 @@ export const guildSettingsSchema = z
     corporateRevenueRateBps: z.number().int().min(0).max(10_000),
     forumChannelId: snowflakeSchema.nullable(),
     memberName: memberNameSchema,
+    payCycle: payCycleSchema,
   })
   .superRefine((value, ctx) => {
     if (!Number.isSafeInteger(value.filingFee + value.minStartingCapital)) {
@@ -57,6 +62,7 @@ export const DEFAULT_GUILD_SETTINGS: GuildSettings = {
   corporateRevenueRateBps: 0,
   forumChannelId: null,
   memberName: "display_name",
+  payCycle: "daily",
 };
 
 export function parseGuildSettings(

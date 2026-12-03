@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { companyDetailSchema } from "@corpbot/shared";
 import { afterEach, describe, expect, it } from "vitest";
 import { buildServer } from "../src/api/server.js";
 import { GUILD_A, GUILD_B, USER_A, USER_B, person, primeWork, tempApp } from "./helpers.js";
@@ -218,6 +219,58 @@ describe("pi api", () => {
     const cleared = await server.inject({ method: "GET", url, headers });
     expect(cleared.json().members[0].name).toBe("Ensign");
     expect(nicknameLookups).toBe(2);
+    await server.close();
+  });
+
+  it("shows wages only to the chief executive and lets that office change them", async () => {
+    const app = tempApp();
+    apps.push(app);
+    primeWork(app.services, GUILD_A, 0, 0);
+    const created = app.services.companies.create({
+      guildId: GUILD_A,
+      founder: person(USER_A, "ada"),
+      name: "Payroll Co",
+      idempotencyKey: "payroll-co",
+    });
+    app.services.companies.join({ guildId: GUILD_A, person: person(USER_B, "bea"), company: "Payroll Co", idempotencyKey: "join-bea" });
+    const ceoHash = hash;
+    const memberHash = createHash("sha256").update("member-session").digest("hex");
+    const expiresAt = new Date(Date.now() + 60_000).toISOString();
+    const guilds = [{ id: GUILD_A, name: "Alpha", icon: null, owner: false, permissions: "0" }];
+    app.services.sessions.create({ tokenHash: ceoHash, userId: USER_A, username: "ada", globalName: "Ada", expiresAt, guilds });
+    app.services.sessions.create({ tokenHash: memberHash, userId: USER_B, username: "bea", globalName: "Bea", expiresAt, guilds });
+    const server = buildServer({
+      services: app.services,
+      sqlite: app.sqlite,
+      internalToken: "pi-test-token",
+      resolveAdmin: async () => false,
+    });
+    const ceo = { authorization: "Bearer pi-test-token", "x-session-hash": ceoHash };
+    const member = { authorization: "Bearer pi-test-token", "x-session-hash": memberHash };
+    const url = `/v1/guilds/${GUILD_A}/corporations/${created.companyId}`;
+    const hidden = await server.inject({ method: "GET", url, headers: member });
+    expect(companyDetailSchema.safeParse(hidden.json()).success).toBe(true);
+    expect(hidden.json().members.every((person: { wage: number | null }) => person.wage === null)).toBe(true);
+    const visible = await server.inject({ method: "GET", url, headers: ceo });
+    expect(visible.json().members.map((person: { wage: number | null }) => person.wage)).toEqual([0, 0]);
+    const denied = await server.inject({
+      method: "PATCH",
+      url: `${url}/members/${USER_B}/wage`,
+      headers: member,
+      payload: { wage: 25 },
+    });
+    expect(denied.statusCode).toBe(403);
+    const saved = await server.inject({
+      method: "PATCH",
+      url: `${url}/members/${USER_B}/wage`,
+      headers: ceo,
+      payload: { wage: 25 },
+    });
+    expect(saved.statusCode).toBe(200);
+    expect(saved.json()).toEqual({ companyId: created.companyId, userId: USER_B, wage: 25 });
+    expect((await server.inject({ method: "GET", url, headers: ceo })).json().members.find((person: { userId: string }) => person.userId === USER_B).wage).toBe(25);
+    expect((await server.inject({ method: "PATCH", url: `${url}/members/${USER_B}/wage`, headers: ceo, payload: { wage: 1.5 } })).statusCode).toBe(422);
+    expect((await server.inject({ method: "PATCH", url: `${url}/members/200000000000000009/wage`, headers: ceo, payload: { wage: 1 } })).statusCode).toBe(404);
     await server.close();
   });
 });

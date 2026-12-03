@@ -61,6 +61,7 @@ export function createUniverse(sqlite: SqliteDatabase) {
       corporateRevenueRateBps: row.corporateRevenueRateBps,
       forumChannelId: row.forumChannelId,
       memberName: row.memberName as GuildSettings["memberName"],
+      payCycle: row.payCycle,
     });
     if (!parsed.ok) throw new AppError("INVALID", parsed.message, 422);
     return parsed.value;
@@ -86,8 +87,8 @@ export function createUniverse(sqlite: SqliteDatabase) {
           `INSERT INTO guild_settings (
             guild_id, work_enabled, work_min, work_max, work_cooldown_seconds, transfers_enabled, companies_enabled,
             currency_name, currency_symbol, filing_fee, min_starting_capital, corporation_cap, member_cap,
-            corporate_revenue_rate_bps, forum_channel_id, member_name, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            corporate_revenue_rate_bps, forum_channel_id, member_name, pay_cycle, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           guildId,
@@ -106,8 +107,12 @@ export function createUniverse(sqlite: SqliteDatabase) {
           defaults.corporateRevenueRateBps,
           defaults.forumChannelId,
           defaults.memberName,
+          defaults.payCycle,
           timestamp,
         );
+      sqlite
+        .prepare("INSERT INTO payroll_cursors (guild_id, last_period) VALUES (?, ?) ON CONFLICT(guild_id) DO NOTHING")
+        .run(guildId, timestamp.slice(0, 10));
       const insertAccount = sqlite.prepare(
         "INSERT INTO accounts (guild_id, id, kind, owner_user_id, owner_company_id, balance) VALUES (?, ?, ?, NULL, NULL, 0)",
       );
@@ -237,7 +242,7 @@ export function createUniverse(sqlite: SqliteDatabase) {
               work_enabled = ?, work_min = ?, work_max = ?, work_cooldown_seconds = ?,
               transfers_enabled = ?, companies_enabled = ?, currency_name = ?, currency_symbol = ?,
               filing_fee = ?, min_starting_capital = ?, corporation_cap = ?, member_cap = ?, corporate_revenue_rate_bps = ?,
-              forum_channel_id = ?, member_name = ?, updated_at = ?
+              forum_channel_id = ?, member_name = ?, pay_cycle = ?, updated_at = ?
              WHERE guild_id = ?`,
           )
           .run(
@@ -256,6 +261,7 @@ export function createUniverse(sqlite: SqliteDatabase) {
             next.corporateRevenueRateBps,
             next.forumChannelId,
             next.memberName,
+            next.payCycle,
             timestamp,
             guildId,
           );

@@ -65,6 +65,17 @@ describe("guild settings", () => {
     expect(parsed.ok).toBe(true);
     if (parsed.ok) expect(parsed.value.currencySymbol).toBe("CR");
   });
+
+  it("defaults payroll to a daily cycle and rejects any other period", () => {
+    expect(DEFAULT_GUILD_SETTINGS.payCycle).toBe("daily");
+    expect(parseGuildSettings({ ...DEFAULT_GUILD_SETTINGS, payCycle: "daily" }).ok).toBe(true);
+    const rejected = parseGuildSettings({ ...DEFAULT_GUILD_SETTINGS, payCycle: "weekly" });
+    expect(rejected.ok).toBe(false);
+    if (!rejected.ok) expect(rejected.message).toBe("Choose a daily pay cycle.");
+    const patched = parseGuildSettingsPatch(DEFAULT_GUILD_SETTINGS, { payCycle: "daily" });
+    expect(patched.ok).toBe(true);
+    if (patched.ok) expect(patched.value.payCycle).toBe("daily");
+  });
 });
 
 describe("discord helpers", () => {

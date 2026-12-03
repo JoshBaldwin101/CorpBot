@@ -17,6 +17,7 @@ export const guildSettings = sqliteTable("guild_settings", {
   corporateRevenueRateBps: integer("corporate_revenue_rate_bps").notNull(),
   forumChannelId: text("forum_channel_id"),
   memberName: text("member_name").notNull(),
+  payCycle: text("pay_cycle").notNull(),
   updatedAt: text("updated_at").notNull(),
 });
 

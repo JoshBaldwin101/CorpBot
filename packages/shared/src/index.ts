@@ -6,9 +6,12 @@ export {
   memberNameSchema,
   parseGuildSettings,
   parseGuildSettingsPatch,
+  payCycleSchema,
   snowflakeSchema,
 } from "./settings.js";
 export type { GuildSettings, MemberNameStyle } from "./settings.js";
+export { allocatePayroll } from "./payroll.js";
+export type { PayrollPayout, PayrollWage } from "./payroll.js";
 export {
   CORPORATE_EFFICIENCY_EXPONENT,
   OPTIMAL_MEMBERSHIP_DIVISOR,

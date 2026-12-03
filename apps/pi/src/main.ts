@@ -54,12 +54,14 @@ const app = buildServer({
 
 let shuttingDown = false;
 let publicationTimer: ReturnType<typeof setInterval> | undefined;
+let payrollTimer: ReturnType<typeof setInterval> | undefined;
 
 async function shutdown(code = 0): Promise<void> {
   if (shuttingDown) return;
   shuttingDown = true;
   botReady = false;
   if (publicationTimer) clearInterval(publicationTimer);
+  if (payrollTimer) clearInterval(payrollTimer);
   await app.close();
   sqlite.close();
   process.exit(code);
@@ -90,6 +92,10 @@ publisher.resume();
 void publisher.sweep();
 publicationTimer = setInterval(() => {
   void publisher?.sweep();
+}, 15_000);
+services.payroll.sweep();
+payrollTimer = setInterval(() => {
+  services.payroll.sweep();
 }, 15_000);
 botReady = true;
 bot.once("shardDisconnect", () => {
