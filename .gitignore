@@ -17,3 +17,5 @@ Thumbs.db
 .vscode/
 *.log
 .local/
+LOCAL_OPS.md
+deploy/pi-host.local

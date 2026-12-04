@@ -1,0 +1,30 @@
+CorpBot source license
+
+Copyright (c) 2026 Josh Baldwin. All rights reserved.
+
+This repository is a work in progress, published so the source can be read.
+It is proprietary, not open source.
+
+GitHub's Terms of Service grant the right to view this public repository and
+to fork it through GitHub's functionality. Those rights are acknowledged.
+Nothing in this license restricts rights granted under applicable law.
+
+You may view the source and quote short excerpts for discussion, commentary,
+or evaluation, including in a job application. No general permission is
+granted to reuse, redistribute, commercialize, or independently host CorpBot
+or the service at https://corpbot.app/. Any other use requires prior written
+permission from the copyright holder. That includes copying, modifying,
+distributing, sublicensing, publicly hosting a derived service, or using the
+code in another product, apart from viewing and forking through GitHub as
+described above.
+
+Third-party software and dependencies remain subject to their respective
+licenses.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.

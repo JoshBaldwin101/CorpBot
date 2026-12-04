@@ -1,5 +1,10 @@
 $ErrorActionPreference = "Stop"
-$Remote = "josh@joshpi5.local"
+$HostFile = Join-Path $PSScriptRoot "pi-host.local"
+if (-not (Test-Path $HostFile)) {
+  throw "Missing deploy/pi-host.local. One line, the SSH target. That file stays out of git."
+}
+$Remote = (Get-Content -Raw $HostFile).Trim()
+if (-not $Remote) { throw "deploy/pi-host.local is empty." }
 $Root = Resolve-Path (Join-Path $PSScriptRoot "..")
 $Archive = Join-Path $env:TEMP "corpbot-src.tgz"
 
