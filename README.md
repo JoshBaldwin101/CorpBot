@@ -1,7 +1,6 @@
 <div align="center">
 
 [![Live App](https://img.shields.io/badge/demo-live-00C7B7?logo=netlify&logoColor=white)](https://corpbot.app/)
-![Visits](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fjoshbaldwin101.goatcounter.com%2Fcounter%2FTOTAL.json&query=%24.count&label=visits&color=9A15A4)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178C6?logo=typescript&logoColor=white)
 ![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)
 ![Vite](https://img.shields.io/badge/Vite-7-646CFF?logo=vite&logoColor=white)
