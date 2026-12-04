@@ -233,6 +233,19 @@ a { color: inherit; }
 }
 .landing .topbar,
 .landing .hero { position: relative; z-index: 2; }
+.landing .github-link {
+  position: fixed;
+  left: 22px;
+  bottom: 22px;
+  z-index: 3;
+  display: inline-flex;
+  color: #f4efe2;
+  opacity: 0.5;
+  text-decoration: none;
+}
+.landing .github-link:hover,
+.landing .github-link:focus-visible { opacity: 1; }
+.landing .github-link svg { width: 1.45rem; height: 1.45rem; }
 .landing .topbar a { text-decoration: none; }
 .landing .hero {
   flex: 1;

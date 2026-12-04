@@ -1,9 +1,11 @@
+import { Github } from "lucide-react";
 import { useSearchParams } from "react-router";
 import { MarketBackdrop } from "../components/MarketBackdrop";
 import { Taglines } from "../components/Taglines";
 import { Brand } from "../components/ui";
 
 const TEST_SERVER_INVITE = "https://discord.gg/GcvTZTfbRN";
+const GITHUB_REPO = "https://github.com/JoshBaldwin101/CorpBot";
 
 const errors: Record<string, string> = {
   signin: "Discord did not finish signing you in.",
@@ -58,6 +60,15 @@ export function Landing() {
           </span>
         </div>
       </main>
+      <a
+        className="github-link"
+        href={GITHUB_REPO}
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label="CorpBot on GitHub"
+      >
+        <Github aria-hidden="true" />
+      </a>
     </div>
   );
 }
