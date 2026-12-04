@@ -402,6 +402,10 @@ a { color: inherit; }
 }
 .registry-search input { flex: 1; min-width: 0; border: 0; padding: 14px 0; background: transparent; }
 .registry-search input::placeholder { color: #6d7478; }
+.registry-search:has(:focus-visible),
+.registry-select:has(:focus-visible) { outline: 2px solid #a8f07a; outline-offset: 3px; }
+.registry-search input:focus-visible,
+.registry-select select:focus-visible { outline: none; }
 .registry-select {
   display: flex;
   align-items: center;
