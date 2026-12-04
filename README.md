@@ -1,6 +1,6 @@
 <div align="center">
 
-[![Live App](https://img.shields.io/badge/demo-live-00C7B7?logo=netlify&logoColor=white)](https://corpbot.app/)
+<a href="https://corpbot.app/" target="_blank" rel="noopener noreferrer"><img src="https://img.shields.io/badge/demo-live-00C7B7?logo=netlify&logoColor=white" alt="Live App" /></a>
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178C6?logo=typescript&logoColor=white)
 ![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)
 ![Vite](https://img.shields.io/badge/Vite-7-646CFF?logo=vite&logoColor=white)
@@ -8,7 +8,7 @@
 ![Discord.js](https://img.shields.io/badge/Discord.js-14-5865F2?logo=discord&logoColor=white)
 ![Fastify](https://img.shields.io/badge/Fastify-5-000000?logo=fastify&logoColor=white)
 ![SQLite](https://img.shields.io/badge/SQLite-003B57?logo=sqlite&logoColor=white)
-[![License](https://img.shields.io/badge/license-proprietary-b45309)](LICENSE)
+<a href="LICENSE" target="_blank" rel="noopener noreferrer"><img src="https://img.shields.io/badge/license-proprietary-b45309" alt="License" /></a>
 
 # CorpBot
 
@@ -16,12 +16,12 @@
 
 A multiplayer economic simulation built for Discord. Earn money, establish corporations, employ other players, and build a thriving economy within your community.
 
-**[Explore the live application](https://corpbot.app/)**
+**<a href="https://corpbot.app/" target="_blank" rel="noopener noreferrer">Explore the live application</a>**
 
 </div>
 
 <div align="center">
-  <a href="https://corpbot.app/">
+  <a href="https://corpbot.app/" target="_blank" rel="noopener noreferrer">
     <img src="docs/screenshots/overview.webp" alt="CorpBot financial overview dashboard" width="100%" />
   </a>
   <sub>Personal financial overview, balance history, and corporate ownership.</sub>
@@ -183,7 +183,7 @@ Production credentials and environment secrets are maintained outside of the rep
 
 CorpBot is live and under active development.
 
-The web platform is publicly accessible at [corpbot.app](https://corpbot.app/). Discord bot access is currently limited to a testing community while the platform continues to evolve.
+The web platform is publicly accessible at <a href="https://corpbot.app/" target="_blank" rel="noopener noreferrer">corpbot.app</a>. Discord bot access is currently limited to a testing community while the platform continues to evolve.
 
 ## License
 
@@ -191,7 +191,7 @@ Copyright © 2026 Josh Baldwin. All rights reserved.
 
 CorpBot is proprietary software. Its source code is publicly available for inspection, discussion, and evaluation.
 
-See [LICENSE](LICENSE) for the full terms.
+See <a href="LICENSE" target="_blank" rel="noopener noreferrer">LICENSE</a> for the full terms.
 
 ---
 
@@ -199,6 +199,6 @@ See [LICENSE](LICENSE) for the full terms.
 
 **CorpBot · A Corp Inc. project**
 
-[corpbot.app](https://corpbot.app/)
+<a href="https://corpbot.app/" target="_blank" rel="noopener noreferrer">corpbot.app</a>
 
 </div>
