@@ -1,0 +1,29 @@
+name: CorpBot Pi deploy
+
+# This file has no pull_request trigger. Forks use the workflow on master, so
+# they cannot add a job that selects the Pi. Deploy runs after a push to
+# master passes CorpBot CI, or from a manual dispatch of master.
+on:
+  workflow_run:
+    workflows: ["CorpBot CI"]
+    types: [completed]
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    if: ${{ (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master') || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_repository.full_name == github.repository) }}
+    runs-on: [self-hosted, Linux, ARM64, corpbot-pi]
+    timeout-minutes: 10
+    concurrency:
+      group: corpbot-pi-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - name: Deploy and verify CorpBot
+        run: bash deploy/pi-release.sh
