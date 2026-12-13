@@ -346,6 +346,14 @@ export function CompanyPage() {
                           })
                       : undefined
                   }
+                  onLeave={
+                    !company.isCeo && member.userId === me.user.id
+                      ? () =>
+                          apiSend(`/api/guilds/${guildId}/corporations/${company.id}/members/${member.userId}/leave`, "POST", {}).then(() => {
+                            state.reload();
+                          })
+                      : undefined
+                  }
                 />
               </li>
             );

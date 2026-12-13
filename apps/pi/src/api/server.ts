@@ -5,7 +5,7 @@ import type { SqliteDatabase } from "../db/connection.js";
 import type { Services } from "../domains/services.js";
 import type { DiscordProfile, GuildNickname } from "../domains/universe.js";
 import { AppError, errorBody } from "../errors.js";
-import { safeEqual } from "../ids.js";
+import { newId, safeEqual } from "../ids.js";
 import { forumBlocker, type ForumAdapter } from "../publish/forum.js";
 
 const sessionBody = z.object({
@@ -351,6 +351,22 @@ function registerCompanyRoutes(app: FastifyInstance, deps: ServerDeps, prefix: "
     });
     deps.onNotificationQueued?.();
     return fired;
+  });
+
+  app.post(`/v1/guilds/:guildId/${prefix}/:companyId/members/:userId/leave`, async (request) => {
+    const session = requireSession(deps, request.headers["x-session-hash"]);
+    const guildId = guildParam(request.params);
+    deps.services.overview(session, guildId);
+    const companyId = companyParam(request.params);
+    const userId = memberParam(request.params);
+    if (userId !== session.userId) throw new AppError("FORBIDDEN", "You can only leave a corporation yourself.", 403);
+    parseBody(z.object({}), request.body ?? {});
+    return deps.services.companies.leave({
+      guildId,
+      person: { userId: session.userId, username: session.username, globalName: session.globalName },
+      company: companyId,
+      idempotencyKey: newId("web-leave"),
+    });
   });
 }
 

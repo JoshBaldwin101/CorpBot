@@ -297,4 +297,49 @@ describe("pi api", () => {
     expect((await server.inject({ method: "POST", url: `${url}/members/${USER_B}/fire`, headers: ceo, payload: {} })).statusCode).toBe(404);
     await server.close();
   });
+
+  it("lets a member leave from the roster and keeps the chief executive in office", async () => {
+    const app = tempApp();
+    apps.push(app);
+    primeWork(app.services, GUILD_A, 0, 0);
+    const created = app.services.companies.create({
+      guildId: GUILD_A,
+      founder: person(USER_A, "ada"),
+      name: "Payroll Co",
+      idempotencyKey: "payroll-co",
+    });
+    app.services.companies.join({ guildId: GUILD_A, person: person(USER_B, "bea"), company: "Payroll Co", idempotencyKey: "join-bea" });
+    const ceoHash = hash;
+    const memberHash = createHash("sha256").update("member-session").digest("hex");
+    const expiresAt = new Date(Date.now() + 60_000).toISOString();
+    const guilds = [{ id: GUILD_A, name: "Alpha", icon: null, owner: false, permissions: "0" }];
+    app.services.sessions.create({ tokenHash: ceoHash, userId: USER_A, username: "ada", globalName: "Ada", expiresAt, guilds });
+    app.services.sessions.create({ tokenHash: memberHash, userId: USER_B, username: "bea", globalName: "Bea", expiresAt, guilds });
+    const server = buildServer({
+      services: app.services,
+      sqlite: app.sqlite,
+      internalToken: "pi-test-token",
+      resolveAdmin: async () => false,
+    });
+    const ceo = { authorization: "Bearer pi-test-token", "x-session-hash": ceoHash };
+    const member = { authorization: "Bearer pi-test-token", "x-session-hash": memberHash };
+    const url = `/v1/guilds/${GUILD_A}/corporations/${created.companyId}`;
+    const forSomeoneElse = await server.inject({ method: "POST", url: `${url}/members/${USER_A}/leave`, headers: member, payload: {} });
+    expect(forSomeoneElse.statusCode).toBe(403);
+    const chief = await server.inject({ method: "POST", url: `${url}/members/${USER_A}/leave`, headers: ceo, payload: {} });
+    expect(chief.statusCode).toBe(409);
+    const left = await server.inject({ method: "POST", url: `${url}/members/${USER_B}/leave`, headers: member, payload: {} });
+    expect(left.statusCode).toBe(200);
+    expect(left.json()).toEqual({ companyId: created.companyId, name: "Payroll Co", left: true });
+    expect(
+      (await server.inject({ method: "GET", url, headers: ceo })).json().members.map((person: { userId: string }) => person.userId),
+    ).toEqual([USER_A]);
+    const membership = app.sqlite
+      .prepare("SELECT status, left_at FROM company_memberships WHERE guild_id = ? AND company_id = ? AND user_id = ?")
+      .get(GUILD_A, created.companyId, USER_B) as { status: string; left_at: string | null };
+    expect(membership).toMatchObject({ status: "left" });
+    expect(membership.left_at).toBeTruthy();
+    expect((await server.inject({ method: "POST", url: `${url}/members/${USER_B}/leave`, headers: member, payload: {} })).statusCode).toBe(404);
+    await server.close();
+  });
 });

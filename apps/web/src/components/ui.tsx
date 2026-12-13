@@ -153,15 +153,26 @@ export function ProfileMenu({
   );
 }
 
-export function MemberMenu({ userId, name, onFire }: { userId: string; name: string; onFire?: () => Promise<void> }) {
-  const [confirming, setConfirming] = useState(false);
-  const [firing, setFiring] = useState(false);
+export function MemberMenu({
+  userId,
+  name,
+  onFire,
+  onLeave,
+}: {
+  userId: string;
+  name: string;
+  onFire?: () => Promise<void>;
+  onLeave?: () => Promise<void>;
+}) {
+  const [confirming, setConfirming] = useState<"fire" | "leave" | null>(null);
+  const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const run = confirming === "fire" ? onFire : confirming === "leave" ? onLeave : undefined;
   return (
     <DropdownMenu.Root
       onOpenChange={(open) => {
-        if (open || firing) return;
-        setConfirming(false);
+        if (open || pending) return;
+        setConfirming(null);
         setError(null);
       }}
     >
@@ -172,31 +183,31 @@ export function MemberMenu({ userId, name, onFire }: { userId: string; name: str
         <DropdownMenu.Content className="menu" align="end" sideOffset={6} collisionPadding={12}>
           {confirming ? (
             <div className="menu-confirm">
-              <p>Fire {name}?</p>
+              <p>{confirming === "fire" ? `Fire ${name}?` : "Leave this corporation?"}</p>
               {error ? <p className="loss">{error}</p> : null}
               <div className="menu-confirm-actions">
                 <button
                   className="pill decline"
                   type="button"
-                  disabled={firing}
+                  disabled={pending}
                   onClick={() => {
-                    if (!onFire) return;
-                    setFiring(true);
+                    if (!run) return;
+                    setPending(true);
                     setError(null);
-                    void onFire().catch((caught: unknown) => {
-                      setError(caught instanceof Error ? caught.message : "Not fired.");
-                      setFiring(false);
+                    void run().catch((caught: unknown) => {
+                      setError(caught instanceof Error ? caught.message : confirming === "fire" ? "Not fired." : "Not left.");
+                      setPending(false);
                     });
                   }}
                 >
-                  {firing ? "Firing" : "Fire"}
+                  {pending ? (confirming === "fire" ? "Firing" : "Leaving") : confirming === "fire" ? "Fire" : "Leave"}
                 </button>
                 <button
                   className="pill ghost"
                   type="button"
-                  disabled={firing}
+                  disabled={pending}
                   onClick={() => {
-                    setConfirming(false);
+                    setConfirming(null);
                     setError(null);
                   }}
                 >
@@ -211,12 +222,23 @@ export function MemberMenu({ userId, name, onFire }: { userId: string; name: str
                   View Discord profile
                 </a>
               </DropdownMenu.Item>
+              {onLeave ? (
+                <DropdownMenu.Item
+                  className="menu-danger"
+                  onSelect={(event) => {
+                    event.preventDefault();
+                    setConfirming("leave");
+                  }}
+                >
+                  Leave corporation
+                </DropdownMenu.Item>
+              ) : null}
               {onFire ? (
                 <DropdownMenu.Item
                   className="menu-danger"
                   onSelect={(event) => {
                     event.preventDefault();
-                    setConfirming(true);
+                    setConfirming("fire");
                   }}
                 >
                   Fire member…
