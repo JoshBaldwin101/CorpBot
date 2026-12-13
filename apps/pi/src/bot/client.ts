@@ -216,8 +216,6 @@ export function corporationSuggestScope(subcommand: string | null): CorporationS
     case "offer-employment":
       return "ceo";
     case "profile-edit":
-    case "profile-remove-logo":
-    case "profile-publish":
       return "ceo";
     default:
       return null;
@@ -321,7 +319,6 @@ async function replyToSlash(
     idempotencyKey: `ix:${interaction.id}`,
     origin,
   });
-  if (sub === "profile-publish" && !reply.ephemeral) onPublicationQueued?.();
   if (reply.queuedNotification) onNotificationQueued?.();
   await interaction.reply({
     content: reply.content,
@@ -360,12 +357,15 @@ async function editProfile(interaction: ChatInputCommandInteraction, services: S
     return;
   }
   const logo = interaction.options.getAttachment("logo");
+  const removeLogo = interaction.options.getBoolean("remove-logo") ?? false;
+  if (logo && removeLogo) throw new AppError("INVALID", "Upload a new logo or remove the current one.", 422);
   const updated = await services.companies.updateProfile({
     guildId: interaction.guildId,
     actorUserId: interaction.user.id,
     company: interaction.options.getString("corporation", true),
     intro: interaction.options.getString("intro") ?? undefined,
     logo: logo ? await readDiscordAttachment(logo) : null,
+    removeLogo,
   });
   onPublicationQueued?.();
   await interaction.editReply({ content: `${updated.name} is updated. The forum listing follows the current chief executive.` });

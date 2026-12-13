@@ -63,19 +63,8 @@ const corporation = new SlashCommandBuilder()
       .setDescription("Chief executive: change the introduction or logo.")
       .addStringOption(corporationOption)
       .addStringOption((option) => option.setName("intro").setDescription("New introduction").setRequired(false).setMaxLength(300))
-      .addAttachmentOption((option) => option.setName("logo").setDescription("New logo or flag").setRequired(false)),
-  )
-  .addSubcommand((sub) =>
-    sub
-      .setName("profile-remove-logo")
-      .setDescription("Chief executive: remove the logo from the listing.")
-      .addStringOption(corporationOption),
-  )
-  .addSubcommand((sub) =>
-    sub
-      .setName("profile-publish")
-      .setDescription("Chief executive: post this corporation in the server forum.")
-      .addStringOption(corporationOption),
+      .addAttachmentOption((option) => option.setName("logo").setDescription("New logo or flag").setRequired(false))
+      .addBooleanOption((option) => option.setName("remove-logo").setDescription("Remove the existing logo.").setRequired(false)),
   );
 
 export const commandDefinitions = [
@@ -108,5 +97,4 @@ export const commandDefinitions = [
     .addStringOption((option) => option.setName("memo").setDescription("Note stored with the payment").setRequired(false).setMaxLength(300)),
   corporation,
   new SlashCommandBuilder().setName("setup").setDescription("Open this server's CorpBot settings.").setDMPermission(false),
-  new SlashCommandBuilder().setName("status").setDescription("Check that CorpBot is online.").setDMPermission(false),
 ].map((builder) => builder.toJSON());

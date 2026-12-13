@@ -11,7 +11,8 @@ afterEach(() => {
 describe("command adapters", () => {
   it("registers work aliases and routes them through the same ledger operation", () => {
     const names = commandDefinitions.map((command) => command.name);
-    expect(names).toEqual(expect.arrayContaining(["work", "w", "balance", "bal", "pay", "corporation", "setup", "status"]));
+    expect(names).toEqual(expect.arrayContaining(["work", "w", "balance", "bal", "pay", "corporation", "setup"]));
+    expect(names).not.toContain("status");
     expect(names).not.toContain("company");
     expect(WORK_SLASH_NAMES).toEqual(["work", "w"]);
     expect(parsePrefix("!W")).toEqual({ command: "work" });

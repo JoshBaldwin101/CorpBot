@@ -149,7 +149,6 @@ CorpBot/
 | `/pay` | Transfer funds between players or corporations |
 | `/corporation` | Interact with and manage corporations |
 | `/setup` | Configure server-specific settings |
-| `/status` | View bot status |
 
 Short aliases `/w` and `/bal` are also available.
 

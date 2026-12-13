@@ -115,19 +115,15 @@ describe("registered command shapes", () => {
       "offer-employment",
       "members",
       "profile-edit",
-      "profile-remove-logo",
-      "profile-publish",
     ]);
-    expect(expected.map((command) => command.name).sort()).toEqual([
-      "bal",
-      "balance",
-      "corporation",
-      "pay",
-      "setup",
-      "status",
-      "w",
-      "work",
-    ]);
+    const profileEdit = corporation?.options.find((option) => option.name === "profile-edit");
+    expect(profileEdit?.options.map((option) => option.name)).toEqual(["corporation", "intro", "logo", "remove-logo"]);
+    expect(profileEdit?.options.find((option) => option.name === "remove-logo")).toMatchObject({
+      type: 5,
+      required: false,
+      autocomplete: false,
+    });
+    expect(expected.map((command) => command.name).sort()).toEqual(["bal", "balance", "corporation", "pay", "setup", "w", "work"]);
     expect(describeCommandShapes(expected)).toContain("/pay amount* user corporation+ from+ memo");
     const work = expected.find((entry) => entry.name === "work");
     expect(work?.options.map((option) => option.name)).toEqual(["employer"]);

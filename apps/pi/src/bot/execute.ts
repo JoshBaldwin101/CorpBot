@@ -197,18 +197,10 @@ function runCorporation(services: Services, call: SlashCall, guildId: string): s
   const sub = call.subcommand ?? "";
   if (sub === "deposit") throw new AppError("INVALID", "Pay a corporation with /pay amount:25 corporation:Name.", 422);
   if (sub === "pay") throw new AppError("INVALID", "Pay a member from a treasury with /pay amount:75 from:Name user:@member.", 422);
+  if (sub === "profile-remove-logo") throw new AppError("INVALID", "Remove a logo with /corporation profile-edit remove-logo:True.", 422);
+  if (sub === "profile-publish") throw new AppError("INVALID", "Forum listings update when the profile changes.", 422);
   const company = typeof call.options.corporation === "string" ? call.options.corporation : typeof call.options.company === "string" ? call.options.company : "";
   if (sub === "create" || sub === "profile-edit") throw new AppError("INVALID", "Confirm that corporation action from its preview.", 422);
-  if (sub === "profile-remove-logo") {
-    if (!company) throw new AppError("INVALID", "Name the corporation.", 422);
-    const removed = services.companies.removeLogo({ guildId, actorUserId: call.user.userId, company });
-    return `${removed.name} no longer has a logo.`;
-  }
-  if (sub === "profile-publish") {
-    if (!company) throw new AppError("INVALID", "Name the corporation.", 422);
-    const published = services.companies.requestPublish({ guildId, actorUserId: call.user.userId, company, asAdmin: false });
-    return `${published.name} will be posted in the server forum.`;
-  }
   if (!company) throw new AppError("INVALID", "Name the corporation.", 422);
   if (sub === "info") {
     const found = services.companies.resolve(guildId, company);

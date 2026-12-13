@@ -147,7 +147,7 @@ The human specifically does **not** want agentic loops that spend excessive time
 
 1. One pnpm/TypeScript monorepo produces a **Pi application** (Discord Gateway bot plus localhost API), a **Netlify application** (React UI plus Functions), and a browser-safe shared contracts package.
 2. **Actual Pi 5 runtime:** CorpBot API and Discord Gateway client start under a `systemd` service, recover from restart, store persistent SQLite on the Pi, and do not depend on Windows.
-3. **Actual Discord installation:** the human creates the application and installs it into a test server; the bot connects and handles `/work`, `/w`, `/balance`, `/pay`, `/company` basics and their scoped records. `!work`/`!w` are enabled when the human has configured Message Content access. A small `/ping` or `/status` diagnostic is allowed but cannot be the only live command.
+3. **Actual Discord installation:** the human creates the application and installs it into a test server; the bot connects and handles `/work`, `/w`, `/balance`, `/pay`, `/company` basics and their scoped records. `!work`/`!w` are enabled when the human has configured Message Content access. A small `!status` diagnostic is available when Message Content is on, and it cannot be the only live command.
 4. **Actual SQLite:** WAL enabled, foreign keys, migrations, atomic and idempotent virtual-money operations, durable transactions across restarts, guild isolation, and local database backups.
 5. **Actual Netlify deployment:** real public UI and live server-side Functions, not solely a static landing page or local preview.
 6. **Actual Cloudflare path:** Netlify Functions communicate with the Pi API through Cloudflare Tunnel + Access using server-side credentials. The public-facing API origin rejects requests lacking authorized Cloudflare Access credentials.
@@ -169,7 +169,7 @@ The human specifically does **not** want agentic loops that spend excessive time
 | `/corporation leave` | — | Leave one corporation without affecting others; the chief executive cannot leave |
 | `/corporation members` | — | List members with pagination |
 | `/setup` | `!setup` | Link to real web configuration; no second admin-settings command system |
-| `/ping` or `/status` | `!status` | Small live diagnostic helpful for setup |
+| `!status` | — | Small live diagnostic helpful for setup. No slash counterpart |
 | `!help` | — | Tell the member to type `/` to see the available commands. No slash counterpart. Also works in direct messages |
 
 **Prefix expectations:** The `!` parser is limited to explicit supported commands, ignores bots, and uses the same authorization/transaction service. Supported prefix commands are `!work`, `!w`, `!balance`, `!bal` (optional single `@user`), `!setup`, `!status`, and `!help`. Commands that need required arguments stay slash-only. `!help` has no slash counterpart. Slash `/w` and `/bal` are separately registered application commands, not Discord-native hidden aliases. Do not request a slash command name that conflicts with Discord's rules.

@@ -921,10 +921,20 @@ export function createCompanies(sqlite: SqliteDatabase, universe: UniverseDomain
     return draft;
   }
 
-  async function updateProfile(input: { guildId: string; actorUserId: string; company: string; intro?: string; logo?: Buffer | null }) {
-    const logo = input.logo && input.logo.length > 0 ? await validateLogo(input.logo) : null;
+  async function updateProfile(input: {
+    guildId: string;
+    actorUserId: string;
+    company: string;
+    intro?: string;
+    logo?: Buffer | null;
+    removeLogo?: boolean;
+  }) {
+    const removeLogo = input.removeLogo === true;
+    const suppliedLogo = input.logo && input.logo.length > 0 ? input.logo : null;
+    if (removeLogo && suppliedLogo) throw new AppError("INVALID", "Upload a new logo or remove the current one.", 422);
+    const logo = suppliedLogo ? await validateLogo(suppliedLogo) : null;
     const intro = input.intro === undefined ? undefined : assertIntro(input.intro);
-    if (intro === undefined && !logo) throw new AppError("INVALID", "Change the introduction or the logo.", 422);
+    if (intro === undefined && !logo && !removeLogo) throw new AppError("INVALID", "Change the introduction or the logo.", 422);
     return withImmediate(sqlite, () => {
       const company = resolve(input.guildId, input.company);
       assertCeo(company, input.actorUserId);
@@ -948,6 +958,14 @@ export function createCompanies(sqlite: SqliteDatabase, universe: UniverseDomain
              WHERE guild_id = ? AND company_id = ?`,
           )
           .run(intro ?? null, logoId, input.actorUserId, timestamp, input.guildId, company.id);
+      } else if (removeLogo) {
+        sqlite
+          .prepare(
+            `UPDATE corporation_profiles
+             SET intro = COALESCE(?, intro), logo_id = NULL, revision = revision + 1, updated_by = ?, updated_at = ?
+             WHERE guild_id = ? AND company_id = ?`,
+          )
+          .run(intro ?? null, input.actorUserId, timestamp, input.guildId, company.id);
       } else {
         sqlite
           .prepare(
@@ -959,35 +977,6 @@ export function createCompanies(sqlite: SqliteDatabase, universe: UniverseDomain
       }
       enqueueProfile(input.guildId, company.id, timestamp);
       return { companyId: company.id, name: company.name, revision: (existing?.revision ?? 0) + 1 };
-    });
-  }
-
-  function removeLogo(input: { guildId: string; actorUserId: string; company: string }) {
-    return withImmediate(sqlite, () => {
-      const company = resolve(input.guildId, input.company);
-      assertCeo(company, input.actorUserId);
-      const timestamp = nowIso();
-      const existing = sqlite
-        .prepare("SELECT revision FROM corporation_profiles WHERE guild_id = ? AND company_id = ?")
-        .get(input.guildId, company.id) as { revision: number } | undefined;
-      if (!existing) {
-        sqlite
-          .prepare(
-            `INSERT INTO corporation_profiles (guild_id, company_id, intro, logo_id, revision, updated_by, updated_at)
-             VALUES (?, ?, '', NULL, 1, ?, ?)`,
-          )
-          .run(input.guildId, company.id, input.actorUserId, timestamp);
-      } else {
-        sqlite
-          .prepare(
-            `UPDATE corporation_profiles
-             SET logo_id = NULL, revision = revision + 1, updated_by = ?, updated_at = ?
-             WHERE guild_id = ? AND company_id = ?`,
-          )
-          .run(input.actorUserId, timestamp, input.guildId, company.id);
-      }
-      enqueueProfile(input.guildId, company.id, timestamp);
-      return { companyId: company.id, name: company.name };
     });
   }
 
@@ -1262,7 +1251,6 @@ export function createCompanies(sqlite: SqliteDatabase, universe: UniverseDomain
     cancelDraft,
     confirmDraft,
     updateProfile,
-    removeLogo,
     requestPublish,
     linkPublication,
     readLogo,

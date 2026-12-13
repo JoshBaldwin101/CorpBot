@@ -188,8 +188,8 @@ describe("autocomplete interactions", () => {
     expect(corporationSuggestScope("deposit")).toBeNull();
     expect(corporationSuggestScope("pay")).toBeNull();
     expect(corporationSuggestScope("profile-edit")).toBe("ceo");
-    expect(corporationSuggestScope("profile-remove-logo")).toBe("ceo");
-    expect(corporationSuggestScope("profile-publish")).toBe("ceo");
+    expect(corporationSuggestScope("profile-remove-logo")).toBeNull();
+    expect(corporationSuggestScope("profile-publish")).toBeNull();
     expect(corporationSuggestScope("offer-employment")).toBe("ceo");
     expect(corporationSuggestScope("create")).toBeNull();
     expect(corporationSuggestScope(null)).toBeNull();
@@ -354,7 +354,7 @@ describe("corporation command payload", () => {
     const corporation = commandDefinitions.find((command) => command.name === "corporation") as {
       options?: { type: number; name: string; options?: { type: number; name: string; required?: boolean; autocomplete?: boolean }[] }[];
     };
-    const lookup = new Set(["info", "leave", "offer-employment", "members", "profile-edit", "profile-remove-logo", "profile-publish"]);
+    const lookup = new Set(["info", "leave", "offer-employment", "members", "profile-edit"]);
     const seen = new Set<string>();
     for (const sub of corporation.options ?? []) {
       expect(sub.type).toBe(1);

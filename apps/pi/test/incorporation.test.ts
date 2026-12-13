@@ -35,6 +35,22 @@ function setCosts(app: ReturnType<typeof open>, fee: number, minimum: number, fo
   app.services.universe.updateSettings(GUILD_A, USER_A, { filingFee: fee, minStartingCapital: minimum, forumChannelId: forum });
 }
 
+function profileRow(app: ReturnType<typeof open>, companyId: string) {
+  return app.sqlite.prepare("SELECT intro, logo_id, revision FROM corporation_profiles WHERE guild_id = ? AND company_id = ?").get(GUILD_A, companyId) as {
+    intro: string;
+    logo_id: string | null;
+    revision: number;
+  };
+}
+
+function publicationState(app: ReturnType<typeof open>, companyId: string) {
+  return (
+    app.sqlite.prepare("SELECT state FROM corporation_publications WHERE guild_id = ? AND company_id = ?").get(GUILD_A, companyId) as {
+      state: string;
+    }
+  ).state;
+}
+
 describe("incorporation money", () => {
   it("charges fee and deposit, skips a free filing, and keeps a legacy 100-share corporation", async () => {
     const app = open();
@@ -113,6 +129,68 @@ describe("incorporation money", () => {
     expect(app.services.companies.list(GUILD_A, USER_A, "acm")).toHaveLength(1);
     await expect(validateLogo(Buffer.from("nope"))).rejects.toThrow(/Couldn't read that image/);
     await expect(validateLogo(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64"))).rejects.toThrow(/64/);
+  });
+
+  it("edits only the supplied profile fields and republishes an existing listing", async () => {
+    const app = open();
+    primeWork(app.services, GUILD_A, 1, 0);
+    const forum = "300000000000000021";
+    setCosts(app, 0, 0, forum);
+    const created = app.services.companies.create({ guildId: GUILD_A, founder: person(USER_A, "ada"), name: "Acme", idempotencyKey: "profile" });
+    const red = await sharp({ create: { width: 64, height: 64, channels: 3, background: "#ff0000" } }).png().toBuffer();
+    const blue = await sharp({ create: { width: 64, height: 64, channels: 3, background: "#0000ff" } }).png().toBuffer();
+    await app.services.companies.updateProfile({ guildId: GUILD_A, actorUserId: USER_A, company: created.companyId, intro: "Hello", logo: red });
+    const before = profileRow(app, created.companyId);
+    expect(before.intro).toBe("Hello");
+    expect(before.logo_id).toBeTruthy();
+
+    await expect(app.services.companies.updateProfile({ guildId: GUILD_A, actorUserId: USER_A, company: created.companyId })).rejects.toThrow(
+      /introduction or the logo/,
+    );
+    await expect(
+      app.services.companies.updateProfile({ guildId: GUILD_A, actorUserId: USER_A, company: created.companyId, removeLogo: false }),
+    ).rejects.toThrow(/introduction or the logo/);
+    await expect(
+      app.services.companies.updateProfile({
+        guildId: GUILD_A,
+        actorUserId: USER_A,
+        company: created.companyId,
+        logo: blue,
+        removeLogo: true,
+      }),
+    ).rejects.toThrow(/new logo or remove/);
+    expect(profileRow(app, created.companyId)).toEqual(before);
+
+    await app.services.companies.updateProfile({ guildId: GUILD_A, actorUserId: USER_A, company: created.companyId, intro: "Updated" });
+    expect(profileRow(app, created.companyId).intro).toBe("Updated");
+    expect(profileRow(app, created.companyId).logo_id).toBe(before.logo_id);
+
+    await app.services.companies.updateProfile({ guildId: GUILD_A, actorUserId: USER_A, company: created.companyId, logo: blue, removeLogo: false });
+    const replaced = profileRow(app, created.companyId);
+    expect(replaced.intro).toBe("Updated");
+    expect(replaced.logo_id).not.toBe(before.logo_id);
+    expect(app.services.companies.readLogo(GUILD_A, created.companyId)?.contentType).toBe("image/png");
+
+    app.sqlite
+      .prepare("UPDATE corporation_publications SET state = 'published', thread_id = '400', starter_message_id = '401' WHERE company_id = ?")
+      .run(created.companyId);
+    await expect(
+      app.services.companies.updateProfile({ guildId: GUILD_A, actorUserId: USER_B, company: created.companyId, removeLogo: true }),
+    ).rejects.toThrow(/chief executive/);
+    expect(profileRow(app, created.companyId).logo_id).toBe(replaced.logo_id);
+
+    await app.services.companies.updateProfile({ guildId: GUILD_A, actorUserId: USER_A, company: created.companyId, removeLogo: true });
+    const removed = profileRow(app, created.companyId);
+    expect(removed.intro).toBe("Updated");
+    expect(removed.logo_id).toBeNull();
+    expect(app.services.companies.readLogo(GUILD_A, created.companyId)).toBeNull();
+    expect(publicationState(app, created.companyId)).toBe("pending");
+
+    app.sqlite.prepare("UPDATE corporation_publications SET state = 'not_published' WHERE company_id = ?").run(created.companyId);
+    await app.services.companies.updateProfile({ guildId: GUILD_A, actorUserId: USER_A, company: created.companyId, intro: "Still private" });
+    expect(profileRow(app, created.companyId).intro).toBe("Still private");
+    expect(profileRow(app, created.companyId).logo_id).toBeNull();
+    expect(publicationState(app, created.companyId)).toBe("not_published");
   });
 });
 
@@ -238,8 +316,9 @@ describe("command copy", () => {
     const corporation = commandDefinitions.find((command) => command.name === "corporation");
     const encoded = JSON.stringify(corporation);
     expect(encoded).toContain("profile-edit");
-    expect(encoded).toContain("profile-remove-logo");
-    expect(encoded).toContain("profile-publish");
+    expect(encoded).toContain("remove-logo");
+    expect(encoded).not.toContain("profile-remove-logo");
+    expect(encoded).not.toContain("profile-publish");
     expect(encoded.toLowerCase()).not.toContain("company");
     const app = open();
     primeWork(app.services, GUILD_A, 1, 0);
@@ -253,6 +332,28 @@ describe("command copy", () => {
     });
     expect(reply.ephemeral).toBe(true);
     expect(reply.content).toContain("/corporation");
+    const retiredLogo = executeCommand(app.services, {
+      name: "corporation",
+      subcommand: "profile-remove-logo",
+      guildId: GUILD_A,
+      user: person(USER_A, "ada"),
+      options: { corporation: "Acme" },
+      idempotencyKey: "old-logo",
+      origin: "https://corpbot.test",
+    });
+    expect(retiredLogo.ephemeral).toBe(true);
+    expect(retiredLogo.content).toBe("Remove a logo with /corporation profile-edit remove-logo:True.");
+    const retiredPublish = executeCommand(app.services, {
+      name: "corporation",
+      subcommand: "profile-publish",
+      guildId: GUILD_A,
+      user: person(USER_A, "ada"),
+      options: { corporation: "Acme" },
+      idempotencyKey: "old-publish",
+      origin: "https://corpbot.test",
+    });
+    expect(retiredPublish.ephemeral).toBe(true);
+    expect(retiredPublish.content).toBe("Forum listings update when the profile changes.");
   });
 });
 
