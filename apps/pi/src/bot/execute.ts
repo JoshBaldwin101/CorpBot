@@ -113,6 +113,25 @@ export function executePrefix(
   });
 }
 
+type WorkReply = {
+  award: number;
+  balance: number;
+  currencySymbol: string;
+  nextEligibleAt: string | null;
+  employerName: string | null;
+  corporateRevenue: number;
+};
+
+export function formatWorkReply(result: WorkReply, corporateRevenueRateBps: number, now = Date.now()): string {
+  const amount = (value: number) => `${value} ${result.currencySymbol}`;
+  const next = result.nextEligibleAt ? ` Next wage ${formatDuration(Math.ceil((Date.parse(result.nextEligibleAt) - now) / 1000))}.` : "";
+  const tail = `Earned ${amount(result.award)}. Your balance is ${amount(result.balance)}.${next}`;
+  if (!result.employerName) return `Worked independently. ${tail}`;
+  const revenue =
+    corporateRevenueRateBps > 0 ? `Generated ${amount(result.corporateRevenue)} in corporate revenue. ` : "";
+  return `Worked for ${result.employerName}. ${revenue}${tail}`;
+}
+
 function runWork(services: Services, call: SlashCall, guildId: string): string {
   const result = services.economy.work({
     guildId,
@@ -120,9 +139,7 @@ function runWork(services: Services, call: SlashCall, guildId: string): string {
     idempotencyKey: call.idempotencyKey,
     employer: call.name === "work" && typeof call.options.employer === "string" ? call.options.employer : undefined,
   });
-  const next = result.nextEligibleAt ? ` Next wage ${formatDuration(Math.ceil((Date.parse(result.nextEligibleAt) - Date.now()) / 1000))}.` : "";
-  const workedFor = `Worked for ${result.employerName ?? "self employment"}. `;
-  return `${workedFor}Issued ${result.award} ${result.currencySymbol}. Balance ${result.balance} ${result.currencySymbol}.${next}`;
+  return formatWorkReply(result, services.universe.getSettings(guildId).corporateRevenueRateBps);
 }
 
 function runBalance(services: Services, call: SlashCall, guildId: string): string {

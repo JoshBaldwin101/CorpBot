@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { executePrefix, executeSlash, parsePrefix } from "../src/bot/execute.js";
+import { executePrefix, executeSlash, formatWorkReply, parsePrefix } from "../src/bot/execute.js";
 import { treasuryId } from "../src/domains/companies.js";
 import { SELF_EMPLOYMENT_NAME } from "../src/domains/economy.js";
 import type { SqliteDatabase } from "../src/db/connection.js";
@@ -249,6 +249,9 @@ describe("corporate work revenue", () => {
     });
     expect(atTen.corporateRevenue).toBe(4);
     expect(atTen.corporateRevenue).toBeLessThan(10);
+    expect(formatWorkReply(atTen, 1000)).toBe(
+      "Worked for Northline. Generated 4 CR in corporate revenue. Earned 100 CR. Your balance is 200 CR.",
+    );
     expect(balanceOf(app.sqlite, GUILD_A, treasuryId(company.companyId))).toBe(14);
     expect(app.services.companies.detail(GUILD_A, company.companyId, USER_A).memberCount).toBe(10);
   });
@@ -352,17 +355,30 @@ describe("corporate work revenue", () => {
     expect(parsePrefix("!work Northline")).toBeNull();
     expect(parsePrefix("!w Northline")).toBeNull();
     expect(executeSlash(app.services, { ...call, name: "work", idempotencyKey: "slash" })).toBe(
-      "Worked for Northline. Issued 10 CR. Balance 10 CR.",
+      "Worked for Northline. Generated 1 CR in corporate revenue. Earned 10 CR. Your balance is 10 CR.",
     );
+    const remembered = { ...call, idempotencyKey: "remembered", options: {} };
+    const repeated = executeSlash(app.services, { ...remembered, name: "work" });
+    expect(repeated).toBe("Worked for Northline. Generated 1 CR in corporate revenue. Earned 10 CR. Your balance is 20 CR.");
+    expect(executeSlash(app.services, { ...remembered, name: "w" })).toBe(repeated);
     expect(
       executePrefix(app.services, {
         guildId: call.guildId,
         user: call.user,
         origin: call.origin,
-        idempotencyKey: "prefix",
+        idempotencyKey: "remembered",
         invocation: parsePrefix("!work")!,
       }),
-    ).toBe("Worked for Northline. Issued 10 CR. Balance 20 CR.");
+    ).toBe(repeated);
+    expect(
+      executePrefix(app.services, {
+        guildId: call.guildId,
+        user: call.user,
+        origin: call.origin,
+        idempotencyKey: "remembered",
+        invocation: parsePrefix("!w")!,
+      }),
+    ).toBe(repeated);
     app.services.universe.updateSettings(GUILD_A, USER_A, { corporateRevenueRateBps: 100, workMin: 1, workMax: 1 });
     expect(
       executeSlash(app.services, {
@@ -371,7 +387,7 @@ describe("corporate work revenue", () => {
         idempotencyKey: "tiny",
         options: { employer: company.companyId },
       }),
-    ).toBe("Worked for Northline. Issued 1 CR. Balance 21 CR.");
+    ).toBe("Worked for Northline. Generated 0 CR in corporate revenue. Earned 1 CR. Your balance is 21 CR.");
     expect(
       executeSlash(app.services, {
         ...call,
@@ -379,7 +395,7 @@ describe("corporate work revenue", () => {
         idempotencyKey: "alone",
         options: { employer: "self" },
       }),
-    ).toBe("Worked for self employment. Issued 1 CR. Balance 22 CR.");
+    ).toBe("Worked independently. Earned 1 CR. Your balance is 22 CR.");
     expect(
       executePrefix(app.services, {
         guildId: call.guildId,
@@ -388,7 +404,7 @@ describe("corporate work revenue", () => {
         idempotencyKey: "repeat-self",
         invocation: parsePrefix("!w")!,
       }),
-    ).toBe("Worked for self employment. Issued 1 CR. Balance 23 CR.");
+    ).toBe("Worked independently. Earned 1 CR. Your balance is 23 CR.");
     const info = executeSlash(app.services, {
       ...call,
       name: "corporation",
@@ -397,5 +413,37 @@ describe("corporate work revenue", () => {
       options: { corporation: company.companyId },
     });
     expect(info).toContain("Corporate efficiency 100.00%.");
+  });
+
+  it("omits corporate revenue when the rate is zero and keeps the currency and cooldown text", () => {
+    const app = open();
+    const company = found(app);
+    const call = {
+      guildId: GUILD_A,
+      user: person(USER_A, "ada"),
+      origin: "https://corpbot.app",
+      options: { employer: company.companyId },
+    };
+    expect(executeSlash(app.services, { ...call, name: "work", idempotencyKey: "zero" })).toBe(
+      "Worked for Northline. Earned 10 CR. Your balance is 10 CR.",
+    );
+    const now = Date.parse("2026-06-01T00:00:00.000Z");
+    const nextEligibleAt = new Date(now + 60_000).toISOString();
+    const paid = {
+      award: 63,
+      balance: 630,
+      currencySymbol: "$MH",
+      nextEligibleAt,
+      corporateRevenue: 25,
+    };
+    expect(formatWorkReply({ ...paid, employerName: "Josh Corp" }, 1000, now)).toBe(
+      "Worked for Josh Corp. Generated 25 $MH in corporate revenue. Earned 63 $MH. Your balance is 630 $MH. Next wage 1m 0s.",
+    );
+    expect(formatWorkReply({ ...paid, employerName: null, corporateRevenue: 0 }, 1000, now)).toBe(
+      "Worked independently. Earned 63 $MH. Your balance is 630 $MH. Next wage 1m 0s.",
+    );
+    expect(formatWorkReply({ ...paid, employerName: "Josh Corp", corporateRevenue: 0 }, 0, now)).toBe(
+      "Worked for Josh Corp. Earned 63 $MH. Your balance is 630 $MH. Next wage 1m 0s.",
+    );
   });
 });
