@@ -23,7 +23,7 @@ export function relativeTime(iso: string, now = Date.now()): string {
 
 export function viaLabel(via: "discord" | "web" | "system"): string {
   if (via === "discord") return "in Discord";
-  if (via === "web") return "on the website";
+  //if (via === "web") return "on the website";
   return "automatically";
 }
 
