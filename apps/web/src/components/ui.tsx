@@ -213,6 +213,7 @@ export function MemberMenu({ userId, name, onFire }: { userId: string; name: str
               </DropdownMenu.Item>
               {onFire ? (
                 <DropdownMenu.Item
+                  className="menu-danger"
                   onSelect={(event) => {
                     event.preventDefault();
                     setConfirming(true);
