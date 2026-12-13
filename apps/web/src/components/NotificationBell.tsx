@@ -19,7 +19,8 @@ export function NotificationBell({ guildId }: { guildId: string }) {
   const items = summary.data?.notifications ?? [];
 
   return (
-    <DropdownMenu.Root>
+    // The panel only covers its own box. Leave the rest of the page hoverable and clickable.
+    <DropdownMenu.Root modal={false}>
       <DropdownMenu.Trigger className="trigger bell-trigger" aria-label={badge ? `Notifications, ${badge} unread` : "Notifications"}>
         <Bell size={20} aria-hidden="true" />
         {badge ? <span className="bell-count">{badge}</span> : null}
