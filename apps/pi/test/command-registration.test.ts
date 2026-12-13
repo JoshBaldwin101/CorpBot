@@ -111,7 +111,6 @@ describe("registered command shapes", () => {
     expect(corporation?.options.map((option) => option.name)).toEqual([
       "create",
       "info",
-      "join",
       "leave",
       "offer",
       "members",

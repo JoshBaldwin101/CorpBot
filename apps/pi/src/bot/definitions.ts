@@ -15,7 +15,7 @@ function employerOption(option: SlashCommandStringOption): SlashCommandStringOpt
 
 const corporation = new SlashCommandBuilder()
   .setName("corporation")
-  .setDescription("Found or join a corporation in this server.")
+  .setDescription("Found and manage a corporation in this server.")
   .setDMPermission(false)
   .addSubcommand((sub) =>
     sub
@@ -32,12 +32,6 @@ const corporation = new SlashCommandBuilder()
     sub
       .setName("info")
       .setDescription("Show a corporation's treasury, chief executive, and founder shares.")
-      .addStringOption(corporationOption),
-  )
-  .addSubcommand((sub) =>
-    sub
-      .setName("join")
-      .setDescription("Join a corporation. You can belong to more than one.")
       .addStringOption(corporationOption),
   )
   .addSubcommand((sub) =>

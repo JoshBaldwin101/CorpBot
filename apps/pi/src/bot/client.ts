@@ -211,8 +211,6 @@ export function corporationSuggestScope(subcommand: string | null): CorporationS
     case "info":
     case "members":
       return "all";
-    case "join":
-      return "join";
     case "leave":
       return "member";
     case "offer":

@@ -200,8 +200,7 @@ function runCorporation(services: Services, call: SlashCall, guildId: string): s
     return `${detail.name}. ${holding}. Chief executive ${detail.ceoName}. Treasury ${detail.treasury}. Members ${detail.memberCount}. Founder holds ${detail.founderShares} of ${detail.issuedShares}. Corporate efficiency ${formatCorporateEfficiency(detail.corporateEfficiency)}.`;
   }
   if (sub === "join") {
-    const joined = services.companies.join({ guildId, person: call.user, company, idempotencyKey: call.idempotencyKey });
-    return joined.already ? `You already work at ${joined.name}.` : `You joined ${joined.name}.`;
+    throw new AppError("INVALID", "Corporations are invite only. A chief executive has to offer the job.", 422);
   }
   if (sub === "leave") {
     const left = services.companies.leave({ guildId, person: call.user, company, idempotencyKey: call.idempotencyKey });

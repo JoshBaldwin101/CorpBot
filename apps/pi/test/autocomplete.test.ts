@@ -183,7 +183,7 @@ describe("autocomplete interactions", () => {
   it("maps each corporation subcommand onto a guild-scoped suggestion set", () => {
     expect(corporationSuggestScope("info")).toBe("all");
     expect(corporationSuggestScope("members")).toBe("all");
-    expect(corporationSuggestScope("join")).toBe("join");
+    expect(corporationSuggestScope("join")).toBeNull();
     expect(corporationSuggestScope("leave")).toBe("member");
     expect(corporationSuggestScope("deposit")).toBeNull();
     expect(corporationSuggestScope("pay")).toBeNull();
@@ -228,7 +228,7 @@ describe("autocomplete interactions", () => {
     expect(otherCommand.captured.choices).toEqual([]);
   });
 
-  it("restricts leave, join, and profile suggestions and answers with nothing when lookup fails", async () => {
+  it("restricts leave and profile suggestions and answers with nothing when lookup fails", async () => {
     const app = open();
     const alpha = found(app, GUILD_A, USER_A, "ada", "Alpha");
     const gamma = found(app, GUILD_A, USER_B, "bea", "Gamma");
@@ -239,7 +239,7 @@ describe("autocomplete interactions", () => {
 
     const join = autocomplete({ subcommand: "join", userId: USER_A });
     await replyToAutocomplete(join.interaction, app.services);
-    expect(join.captured.choices).toEqual([{ name: "Gamma", value: gamma.companyId }]);
+    expect(join.captured.choices).toEqual([]);
 
     const edit = autocomplete({ subcommand: "profile-edit", userId: USER_B });
     await replyToAutocomplete(edit.interaction, app.services);
@@ -354,7 +354,7 @@ describe("corporation command payload", () => {
     const corporation = commandDefinitions.find((command) => command.name === "corporation") as {
       options?: { type: number; name: string; options?: { type: number; name: string; required?: boolean; autocomplete?: boolean }[] }[];
     };
-    const lookup = new Set(["info", "join", "leave", "offer", "members", "profile-edit", "profile-remove-logo", "profile-publish"]);
+    const lookup = new Set(["info", "leave", "offer", "members", "profile-edit", "profile-remove-logo", "profile-publish"]);
     const seen = new Set<string>();
     for (const sub of corporation.options ?? []) {
       expect(sub.type).toBe(1);

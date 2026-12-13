@@ -219,4 +219,31 @@ describe("bff boundary", () => {
     expect(rejected.status).toBe(422);
     expect(calls).toHaveLength(1);
   });
+
+  it("forwards a firing and drops extra fields", async () => {
+    const calls: { url: string; init: RequestInit }[] = [];
+    const fetchImpl: typeof fetch = async (input, init) => {
+      calls.push({ url: String(input), init: init ?? {} });
+      return new Response(JSON.stringify({ companyId: "c0123456789abcdef01234567", userId: "200000000000000002", name: "Payroll Co" }), { status: 200 });
+    };
+    const path = "/api/guilds/100000000000000001/corporations/c0123456789abcdef01234567/members/200000000000000002/fire";
+    expect(isAllowed("POST", path)).toBe(true);
+    expect(toPiPath(path, new URLSearchParams())).toBe(
+      "/v1/guilds/100000000000000001/corporations/c0123456789abcdef01234567/members/200000000000000002/fire",
+    );
+    const authed = { cookie: "corpbot_session=raw-session; corpbot_csrf=csrf-1", origin: "https://corpbot.app", "x-csrf-token": "csrf-1", "content-type": "application/json" };
+    const fired = await handleApi(
+      new Request(`https://corpbot.app${path}`, { method: "POST", headers: authed, body: JSON.stringify({ evil: "no" }) }),
+      deps(fetchImpl),
+    );
+    expect(fired.status).toBe(200);
+    expect(calls[0]?.url).toBe("https://api.corpbot.app/v1/guilds/100000000000000001/corporations/c0123456789abcdef01234567/members/200000000000000002/fire");
+    expect(JSON.parse(String(calls[0]?.init.body))).toEqual({});
+    const rejected = await handleApi(
+      new Request(`https://corpbot.app${path}`, { method: "POST", headers: authed, body: "null" }),
+      deps(fetchImpl),
+    );
+    expect(rejected.status).toBe(422);
+    expect(calls).toHaveLength(1);
+  });
 });

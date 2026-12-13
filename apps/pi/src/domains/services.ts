@@ -13,14 +13,22 @@ import { createUniverse } from "./universe.js";
 export function createServices(sqlite: SqliteDatabase) {
   const universe = createUniverse(sqlite);
   const economy = createEconomy(sqlite, universe);
-  const companies = createCompanies(sqlite, universe);
+  const notifications = createNotifications(sqlite, universe);
+  const companies = createCompanies(sqlite, universe, notifications);
   const payments = createPayments(sqlite, universe);
   const payroll = createPayroll(sqlite);
   const sessions = createSessions(sqlite, universe);
-  const notifications = createNotifications(sqlite, universe);
   const jobOffers = createJobOffers(sqlite, universe, notifications);
   notifications.register("job_offer", jobOffers.kind);
   notifications.register("job_offer_outcome", jobOffers.outcomeKind);
+  notifications.register("membership_ended", {
+    actions() {
+      return [];
+    },
+    outcomeLabel(resolution) {
+      return resolution;
+    },
+  });
 
   function requireKnownGuild(session: SessionView, guildId: string) {
     const known = session.guilds.find((guild) => guild.id === guildId);

@@ -335,6 +335,23 @@ function registerCompanyRoutes(app: FastifyInstance, deps: ServerDeps, prefix: "
       wage: body.wage,
     });
   });
+
+  app.post(`/v1/guilds/:guildId/${prefix}/:companyId/members/:userId/fire`, async (request) => {
+    const session = requireSession(deps, request.headers["x-session-hash"]);
+    const guildId = guildParam(request.params);
+    deps.services.overview(session, guildId);
+    const companyId = companyParam(request.params);
+    const userId = memberParam(request.params);
+    parseBody(z.object({}), request.body ?? {});
+    const fired = deps.services.companies.fire({
+      guildId,
+      actorUserId: session.userId,
+      companyId,
+      userId,
+    });
+    deps.onNotificationQueued?.();
+    return fired;
+  });
 }
 
 const AVATAR_LOOKUP_MS = 2500;

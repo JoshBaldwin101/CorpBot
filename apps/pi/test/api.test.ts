@@ -271,6 +271,30 @@ describe("pi api", () => {
     expect((await server.inject({ method: "GET", url, headers: ceo })).json().members.find((person: { userId: string }) => person.userId === USER_B).wage).toBe(25);
     expect((await server.inject({ method: "PATCH", url: `${url}/members/${USER_B}/wage`, headers: ceo, payload: { wage: 1.5 } })).statusCode).toBe(422);
     expect((await server.inject({ method: "PATCH", url: `${url}/members/200000000000000009/wage`, headers: ceo, payload: { wage: 1 } })).statusCode).toBe(404);
+    const deniedFire = await server.inject({ method: "POST", url: `${url}/members/${USER_B}/fire`, headers: member, payload: {} });
+    expect(deniedFire.statusCode).toBe(403);
+    const self = await server.inject({ method: "POST", url: `${url}/members/${USER_A}/fire`, headers: ceo, payload: {} });
+    expect(self.statusCode).toBe(409);
+    const fired = await server.inject({ method: "POST", url: `${url}/members/${USER_B}/fire`, headers: ceo, payload: {} });
+    expect(fired.statusCode).toBe(200);
+    expect(fired.json()).toEqual({ companyId: created.companyId, userId: USER_B, name: "Payroll Co" });
+    expect(
+      (await server.inject({ method: "GET", url, headers: ceo })).json().members.map((person: { userId: string }) => person.userId),
+    ).toEqual([USER_A]);
+    const membership = app.sqlite
+      .prepare("SELECT status, left_at FROM company_memberships WHERE guild_id = ? AND company_id = ? AND user_id = ?")
+      .get(GUILD_A, created.companyId, USER_B) as { status: string; left_at: string | null };
+    expect(membership).toMatchObject({ status: "left" });
+    expect(membership.left_at).toBeTruthy();
+    const notice = app.services.notifications.list({ guildId: GUILD_A, userId: USER_B }).notifications[0];
+    expect(notice?.kind).toBe("membership_ended");
+    expect(notice?.interactive).toBe(false);
+    expect(notice?.summary).toBe("You no longer work at Payroll Co.");
+    expect(
+      (app.sqlite.prepare("SELECT status FROM notification_deliveries WHERE guild_id = ? AND notification_id = ?").get(GUILD_A, notice?.id) as { status: string })
+        .status,
+    ).toBe("pending");
+    expect((await server.inject({ method: "POST", url: `${url}/members/${USER_B}/fire`, headers: ceo, payload: {} })).statusCode).toBe(404);
     await server.close();
   });
 });

@@ -4,6 +4,7 @@ import type { SqliteDatabase } from "../db/connection.js";
 import { withImmediate } from "../db/tx.js";
 import { AppError } from "../errors.js";
 import { newId, nowIso, payloadHash } from "../ids.js";
+import type { CreateNotification } from "../notifications/service.js";
 import { profilePath, threadUrl } from "../publish/message.js";
 import { accountBalance, postBalanced, readReceiptReplay, writeReceipt } from "./ledger.js";
 import { validateLogo } from "./logo.js";
@@ -103,7 +104,11 @@ export function assertCompanyName(name: string): string {
   return display;
 }
 
-export function createCompanies(sqlite: SqliteDatabase, universe: UniverseDomain) {
+type NoticeBoard = {
+  create(input: CreateNotification): { id: string; created: boolean };
+};
+
+export function createCompanies(sqlite: SqliteDatabase, universe: UniverseDomain, notices: NoticeBoard) {
   function nameOf(guildId: string): (userId: string) => string {
     const style = universe.getSettings(guildId).memberName;
     return (userId) => displayUser(sqlite, userId, { guildId, style });
@@ -982,6 +987,52 @@ export function createCompanies(sqlite: SqliteDatabase, universe: UniverseDomain
     });
   }
 
+  function fire(input: { guildId: string; actorUserId: string; companyId: string; userId: string }) {
+    return withImmediate(sqlite, () => {
+      const company = sqlite.prepare("SELECT * FROM companies WHERE guild_id = ? AND id = ?").get(input.guildId, input.companyId) as
+        | CompanyRow
+        | undefined;
+      if (!company || company.status !== "active") throw new AppError("NOT_FOUND", "That corporation is not in this server.", 404);
+      assertCeo(company, input.actorUserId);
+      if (company.ceo_user_id === input.userId) {
+        throw new AppError("CONFLICT", "The chief executive cannot be fired. That office has to be transferred first.", 409);
+      }
+      const active = sqlite
+        .prepare(
+          "SELECT id FROM company_memberships WHERE guild_id = ? AND company_id = ? AND user_id = ? AND status = 'active'",
+        )
+        .get(input.guildId, company.id, input.userId) as { id: string } | undefined;
+      if (!active) throw new AppError("NOT_FOUND", "That member is not in this corporation.", 404);
+      const timestamp = nowIso();
+      const updated = sqlite
+        .prepare("UPDATE company_memberships SET status = 'left', left_at = ? WHERE guild_id = ? AND id = ? AND status = 'active'")
+        .run(timestamp, input.guildId, active.id);
+      if (updated.changes !== 1) throw new AppError("NOT_FOUND", "That member is not in this corporation.", 404);
+      notices.create({
+        guildId: input.guildId,
+        recipientUserId: input.userId,
+        kind: "membership_ended",
+        interactive: false,
+        title: "You were fired",
+        summary: `You no longer work at ${company.name}.`,
+        icon: "info",
+        subjectType: "company_membership",
+        subjectId: active.id,
+        dedupeKey: `membership_fired:${active.id}`,
+        createdAt: timestamp,
+        payload: {
+          source: company.name,
+          body: `The chief executive removed you from ${company.name}.`,
+          details: [
+            { label: "Corporation", type: "text", value: company.name },
+            { label: "Removed by", type: "user", value: input.actorUserId },
+          ],
+        },
+      });
+      return { companyId: company.id, userId: input.userId, name: company.name };
+    });
+  }
+
   function assertCeo(company: CompanyRow, userId: string): void {
     if (company.ceo_user_id !== userId) {
       throw new AppError("FORBIDDEN", "Only the chief executive can change this corporation.", 403);
@@ -1178,6 +1229,7 @@ export function createCompanies(sqlite: SqliteDatabase, universe: UniverseDomain
     detail,
     members,
     setWage,
+    fire,
     suggest,
     resolve,
     quote,

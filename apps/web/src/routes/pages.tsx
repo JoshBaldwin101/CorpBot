@@ -335,7 +335,18 @@ export function CompanyPage() {
                     onSaved={state.reload}
                   />
                 ) : null}
-                <MemberMenu userId={member.userId} name={member.name} showFire={company.isCeo && member.userId !== company.ceoUserId} />
+                <MemberMenu
+                  userId={member.userId}
+                  name={member.name}
+                  onFire={
+                    company.isCeo && member.userId !== company.ceoUserId
+                      ? () =>
+                          apiSend(`/api/guilds/${guildId}/corporations/${company.id}/members/${member.userId}/fire`, "POST", {}).then(() => {
+                            state.reload();
+                          })
+                      : undefined
+                  }
+                />
               </li>
             );
           })}

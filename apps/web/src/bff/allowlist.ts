@@ -22,6 +22,7 @@ const routes: { method: string; pattern: RegExp }[] = [
   { method: "GET", pattern: new RegExp(`^/api/guilds/${GUILD}/corporations/${COMPANY}$`) },
   { method: "GET", pattern: new RegExp(`^/api/guilds/${GUILD}/corporations/${COMPANY}/logo$`) },
   { method: "PATCH", pattern: new RegExp(`^/api/guilds/${GUILD}/corporations/${COMPANY}/members/${GUILD}/wage$`) },
+  { method: "POST", pattern: new RegExp(`^/api/guilds/${GUILD}/corporations/${COMPANY}/members/${GUILD}/fire$`) },
   { method: "GET", pattern: new RegExp(`^/api/guilds/${GUILD}/forums$`) },
   { method: "GET", pattern: new RegExp(`^/api/guilds/${GUILD}/publications$`) },
   { method: "POST", pattern: new RegExp(`^/api/guilds/${GUILD}/corporations/${COMPANY}/publication$`) },
@@ -79,6 +80,8 @@ export function toPiPath(pathname: string, search: URLSearchParams): string | nu
   }
   const wage = pathname.match(new RegExp(`^/api/guilds/(${GUILD})/corporations/(${COMPANY})/members/(${GUILD})/wage$`));
   if (wage) return `/v1/guilds/${wage[1]}/corporations/${wage[2]}/members/${wage[3]}/wage`;
+  const fire = pathname.match(new RegExp(`^/api/guilds/(${GUILD})/corporations/(${COMPANY})/members/(${GUILD})/fire$`));
+  if (fire) return `/v1/guilds/${fire[1]}/corporations/${fire[2]}/members/${fire[3]}/fire`;
   const company = pathname.match(new RegExp(`^/api/guilds/(${GUILD})/(?:companies|corporations)/(${COMPANY})$`));
   if (company) return `/v1/guilds/${company[1]}/corporations/${company[2]}`;
   const logo = pathname.match(new RegExp(`^/api/guilds/(${GUILD})/corporations/(${COMPANY})/logo$`));
@@ -132,6 +135,11 @@ const SETTING_KEYS = [
   "memberName",
   "payCycle",
 ] as const;
+
+export function emptyObject(input: unknown): Record<string, never> | null {
+  if (input === null || typeof input !== "object" || Array.isArray(input)) return null;
+  return {};
+}
 
 export function wagePatch(input: unknown): { wage: number } | null {
   if (input === null || typeof input !== "object" || Array.isArray(input)) return null;

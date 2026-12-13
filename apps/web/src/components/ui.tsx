@@ -153,20 +153,76 @@ export function ProfileMenu({
   );
 }
 
-export function MemberMenu({ userId, name, showFire }: { userId: string; name: string; showFire: boolean }) {
+export function MemberMenu({ userId, name, onFire }: { userId: string; name: string; onFire?: () => Promise<void> }) {
+  const [confirming, setConfirming] = useState(false);
+  const [firing, setFiring] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   return (
-    <DropdownMenu.Root>
+    <DropdownMenu.Root
+      onOpenChange={(open) => {
+        if (open || firing) return;
+        setConfirming(false);
+        setError(null);
+      }}
+    >
       <DropdownMenu.Trigger className="trigger member-menu-trigger" aria-label={`Actions for ${name}`}>
         <MoreHorizontal size={16} aria-hidden="true" />
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
         <DropdownMenu.Content className="menu" align="end" sideOffset={6} collisionPadding={12}>
-          <DropdownMenu.Item asChild>
-            <a href={`https://discord.com/users/${userId}`} target="_blank" rel="noopener noreferrer">
-              View Discord profile
-            </a>
-          </DropdownMenu.Item>
-          {showFire ? <DropdownMenu.Item disabled>Fire member…</DropdownMenu.Item> : null}
+          {confirming ? (
+            <div className="menu-confirm">
+              <p>Fire {name}?</p>
+              {error ? <p className="loss">{error}</p> : null}
+              <div className="menu-confirm-actions">
+                <button
+                  className="pill decline"
+                  type="button"
+                  disabled={firing}
+                  onClick={() => {
+                    if (!onFire) return;
+                    setFiring(true);
+                    setError(null);
+                    void onFire().catch((caught: unknown) => {
+                      setError(caught instanceof Error ? caught.message : "Not fired.");
+                      setFiring(false);
+                    });
+                  }}
+                >
+                  {firing ? "Firing" : "Fire"}
+                </button>
+                <button
+                  className="pill ghost"
+                  type="button"
+                  disabled={firing}
+                  onClick={() => {
+                    setConfirming(false);
+                    setError(null);
+                  }}
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          ) : (
+            <>
+              <DropdownMenu.Item asChild>
+                <a href={`https://discord.com/users/${userId}`} target="_blank" rel="noopener noreferrer">
+                  View Discord profile
+                </a>
+              </DropdownMenu.Item>
+              {onFire ? (
+                <DropdownMenu.Item
+                  onSelect={(event) => {
+                    event.preventDefault();
+                    setConfirming(true);
+                  }}
+                >
+                  Fire member…
+                </DropdownMenu.Item>
+              ) : null}
+            </>
+          )}
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>

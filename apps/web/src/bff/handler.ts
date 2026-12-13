@@ -1,5 +1,5 @@
 import { discordAvatarHash, discordInviteUrl } from "@corpbot/shared";
-import { isAllowed, normalizeApiPath, notificationResponse, publicationAction, settingsPatch, toPiPath, wagePatch } from "./allowlist.js";
+import { emptyObject, isAllowed, normalizeApiPath, notificationResponse, publicationAction, settingsPatch, toPiPath, wagePatch } from "./allowlist.js";
 import {
   clearCookie,
   codeChallenge,
@@ -171,30 +171,35 @@ async function proxy(request: Request, pathname: string, search: URLSearchParams
     const text = await request.text();
     if (text.length > 65_536) return json(413, { error: { code: "INVALID", message: "That request is too large." } });
     const wageRoute = /\/members\/[0-9]{17,20}\/wage$/.test(pathname);
+    const fireRoute = /\/members\/[0-9]{17,20}\/fire$/.test(pathname);
     const respondRoute = /\/notifications\/n[0-9a-f]{24}\/respond$/.test(pathname);
     const readRoute = /\/notifications\/n[0-9a-f]{24}\/read$/.test(pathname);
     try {
       const parsed = text ? JSON.parse(text) : {};
       body = wageRoute
         ? wagePatch(parsed)
-        : respondRoute
-          ? notificationResponse(parsed)
-          : readRoute
-            ? {}
-            : request.method === "POST"
-              ? publicationAction(parsed)
-              : settingsPatch(parsed);
+        : fireRoute
+          ? emptyObject(parsed)
+          : respondRoute
+            ? notificationResponse(parsed)
+            : readRoute
+              ? {}
+              : request.method === "POST"
+                ? publicationAction(parsed)
+                : settingsPatch(parsed);
     } catch {
       return json(422, { error: { code: "INVALID", message: "That request is not valid." } });
     }
     if (!body) {
       const message = wageRoute
         ? "That wage is not valid."
-        : respondRoute
-          ? "That response is not available."
-          : request.method === "POST"
-            ? "That publication action is not valid."
-            : "Settings must be an object.";
+        : fireRoute
+          ? "That request is not valid."
+          : respondRoute
+            ? "That response is not available."
+            : request.method === "POST"
+              ? "That publication action is not valid."
+              : "Settings must be an object.";
       return json(422, { error: { code: "INVALID", message } });
     }
   }

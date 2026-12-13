@@ -65,7 +65,7 @@ function outcomes(app: ReturnType<typeof open>, userId = USER_A) {
 }
 
 describe("job offers", () => {
-  it("validates the sender, the wage, and an open offer, and keeps self-join", () => {
+  it("validates the sender, the wage, and an open offer, and refuses self-join", () => {
     const app = open();
     const company = found(app);
     expect(() => offer(app, company.name, -1)).toThrow(/whole amount/);
@@ -106,9 +106,9 @@ describe("job offers", () => {
       idempotencyKey: "join-cy",
       origin: "http://localhost",
     });
-    expect(joined.content).toContain("You joined");
-    const again = app.services.companies.join({ guildId: GUILD_A, person: person(USER_C, "cy"), company: company.name, idempotencyKey: "join-cy-2" });
-    expect(again.already).toBe(true);
+    expect(joined.ephemeral).toBe(true);
+    expect(joined.content).toBe("Corporations are invite only. A chief executive has to offer the job.");
+    expect(membership(app, company.companyId, USER_C)).toBeUndefined();
     expect(membership(app, company.companyId, USER_B)?.status).toBe("active");
   });
 
