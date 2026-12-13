@@ -563,6 +563,7 @@ a { color: inherit; }
 .bell-summary, .bell-time { color: #a6acaf; font-size: 0.85rem; }
 .bell-summary { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .pill.review { padding: 0.35rem 0.7rem; font-size: 0.8rem; background: transparent; color: #a8f07a; box-shadow: inset 0 0 0 1px #a8f07a; }
+.bell-menu .pill.review[data-read="true"] { color: #a6acaf; box-shadow: inset 0 0 0 1px #a6acaf; }
 .pill.accept { background: #a8f07a; color: #000000; }
 .pill.decline { background: #ff8665; color: #000000; }
 .bell-all { justify-content: center; color: #a8f07a; padding: 12px; }

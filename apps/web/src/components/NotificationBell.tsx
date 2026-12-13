@@ -50,6 +50,7 @@ export function NotificationBell({ guildId }: { guildId: string }) {
                   <button
                     type="button"
                     className="pill review"
+                    data-read={item.readAt ? "true" : undefined}
                     onClick={(event) => {
                       event.stopPropagation();
                       navigate(href);
