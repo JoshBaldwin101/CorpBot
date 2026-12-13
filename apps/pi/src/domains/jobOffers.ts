@@ -220,6 +220,7 @@ export function createJobOffers(sqlite: SqliteDatabase, universe: UniverseDomain
       if (resolution === "accepted") return "Accepted";
       if (resolution === "declined") return "Declined";
       if (resolution === "expired") return "Expired";
+      if (resolution === "rescinded") return "Rescinded";
       return resolution;
     },
     apply(ctx) {
@@ -293,7 +294,72 @@ export function createJobOffers(sqlite: SqliteDatabase, universe: UniverseDomain
     },
   };
 
-  return { send, kind, outcomeKind };
+  function notifyRecipient(input: { guildId: string; offer: OfferRow; companyName: string; now: string }): void {
+    const summary = `${input.companyName} has withdrawn its job offer.`;
+    notifications.create({
+      guildId: input.guildId,
+      recipientUserId: input.offer.recipient_user_id,
+      kind: "job_offer_outcome",
+      interactive: false,
+      title: "Job offer withdrawn",
+      summary,
+      icon: "info",
+      subjectType: "job_offer",
+      subjectId: input.offer.id,
+      dedupeKey: `job_offer_rescinded:${input.offer.id}`,
+      payload: {
+        source: input.companyName,
+        body: `${summary} No response is needed.`,
+        details: [
+          { label: "Corporation", type: "text", value: input.companyName, companyId: input.offer.company_id },
+          { label: "Daily wage", type: "money", value: String(input.offer.wage) },
+        ],
+      },
+      createdAt: input.now,
+    });
+  }
+
+  function rescind(input: { guildId: string; actorUserId: string; companyId: string; offerId: string; now?: Date }): {
+    offerId: string;
+    companyId: string;
+    recipientUserId: string;
+  } {
+    return withImmediate(sqlite, () => {
+      const company = sqlite
+        .prepare("SELECT id, name, ceo_user_id, status FROM companies WHERE guild_id = ? AND id = ?")
+        .get(input.guildId, input.companyId) as CompanyRow | undefined;
+      if (!company || company.status !== "active") throw new AppError("NOT_FOUND", "That corporation is not in this server.", 404);
+      if (company.ceo_user_id !== input.actorUserId) {
+        throw new AppError("FORBIDDEN", "Only the chief executive can change this corporation.", 403);
+      }
+      const offer = sqlite
+        .prepare("SELECT * FROM job_offers WHERE guild_id = ? AND id = ? AND company_id = ?")
+        .get(input.guildId, input.offerId, company.id) as OfferRow | undefined;
+      if (!offer) throw new AppError("NOT_FOUND", "That offer is not in this server.", 404);
+      const timestamp = nowIso(input.now);
+      if (offer.status !== "pending") throw new AppError("CONFLICT", "That offer is no longer open.", 409);
+      if (offer.expires_at <= timestamp) throw new AppError("CONFLICT", "That offer has expired.", 409);
+      const updated = sqlite
+        .prepare("UPDATE job_offers SET status = 'rescinded', resolved_at = ? WHERE guild_id = ? AND id = ? AND status = 'pending'")
+        .run(timestamp, input.guildId, offer.id);
+      if (updated.changes !== 1) throw new AppError("CONFLICT", "That offer is no longer open.", 409);
+      const withdrawn = `${company.name} withdrew this job offer.`;
+      const resolved = notifications.resolve({
+        guildId: input.guildId,
+        id: offer.notification_id,
+        resolution: "rescinded",
+        via: "web",
+        summary: withdrawn,
+        body: withdrawn,
+        now: timestamp,
+      });
+      if (!resolved) throw new AppError("CONFLICT", "That offer is no longer open.", 409);
+      notifyRecipient({ guildId: input.guildId, offer, companyName: company.name, now: timestamp });
+      return { offerId: offer.id, companyId: company.id, recipientUserId: offer.recipient_user_id };
+    });
+  }
+
+  return { send, rescind, kind, outcomeKind };
 }
 
 export type JobOfferDomain = ReturnType<typeof createJobOffers>;

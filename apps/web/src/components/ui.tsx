@@ -1,5 +1,6 @@
 import type { GuildSummary, LedgerTransactionView, MoneyUnit } from "@corpbot/shared";
 import { discordGuildIconUrl, formatMoney, formatSignedMoney } from "@corpbot/shared";
+import * as AlertDialog from "@radix-ui/react-alert-dialog";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { ArrowDownRight, ArrowUpRight, MoreHorizontal, Settings } from "lucide-react";
 import { useState, type ReactNode } from "react";
@@ -249,6 +250,93 @@ export function MemberMenu({
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>
+  );
+}
+
+export function OfferMenu({ userId, name, onRescind }: { userId: string; name: string; onRescind: () => Promise<void> }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <DropdownMenu.Root>
+        <DropdownMenu.Trigger className="trigger member-menu-trigger" aria-label={`Actions for ${name}`}>
+          <MoreHorizontal size={16} aria-hidden="true" />
+        </DropdownMenu.Trigger>
+        <DropdownMenu.Portal>
+          <DropdownMenu.Content className="menu" align="end" sideOffset={6} collisionPadding={12}>
+            <DropdownMenu.Item asChild>
+              <a href={`https://discord.com/users/${userId}`} target="_blank" rel="noopener noreferrer">
+                View Discord profile
+              </a>
+            </DropdownMenu.Item>
+            <DropdownMenu.Item className="menu-danger" onSelect={() => setOpen(true)}>
+              Rescind offer
+            </DropdownMenu.Item>
+          </DropdownMenu.Content>
+        </DropdownMenu.Portal>
+      </DropdownMenu.Root>
+      <ConfirmDialog
+        open={open}
+        name={name}
+        onOpenChange={setOpen}
+        onConfirm={onRescind}
+      />
+    </>
+  );
+}
+
+function ConfirmDialog({
+  open,
+  name,
+  onOpenChange,
+  onConfirm,
+}: {
+  open: boolean;
+  name: string;
+  onOpenChange: (open: boolean) => void;
+  onConfirm: () => Promise<void>;
+}) {
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <AlertDialog.Root
+      open={open}
+      onOpenChange={(next) => {
+        if (pending) return;
+        if (!next) setError(null);
+        onOpenChange(next);
+      }}
+    >
+      <AlertDialog.Portal>
+        <AlertDialog.Overlay className="modal-overlay" />
+        <AlertDialog.Content className="modal">
+          <AlertDialog.Title>Rescind offer to {name}?</AlertDialog.Title>
+          <AlertDialog.Description>
+            This withdraws the offer immediately. {name} is notified, and you can send a new offer afterwards.
+          </AlertDialog.Description>
+          {error ? <p className="loss">{error}</p> : null}
+          <div className="modal-actions">
+            <button
+              className="pill decline"
+              type="button"
+              disabled={pending}
+              onClick={() => {
+                setPending(true);
+                setError(null);
+                void onConfirm()
+                  .then(() => onOpenChange(false))
+                  .catch((caught: unknown) => setError(caught instanceof Error ? caught.message : "Not rescinded."))
+                  .finally(() => setPending(false));
+              }}
+            >
+              {pending ? "Rescinding" : "Rescind offer"}
+            </button>
+            <AlertDialog.Cancel className="pill ghost" disabled={pending}>
+              Cancel
+            </AlertDialog.Cancel>
+          </div>
+        </AlertDialog.Content>
+      </AlertDialog.Portal>
+    </AlertDialog.Root>
   );
 }
 

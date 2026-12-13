@@ -561,6 +561,23 @@ export function createCompanies(sqlite: SqliteDatabase, universe: UniverseDomain
     const summarized = summarize(guildId, row, viewerUserId, label);
     const viewerIsCeo = row.ceo_user_id === viewerUserId;
     const memberCap = universe.getSettings(guildId).memberCap;
+    const pendingOffers = viewerIsCeo
+      ? (sqlite
+          .prepare(
+            `SELECT o.id, o.recipient_user_id, o.wage, o.expires_at, u.avatar
+             FROM job_offers o
+             LEFT JOIN discord_users u ON u.user_id = o.recipient_user_id
+             WHERE o.guild_id = ? AND o.company_id = ? AND o.status = 'pending' AND o.expires_at > ?
+             ORDER BY o.created_at, o.id`,
+          )
+          .all(guildId, companyId, nowIso()) as {
+          id: string;
+          recipient_user_id: string;
+          wage: number;
+          expires_at: string;
+          avatar: string | null;
+        }[])
+      : [];
     return {
       ...summarized,
       corporateEfficiency: corporateEfficiency(memberCap, summarized.memberCount),
@@ -573,6 +590,14 @@ export function createCompanies(sqlite: SqliteDatabase, universe: UniverseDomain
         joinedAt: member.joined_at,
         avatar: discordAvatarHash(member.avatar),
         wage: viewerIsCeo ? member.wage : null,
+      })),
+      pendingOffers: pendingOffers.map((offer) => ({
+        id: offer.id,
+        recipientUserId: offer.recipient_user_id,
+        name: label(offer.recipient_user_id),
+        avatar: discordAvatarHash(offer.avatar),
+        wage: offer.wage,
+        expiresAt: offer.expires_at,
       })),
       holdings: holdings.map((holding) => ({
         holderType: holding.holder_type,

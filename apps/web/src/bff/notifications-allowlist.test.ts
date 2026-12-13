@@ -24,6 +24,12 @@ describe("notification routes", () => {
     expect(toPiPath(`/api/guilds/${GUILD}/notifications/${ID}/respond`, new URLSearchParams())).toBe(
       `/v1/guilds/${GUILD}/notifications/${ID}/respond`,
     );
+    const offerPath = `/api/guilds/${GUILD}/corporations/c0123456789abcdef01234567/offers/o0123456789abcdef01234567/rescind`;
+    expect(isAllowed("POST", offerPath)).toBe(true);
+    expect(isAllowed("GET", offerPath)).toBe(false);
+    expect(toPiPath(offerPath, new URLSearchParams())).toBe(
+      `/v1/guilds/${GUILD}/corporations/c0123456789abcdef01234567/offers/o0123456789abcdef01234567/rescind`,
+    );
   });
 
   it("accepts only accept and decline", () => {

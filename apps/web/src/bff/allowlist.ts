@@ -3,6 +3,7 @@ import { decodeNotificationCursor, isNotificationFilter, isOverviewRange } from 
 const GUILD = "[0-9]{17,20}";
 const COMPANY = "c[0-9a-f]{24}";
 const NOTIFICATION = "n[0-9a-f]{24}";
+const OFFER = "o[0-9a-f]{24}";
 
 const routes: { method: string; pattern: RegExp }[] = [
   { method: "GET", pattern: /^\/api\/health$/ },
@@ -24,6 +25,7 @@ const routes: { method: string; pattern: RegExp }[] = [
   { method: "PATCH", pattern: new RegExp(`^/api/guilds/${GUILD}/corporations/${COMPANY}/members/${GUILD}/wage$`) },
   { method: "POST", pattern: new RegExp(`^/api/guilds/${GUILD}/corporations/${COMPANY}/members/${GUILD}/fire$`) },
   { method: "POST", pattern: new RegExp(`^/api/guilds/${GUILD}/corporations/${COMPANY}/members/${GUILD}/leave$`) },
+  { method: "POST", pattern: new RegExp(`^/api/guilds/${GUILD}/corporations/${COMPANY}/offers/${OFFER}/rescind$`) },
   { method: "GET", pattern: new RegExp(`^/api/guilds/${GUILD}/forums$`) },
   { method: "GET", pattern: new RegExp(`^/api/guilds/${GUILD}/publications$`) },
   { method: "POST", pattern: new RegExp(`^/api/guilds/${GUILD}/corporations/${COMPANY}/publication$`) },
@@ -85,6 +87,8 @@ export function toPiPath(pathname: string, search: URLSearchParams): string | nu
   if (fire) return `/v1/guilds/${fire[1]}/corporations/${fire[2]}/members/${fire[3]}/fire`;
   const leave = pathname.match(new RegExp(`^/api/guilds/(${GUILD})/corporations/(${COMPANY})/members/(${GUILD})/leave$`));
   if (leave) return `/v1/guilds/${leave[1]}/corporations/${leave[2]}/members/${leave[3]}/leave`;
+  const rescind = pathname.match(new RegExp(`^/api/guilds/(${GUILD})/corporations/(${COMPANY})/offers/(${OFFER})/rescind$`));
+  if (rescind) return `/v1/guilds/${rescind[1]}/corporations/${rescind[2]}/offers/${rescind[3]}/rescind`;
   const company = pathname.match(new RegExp(`^/api/guilds/(${GUILD})/(?:companies|corporations)/(${COMPANY})$`));
   if (company) return `/v1/guilds/${company[1]}/corporations/${company[2]}`;
   const logo = pathname.match(new RegExp(`^/api/guilds/(${GUILD})/corporations/(${COMPANY})/logo$`));

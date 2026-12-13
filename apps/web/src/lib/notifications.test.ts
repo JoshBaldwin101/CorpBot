@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bellActionLabel, corporationHref, relativeTime, unreadBadge, viaLabel } from "./notifications.js";
+import { bellActionLabel, corporationHref, outcomeLine, relativeTime, unreadBadge, viaLabel } from "./notifications.js";
 
 describe("notification presentation", () => {
   it("shows Review only for interactive rows", () => {
@@ -28,7 +28,15 @@ describe("notification presentation", () => {
 
   it("names where a notification was resolved", () => {
     expect(viaLabel("discord")).toBe("in Discord");
-    expect(viaLabel("web")).toBe("on the website");
+    expect(viaLabel("web")).toBe("automatically");
     expect(viaLabel("system")).toBe("automatically");
+  });
+
+  it("describes a withdrawn offer without changing other outcomes", () => {
+    const now = Date.parse("2026-12-12T12:00:00.000Z");
+    const resolvedAt = "2026-12-12T11:50:00.000Z";
+    expect(outcomeLine({ resolution: "rescinded", label: "Rescinded", via: "web", resolvedAt }, now)).toBe("Withdrawn by the corporation · 10m ago");
+    expect(outcomeLine({ resolution: "accepted", label: "Accepted", via: "discord", resolvedAt }, now)).toBe("Accepted in Discord · 10m ago");
+    expect(outcomeLine({ resolution: "declined", label: "Declined", via: "web", resolvedAt }, now)).toBe("Declined automatically · 10m ago");
   });
 });

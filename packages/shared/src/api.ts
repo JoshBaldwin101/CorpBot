@@ -105,15 +105,26 @@ export const settingsResponseSchema = z.object({
   settings: guildSettingsSchema,
 });
 
+const avatarHashSchema = z
+  .string()
+  .regex(/^(a_)?[0-9a-f]{32}$/i)
+  .nullable();
+
 export const companyMemberSchema = z.object({
   userId: snowflakeSchema,
   name: z.string(),
   joinedAt: z.string(),
-  avatar: z
-    .string()
-    .regex(/^(a_)?[0-9a-f]{32}$/i)
-    .nullable(),
+  avatar: avatarHashSchema,
   wage: z.number().int().nonnegative().nullable(),
+});
+
+export const companyPendingOfferSchema = z.object({
+  id: z.string().regex(/^o[0-9a-f]{24}$/),
+  recipientUserId: snowflakeSchema,
+  name: z.string(),
+  avatar: avatarHashSchema,
+  wage: z.number().int().nonnegative(),
+  expiresAt: z.string(),
 });
 
 export const shareHoldingSchema = z.object({
@@ -185,6 +196,7 @@ export const companyDetailSchema = companyListItemSchema.extend({
   issuedShares: z.number().int().nonnegative(),
   corporateEfficiency: z.number().min(0).max(1),
   members: z.array(companyMemberSchema),
+  pendingOffers: z.array(companyPendingOfferSchema).default([]),
   holdings: z.array(shareHoldingSchema),
   moneyUnit: z.enum(["usd", "custom"]),
   currencySymbol: z.string(),

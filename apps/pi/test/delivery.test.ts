@@ -266,4 +266,42 @@ describe("discord delivery", () => {
       (app.sqlite.prepare("SELECT state_revision AS revision FROM notifications WHERE id = ?").get(sent.notificationId) as { revision: number }).revision,
     );
   });
+
+  it("edits a sent offer when it is rescinded and skips one that was never sent", async () => {
+    const app = open();
+    const created = company(app);
+    const sent = offer(app, created.name);
+    const posted = fake();
+    await worker(app, posted.transport).sweep();
+    expect(delivery(app, sent.notificationId).status).toBe("sent");
+    expect(JSON.stringify(posted.calls.at(-1)?.body.components ?? [])).toContain("ntf:accept");
+
+    app.services.jobOffers.rescind({ guildId: GUILD_A, actorUserId: USER_A, companyId: created.companyId, offerId: sent.offerId });
+    const edited = fake();
+    await worker(app, edited.transport).sweep();
+    const revision = app.sqlite.prepare("SELECT state_revision AS revision FROM notifications WHERE id = ?").get(sent.notificationId) as { revision: number };
+    expect(delivery(app, sent.notificationId).rendered_revision).toBe(revision.revision);
+    expect(JSON.stringify(edited.edits.at(-1)?.components ?? [])).not.toContain("ntf:accept");
+    expect(JSON.stringify(edited.edits.at(-1)?.components ?? [])).not.toContain("ntf:decline");
+    expect(edited.edits.at(-1)?.embeds[0]?.description).toContain("withdrew this job offer");
+
+    const fresh = app.services.jobOffers.send({
+      guildId: GUILD_A,
+      actor: person(USER_A, "ada"),
+      company: created.name,
+      recipient: person("200000000000000004", "dee"),
+      wage: 1,
+      idempotencyKey: "unsent",
+    });
+    app.services.jobOffers.rescind({ guildId: GUILD_A, actorUserId: USER_A, companyId: created.companyId, offerId: fresh.offerId });
+    const skipped = fake();
+    await worker(app, skipped.transport).sweep();
+    expect(delivery(app, fresh.notificationId).status).toBe("skipped");
+    expect(skipped.calls.some((call) => refersToNotification(call.body, fresh.notificationId))).toBe(false);
+    const notice = app.sqlite
+      .prepare("SELECT id FROM notifications WHERE guild_id = ? AND recipient_user_id = ? AND dedupe_key = ?")
+      .get(GUILD_A, "200000000000000004", `job_offer_rescinded:${fresh.offerId}`) as { id: string };
+    expect(delivery(app, notice.id).status).toBe("sent");
+    expect(skipped.calls.some((call) => refersToNotification(call.body, notice.id))).toBe(true);
+  });
 });

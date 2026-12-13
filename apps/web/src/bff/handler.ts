@@ -171,7 +171,7 @@ async function proxy(request: Request, pathname: string, search: URLSearchParams
     const text = await request.text();
     if (text.length > 65_536) return json(413, { error: { code: "INVALID", message: "That request is too large." } });
     const wageRoute = /\/members\/[0-9]{17,20}\/wage$/.test(pathname);
-    const rosterRoute = /\/members\/[0-9]{17,20}\/(?:fire|leave)$/.test(pathname);
+    const rosterRoute = /\/members\/[0-9]{17,20}\/(?:fire|leave)$/.test(pathname) || /\/offers\/o[0-9a-f]{24}\/rescind$/.test(pathname);
     const respondRoute = /\/notifications\/n[0-9a-f]{24}\/respond$/.test(pathname);
     const readRoute = /\/notifications\/n[0-9a-f]{24}\/read$/.test(pathname);
     try {

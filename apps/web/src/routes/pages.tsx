@@ -29,8 +29,9 @@ import { BalanceChart } from "../components/BalanceChart";
 import { ChangeBreakdown } from "../components/ChangeBreakdown";
 import { CorporationList } from "../components/CorporationList";
 import { RangeTabs } from "../components/RangeTabs";
-import { Avatar, MemberMenu, StateMessage } from "../components/ui";
+import { Avatar, MemberMenu, OfferMenu, StateMessage } from "../components/ui";
 import { apiSend, useGet } from "../lib/api";
+import { formatTimeRemaining } from "../lib/offers";
 import { forgetGuild, manageableUninstalled, rememberGuild, selectGuild } from "../lib/guilds";
 import { resolveOverviewAccent, type Accent } from "../lib/trend";
 import { useShell } from "./shell";
@@ -250,12 +251,15 @@ export function Overview() {
 export function CompanyPage() {
   const { guildId = "", companyId = "" } = useParams();
   const { me } = useShell();
-  const state = useGet<CompanyDetail>(`/api/guilds/${guildId}/corporations/${companyId}`);
+  const now = useNow();
+  const state = useGet<CompanyDetail>(`/api/guilds/${guildId}/corporations/${companyId}`, 15_000);
+  const parsedCompany = state.data ? companyDetailSchema.safeParse(state.data) : null;
   if (state.loading && !state.data) return <div className="skeleton" />;
-  if (state.error || !state.data || !companyDetailSchema.safeParse(state.data).success) {
+  if (state.error || !parsedCompany?.success) {
     return <StateMessage title="That corporation is not in this server.">{state.error}</StateMessage>;
   }
-  const company = state.data;
+  const company = parsedCompany.data;
+  const pendingOffers = company.isCeo ? company.pendingOffers.filter((offer) => Date.parse(offer.expiresAt) > now) : [];
   const slogan = company.intro.trim();
   const status = company.listingStatus === "public" ? "Publicly listed" : "Privately held";
   const memberTotal = company.members.length > 0 ? company.members.length : company.memberCount;
@@ -360,8 +364,54 @@ export function CompanyPage() {
           })}
         </ul>
       ) : null}
+      {pendingOffers.length > 0 ? (
+        <>
+          <h2 className="section">Pending job offers</h2>
+          <ul className="member-list">
+            {pendingOffers.map((offer) => (
+              <li className="member-row" key={offer.id}>
+                <div className="member-main">
+                  <Avatar
+                    className="avatar"
+                    src={discordAvatarUrl(offer.recipientUserId, offer.avatar ?? (offer.recipientUserId === me.user.id ? me.user.avatar : null))}
+                    label={offer.name}
+                  />
+                  <div className="member-copy">
+                    <strong className="member-name">{offer.name}</strong>
+                    <div className="member-sub">
+                      <span>{formatTimeRemaining(offer.expiresAt, now)}</span>
+                    </div>
+                  </div>
+                </div>
+                <div className="member-wage">
+                  <span className="member-wage-label">Daily wage</span>
+                  <span className="member-shares">{formatMoney(offer.wage, company.moneyUnit, company.currencySymbol)}</span>
+                </div>
+                <OfferMenu
+                  userId={offer.recipientUserId}
+                  name={offer.name}
+                  onRescind={() =>
+                    apiSend(`/api/guilds/${guildId}/corporations/${company.id}/offers/${offer.id}/rescind`, "POST", {}).then(() => {
+                      state.reload();
+                    })
+                  }
+                />
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : null}
     </section>
   );
+}
+
+function useNow(intervalMs = 30_000) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), intervalMs);
+    return () => window.clearInterval(timer);
+  }, [intervalMs]);
+  return now;
 }
 
 function MemberSubtitle({

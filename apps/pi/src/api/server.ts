@@ -312,9 +312,21 @@ function registerCompanyRoutes(app: FastifyInstance, deps: ServerDeps, prefix: "
     if (await refreshNicknames(deps, guildId, namedUserIds(detail))) {
       detail = deps.services.companies.detail(guildId, companyId, session.userId);
     }
+    const pendingOffers = await withFreshAvatars(
+      deps,
+      detail.pendingOffers.map((offer) => ({ ...offer, userId: offer.recipientUserId })),
+    );
     return {
       ...detail,
       members: await withFreshAvatars(deps, detail.members),
+      pendingOffers: pendingOffers.map((offer) => ({
+        id: offer.id,
+        recipientUserId: offer.recipientUserId,
+        name: offer.name,
+        avatar: offer.avatar,
+        wage: offer.wage,
+        expiresAt: offer.expiresAt,
+      })),
       moneyUnit: overview.moneyUnit,
       currencySymbol: overview.currencySymbol,
     };
@@ -368,6 +380,23 @@ function registerCompanyRoutes(app: FastifyInstance, deps: ServerDeps, prefix: "
       idempotencyKey: newId("web-leave"),
     });
   });
+
+  app.post(`/v1/guilds/:guildId/${prefix}/:companyId/offers/:offerId/rescind`, async (request) => {
+    const session = requireSession(deps, request.headers["x-session-hash"]);
+    const guildId = guildParam(request.params);
+    deps.services.overview(session, guildId);
+    const companyId = companyParam(request.params);
+    const offerId = offerParam(request.params);
+    parseBody(z.object({}), request.body ?? {});
+    const rescinded = deps.services.jobOffers.rescind({
+      guildId,
+      actorUserId: session.userId,
+      companyId,
+      offerId,
+    });
+    deps.onNotificationQueued?.();
+    return rescinded;
+  });
 }
 
 const AVATAR_LOOKUP_MS = 2500;
@@ -386,12 +415,14 @@ function namedUserIds(detail: {
   ceoUserId: string;
   founderUserId: string;
   members: { userId: string }[];
+  pendingOffers: { recipientUserId: string }[];
   holdings: { holderType: string; holderId: string }[];
 }): string[] {
   return [
     detail.ceoUserId,
     detail.founderUserId,
     ...detail.members.map((member) => member.userId),
+    ...detail.pendingOffers.map((offer) => offer.recipientUserId),
     ...detail.holdings.filter((holding) => holding.holderType === "user").map((holding) => holding.holderId),
   ];
 }
@@ -506,6 +537,12 @@ function memberParam(params: unknown): string {
   const userId = (params as { userId?: string }).userId ?? "";
   if (!snowflakeSchema.safeParse(userId).success) throw new AppError("NOT_FOUND", "That member is not in this corporation.", 404);
   return userId;
+}
+
+function offerParam(params: unknown): string {
+  const offerId = (params as { offerId?: string }).offerId ?? "";
+  if (!/^o[0-9a-f]{24}$/.test(offerId)) throw new AppError("NOT_FOUND", "That offer is not in this server.", 404);
+  return offerId;
 }
 
 function parseBody<T>(schema: z.ZodType<T>, body: unknown): T {

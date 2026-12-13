@@ -157,6 +157,13 @@ a { color: inherit; }
 .menu-confirm .pill { padding: 0.45rem 0.8rem; font-size: 0.85rem; }
 .menu .menu-cog { flex: none; width: 40px; min-width: 40px; justify-content: center; padding: 10px 0; color: #a6acaf; }
 .menu .menu-cog[data-highlighted] { color: #ffffff; }
+.modal-overlay { position: fixed; inset: 0; z-index: 40; background: rgba(0, 0, 0, 0.6); }
+.modal { position: fixed; z-index: 41; top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(28rem, calc(100vw - 32px)); display: grid; gap: 12px; padding: 20px; background: #1b1d1f; border: 1px solid #292c2e; }
+.modal h2 { margin: 0; font-size: 1.15rem; font-weight: 560; letter-spacing: -0.02em; }
+.modal p { margin: 0; color: #a6acaf; }
+.modal .loss { color: var(--color-loss); }
+.modal-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.modal .pill { padding: 0.45rem 0.8rem; font-size: 0.85rem; }
 .trigger { border: 0; padding: 0; cursor: pointer; text-align: left; }
 .universe { font-size: 1rem; }
 .skeleton { height: 1.1rem; width: 40%; background: #1b1d1f; }
@@ -584,6 +591,7 @@ a { color: inherit; }
 .detail-body { margin: 16px 0; color: #ffffff; }
 .status-pill { margin-left: auto; border: 1px solid #a8f07a; color: #a8f07a; border-radius: 999px; padding: 4px 10px; font-size: 0.8rem; white-space: nowrap; }
 .status-pill.resolved { border-color: #292c2e; color: #a6acaf; }
+.status-pill.withdrawn { border-color: var(--color-loss); color: var(--color-loss); }
 .detail-table { margin: 16px 0; }
 .detail-table div { display: grid; grid-template-columns: minmax(8rem, 34%) minmax(0, 1fr); gap: 12px; padding: 10px 0; border-top: 1px solid #292c2e; }
 .detail-table dt { color: #a6acaf; }

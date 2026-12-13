@@ -273,4 +273,27 @@ describe("bff boundary", () => {
     expect(rejected.status).toBe(422);
     expect(calls).toHaveLength(1);
   });
+
+  it("forwards a rescinded offer and drops extra fields", async () => {
+    const calls: { url: string; init: RequestInit }[] = [];
+    const fetchImpl: typeof fetch = async (input, init) => {
+      calls.push({ url: String(input), init: init ?? {} });
+      return new Response(JSON.stringify({ offerId: "o0123456789abcdef01234567", companyId: "c0123456789abcdef01234567", recipientUserId: "200000000000000002" }), {
+        status: 200,
+      });
+    };
+    const path = "/api/guilds/100000000000000001/corporations/c0123456789abcdef01234567/offers/o0123456789abcdef01234567/rescind";
+    expect(isAllowed("POST", path)).toBe(true);
+    expect(toPiPath(path, new URLSearchParams())).toBe(
+      "/v1/guilds/100000000000000001/corporations/c0123456789abcdef01234567/offers/o0123456789abcdef01234567/rescind",
+    );
+    const authed = { cookie: "corpbot_session=raw-session; corpbot_csrf=csrf-1", origin: "https://corpbot.app", "x-csrf-token": "csrf-1", "content-type": "application/json" };
+    const rescinded = await handleApi(new Request(`https://corpbot.app${path}`, { method: "POST", headers: authed, body: JSON.stringify({ evil: "no" }) }), deps(fetchImpl));
+    expect(rescinded.status).toBe(200);
+    expect(calls[0]?.url).toBe("https://api.corpbot.app/v1/guilds/100000000000000001/corporations/c0123456789abcdef01234567/offers/o0123456789abcdef01234567/rescind");
+    expect(JSON.parse(String(calls[0]?.init.body))).toEqual({});
+    const rejected = await handleApi(new Request(`https://corpbot.app${path}`, { method: "POST", headers: authed, body: "null" }), deps(fetchImpl));
+    expect(rejected.status).toBe(422);
+    expect(calls).toHaveLength(1);
+  });
 });

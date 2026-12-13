@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { StateMessage } from "../components/ui";
 import { ApiError, apiGet, apiSend } from "../lib/api";
-import { corporationHref, notificationHref, notifyNotificationsChanged, relativeTime, viaLabel } from "../lib/notifications";
+import { corporationHref, notificationHref, notifyNotificationsChanged, outcomeLine, relativeTime } from "../lib/notifications";
 
 const FILTER_LABEL: Record<NotificationFilter, string> = {
   all: "All",
@@ -210,6 +210,7 @@ function Detail({
   onRespond: (action: "accept" | "decline") => void;
 }) {
   const status = view.outcome?.label ?? (view.interactive ? "Pending" : null);
+  const withdrawn = view.outcome?.resolution === "rescinded";
   return (
     <article>
       <header className="detail-head">
@@ -224,7 +225,7 @@ function Detail({
             <time dateTime={view.createdAt}>{relativeTime(view.createdAt)}</time>
           </p>
         </div>
-        {status ? <span className={`status-pill${view.outcome ? " resolved" : ""}`}>{status}</span> : null}
+        {status ? <span className={`status-pill${view.outcome ? " resolved" : ""}${withdrawn ? " withdrawn" : ""}`}>{status}</span> : null}
       </header>
       {view.body ? <p className="detail-body">{view.body}</p> : null}
       {view.details.length > 0 ? (
@@ -241,7 +242,7 @@ function Detail({
       ) : null}
       {view.outcome ? (
         <p className="detail-outcome">
-          {view.outcome.label} {viaLabel(view.outcome.via)} · {relativeTime(view.outcome.resolvedAt)}
+          {outcomeLine(view.outcome)}
         </p>
       ) : (
         <div className="detail-actions">

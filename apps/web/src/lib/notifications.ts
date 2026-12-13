@@ -27,6 +27,14 @@ export function viaLabel(via: "discord" | "web" | "system"): string {
   return "automatically";
 }
 
+export function outcomeLine(
+  outcome: { resolution: string; label: string; via: "discord" | "web" | "system"; resolvedAt: string },
+  now = Date.now(),
+): string {
+  if (outcome.resolution === "rescinded") return `Withdrawn by the corporation · ${relativeTime(outcome.resolvedAt, now)}`;
+  return `${outcome.label} ${viaLabel(outcome.via)} · ${relativeTime(outcome.resolvedAt, now)}`;
+}
+
 export function notificationHref(guildId: string, id: string): string {
   return `/app/${guildId}/notifications/${id}`;
 }

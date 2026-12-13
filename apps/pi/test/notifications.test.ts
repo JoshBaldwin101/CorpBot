@@ -344,6 +344,172 @@ describe("job offers", () => {
     if (status === "accepted") expect(membership(app, company.companyId, USER_B)?.wage).toBe(9);
     else expect(membership(app, company.companyId, USER_B)).toBeUndefined();
   });
+
+  it("lets the chief executive rescind an offer and send another one", () => {
+    const app = open();
+    const company = found(app);
+    const sent = offer(app, company.name, 11, "rescind");
+    const ceo = app.services.companies.detail(GUILD_A, company.companyId, USER_A);
+    expect(ceo.pendingOffers).toEqual([
+      expect.objectContaining({
+        id: sent.offerId,
+        recipientUserId: USER_B,
+        name: "bea",
+        wage: 11,
+        expiresAt: sent.expiresAt,
+        avatar: null,
+      }),
+    ]);
+    expect(app.services.companies.detail(GUILD_A, company.companyId, USER_B).pendingOffers).toEqual([]);
+    expect(app.services.companies.detail(GUILD_A, company.companyId, USER_C).pendingOffers).toEqual([]);
+
+    const missing = "o0123456789abcdef01234567";
+    expect(() =>
+      app.services.jobOffers.rescind({ guildId: GUILD_A, actorUserId: USER_B, companyId: company.companyId, offerId: sent.offerId }),
+    ).toThrow(/chief executive/);
+    expect(() =>
+      app.services.jobOffers.rescind({ guildId: GUILD_A, actorUserId: USER_B, companyId: company.companyId, offerId: missing }),
+    ).toThrow(/chief executive/);
+    expect(() =>
+      app.services.jobOffers.rescind({ guildId: GUILD_A, actorUserId: USER_A, companyId: company.companyId, offerId: missing }),
+    ).toThrow(/not in this server/);
+    const other = found(app, "Other Co");
+    const otherOffer = offer(app, other.name, 2, "other-offer");
+    expect(() =>
+      app.services.jobOffers.rescind({ guildId: GUILD_A, actorUserId: USER_A, companyId: company.companyId, offerId: otherOffer.offerId }),
+    ).toThrow(/not in this server/);
+    expect(offerRow(app, otherOffer.offerId).status).toBe("pending");
+
+    const rescinded = app.services.jobOffers.rescind({
+      guildId: GUILD_A,
+      actorUserId: USER_A,
+      companyId: company.companyId,
+      offerId: sent.offerId,
+    });
+    expect(rescinded).toEqual({ offerId: sent.offerId, companyId: company.companyId, recipientUserId: USER_B });
+    expect(offerRow(app, sent.offerId).status).toBe("rescinded");
+    expect(app.services.companies.detail(GUILD_A, company.companyId, USER_A).pendingOffers).toEqual([]);
+    const row = app.sqlite
+      .prepare("SELECT resolution, resolved_via, state_revision, summary, payload_json FROM notifications WHERE guild_id = ? AND id = ?")
+      .get(GUILD_A, sent.notificationId) as {
+      resolution: string;
+      resolved_via: string;
+      state_revision: number;
+      summary: string;
+      payload_json: string;
+    };
+    expect(row).toMatchObject({
+      resolution: "rescinded",
+      resolved_via: "web",
+      summary: "Ada Co withdrew this job offer.",
+    });
+    expect(row.state_revision).toBe(2);
+    expect(JSON.parse(row.payload_json).body).toBe("Ada Co withdrew this job offer.");
+    const view = app.services.notifications.get(GUILD_A, USER_B, sent.notificationId);
+    expect(view.outcome).toMatchObject({ resolution: "rescinded", label: "Rescinded", via: "web" });
+    expect(view.actions).toEqual([]);
+    const rendered = renderNotificationDm(view, { origin: "http://localhost:5173", guildName: "Alpha" });
+    expect(rendered.embeds[0]?.description).toBe("Rescinded. Ada Co withdrew this job offer.");
+    expect(JSON.stringify(rendered.components)).not.toContain("ntf:accept");
+    expect(JSON.stringify(rendered.components)).not.toContain("ntf:decline");
+
+    const notice = app.services.notifications.list({ guildId: GUILD_A, userId: USER_B, filter: "informational" }).notifications[0];
+    expect(notice).toMatchObject({
+      kind: "job_offer_outcome",
+      title: "Job offer withdrawn",
+      summary: "Ada Co has withdrawn its job offer.",
+      interactive: false,
+    });
+    expect(notice?.body).toBe("Ada Co has withdrawn its job offer. No response is needed.");
+    expect(notice?.details.map((detail) => detail.label)).toEqual(["Corporation", "Daily wage"]);
+    expect(
+      (
+        app.sqlite.prepare("SELECT COUNT(*) AS count FROM notifications WHERE guild_id = ? AND dedupe_key = ?").get(GUILD_A, `job_offer_rescinded:${sent.offerId}`) as {
+          count: number;
+        }
+      ).count,
+    ).toBe(1);
+    expect(() =>
+      app.services.jobOffers.rescind({ guildId: GUILD_A, actorUserId: USER_A, companyId: company.companyId, offerId: sent.offerId }),
+    ).toThrow(/no longer open/);
+    expect(
+      (
+        app.sqlite.prepare("SELECT COUNT(*) AS count FROM notifications WHERE guild_id = ? AND dedupe_key = ?").get(GUILD_A, `job_offer_rescinded:${sent.offerId}`) as {
+          count: number;
+        }
+      ).count,
+    ).toBe(1);
+    expect(() => app.services.notifications.respond({ guildId: GUILD_A, userId: USER_B, id: sent.notificationId, action: "accept", via: "web" })).toThrow(
+      /already rescinded/,
+    );
+    expect(() => app.services.notifications.respond({ guildId: GUILD_A, userId: USER_B, id: sent.notificationId, action: "decline", via: "discord" })).toThrow(
+      /already rescinded/,
+    );
+    expect(membership(app, company.companyId, USER_B)).toBeUndefined();
+    expect(outcomes(app)).toHaveLength(0);
+
+    app.sqlite.prepare("UPDATE notifications SET expires_at = ? WHERE guild_id = ? AND id = ?").run("2000-01-01T00:00:00.000Z", GUILD_A, sent.notificationId);
+    expect(app.services.notifications.expireDue()).toBe(0);
+    expect(offerRow(app, sent.offerId).status).toBe("rescinded");
+    expect(outcomes(app)).toHaveLength(0);
+
+    const again = offer(app, company.name, 11, "rescind-again");
+    expect(again.offerId).not.toBe(sent.offerId);
+    expect(app.services.companies.detail(GUILD_A, company.companyId, USER_A).pendingOffers.map((item) => item.id)).toEqual([again.offerId]);
+  });
+
+  it("refuses to rescind an offer that was accepted, declined, or has expired", () => {
+    const app = open();
+    const company = found(app);
+    const accepted = offer(app, company.name, 4, "accepted");
+    app.services.notifications.respond({ guildId: GUILD_A, userId: USER_B, id: accepted.notificationId, action: "accept", via: "web" });
+    expect(() =>
+      app.services.jobOffers.rescind({ guildId: GUILD_A, actorUserId: USER_A, companyId: company.companyId, offerId: accepted.offerId }),
+    ).toThrow(/no longer open/);
+    expect(membership(app, company.companyId, USER_B)?.wage).toBe(4);
+
+    const declined = offer(app, company.name, 5, "declined", person(USER_C, "cy"));
+    app.services.notifications.respond({ guildId: GUILD_A, userId: USER_C, id: declined.notificationId, action: "decline", via: "web" });
+    expect(() =>
+      app.services.jobOffers.rescind({ guildId: GUILD_A, actorUserId: USER_A, companyId: company.companyId, offerId: declined.offerId }),
+    ).toThrow(/no longer open/);
+
+    const aging = offer(app, company.name, 6, "aging-rescind", person("200000000000000004", "dee"));
+    const past = "2000-01-01T00:00:00.000Z";
+    app.sqlite.prepare("UPDATE job_offers SET expires_at = ? WHERE guild_id = ? AND id = ?").run(past, GUILD_A, aging.offerId);
+    app.sqlite.prepare("UPDATE notifications SET expires_at = ? WHERE guild_id = ? AND id = ?").run(past, GUILD_A, aging.notificationId);
+    expect(() =>
+      app.services.jobOffers.rescind({ guildId: GUILD_A, actorUserId: USER_A, companyId: company.companyId, offerId: aging.offerId }),
+    ).toThrow(/expired/);
+    expect(offerRow(app, aging.offerId).status).toBe("pending");
+    expect(app.services.notifications.expireDue()).toBeGreaterThan(0);
+    expect(offerRow(app, aging.offerId).status).toBe("expired");
+    expect(() =>
+      app.services.jobOffers.rescind({ guildId: GUILD_A, actorUserId: USER_A, companyId: company.companyId, offerId: aging.offerId }),
+    ).toThrow(/no longer open/);
+    expect(app.services.companies.detail(GUILD_A, company.companyId, USER_A).pendingOffers).toEqual([]);
+  });
+
+  it("lets only one of a simultaneous accept and rescind win", async () => {
+    const app = open();
+    const company = found(app);
+    const sent = offer(app, company.name, 9, "rescind-race");
+    const results = await Promise.all([
+      race(app.dbPath, sent.notificationId, "accept"),
+      rescindRace(app.dbPath, company.companyId, sent.offerId),
+    ]);
+    expect(results.filter((result) => result.ok)).toHaveLength(1);
+    expect(results.filter((result) => !result.ok).every((result) => result.status === 409)).toBe(true);
+    const status = offerRow(app, sent.offerId).status;
+    const joined = membership(app, company.companyId, USER_B);
+    expect(status === "accepted" || status === "rescinded").toBe(true);
+    expect(Boolean(joined)).toBe(status === "accepted");
+    const resolution = (
+      app.sqlite.prepare("SELECT resolution FROM notifications WHERE guild_id = ? AND id = ?").get(GUILD_A, sent.notificationId) as { resolution: string }
+    ).resolution;
+    expect(resolution).toBe(status);
+    if (status === "accepted") expect(joined?.wage).toBe(9);
+  });
 });
 
 describe("notification commands and api", () => {
@@ -430,7 +596,73 @@ describe("notification commands and api", () => {
     expect((await server.inject({ method: "GET", url: `/v1/guilds/${GUILD_A}/notifications/summary`, headers })).json().unreadCount).toBe(0);
     await server.close();
   });
+
+  it("rescinds an offer only for the chief executive and wakes delivery", async () => {
+    const app = open();
+    const company = found(app);
+    const sent = offer(app, company.name, 7, "http-rescind");
+    const expiresAt = new Date(Date.now() + 60_000).toISOString();
+    const guilds = [{ id: GUILD_A, name: "Alpha", icon: null, owner: false, permissions: "0" }];
+    const ceoHash = createHash("sha256").update("ceo-rescind").digest("hex");
+    const memberHash = createHash("sha256").update("member-rescind").digest("hex");
+    app.services.sessions.create({ tokenHash: ceoHash, userId: USER_A, username: "ada", globalName: "Ada", expiresAt, guilds });
+    app.services.sessions.create({ tokenHash: memberHash, userId: USER_B, username: "bea", globalName: "Bea", expiresAt, guilds });
+    let queued = 0;
+    const server = buildServer({
+      services: app.services,
+      sqlite: app.sqlite,
+      internalToken: "pi-test-token",
+      resolveAdmin: async () => false,
+      onNotificationQueued() {
+        queued += 1;
+      },
+    });
+    const ceo = { authorization: "Bearer pi-test-token", "x-session-hash": ceoHash };
+    const member = { authorization: "Bearer pi-test-token", "x-session-hash": memberHash };
+    const url = `/v1/guilds/${GUILD_A}/corporations/${company.companyId}/offers/${sent.offerId}/rescind`;
+    expect((await server.inject({ method: "POST", url, headers: member, payload: {} })).statusCode).toBe(403);
+    expect(
+      (
+        await server.inject({
+          method: "POST",
+          url: `/v1/guilds/${GUILD_A}/corporations/${company.companyId}/offers/o0123456789abcdef01234567/rescind`,
+          headers: ceo,
+          payload: {},
+        })
+      ).statusCode,
+    ).toBe(404);
+    const rescinded = await server.inject({ method: "POST", url, headers: ceo, payload: {} });
+    expect(rescinded.statusCode).toBe(200);
+    expect(rescinded.json()).toEqual({ offerId: sent.offerId, companyId: company.companyId, recipientUserId: USER_B });
+    expect(queued).toBe(1);
+    expect(offerRow(app, sent.offerId).status).toBe("rescinded");
+    expect((await server.inject({ method: "POST", url, headers: ceo, payload: {} })).statusCode).toBe(409);
+    const detail = await server.inject({ method: "GET", url: `/v1/guilds/${GUILD_A}/corporations/${company.companyId}`, headers: ceo });
+    expect(detail.json().pendingOffers).toEqual([]);
+    const hidden = await server.inject({ method: "GET", url: `/v1/guilds/${GUILD_A}/corporations/${company.companyId}`, headers: member });
+    expect(hidden.json().pendingOffers).toEqual([]);
+    await server.close();
+  });
 });
+
+function rescindRace(dbPath: string, companyId: string, offerId: string): Promise<{ ok: boolean; status?: number }> {
+  return new Promise((resolve, reject) => {
+    let message: { ok: boolean; status?: number } | undefined;
+    const child = fork(fileURLToPath(new URL("./offer-race-worker.ts", import.meta.url)), [], {
+      execArgv: ["--import", "tsx"],
+      stdio: ["inherit", "inherit", "inherit", "ipc"],
+    });
+    child.on("message", (value: { ok: boolean; status?: number }) => {
+      message = value;
+    });
+    child.on("error", reject);
+    child.on("exit", (code) => {
+      if (!message) reject(new Error(`worker exited ${code} without a result`));
+      else resolve(message);
+    });
+    child.send({ dbPath, guildId: GUILD_A, mode: "rescind", actorUserId: USER_A, companyId, offerId });
+  });
+}
 
 function race(dbPath: string, notificationId: string, action: "accept" | "decline"): Promise<{ ok: boolean; status?: number }> {
   return new Promise((resolve, reject) => {

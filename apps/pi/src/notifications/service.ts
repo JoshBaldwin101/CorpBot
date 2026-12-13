@@ -150,6 +150,29 @@ export function createNotifications(sqlite: SqliteDatabase, universe: UniverseDo
     return updated.changes === 1;
   }
 
+  function resolve(input: {
+    guildId: string;
+    id: string;
+    resolution: string;
+    via: ResolvedVia;
+    summary?: string;
+    body?: string;
+    now: string;
+  }): boolean {
+    return withImmediate(sqlite, () => {
+      if (!stamp(input.guildId, input.id, input.resolution, input.via, input.now)) return false;
+      if (input.summary === undefined && input.body === undefined) return true;
+      const row = load(input.guildId, input.id);
+      if (!row) return true;
+      const payload = parsePayload(row.payload_json);
+      if (input.body !== undefined) payload.body = input.body;
+      sqlite
+        .prepare("UPDATE notifications SET summary = ?, payload_json = ? WHERE guild_id = ? AND id = ?")
+        .run(input.summary ?? row.summary, JSON.stringify(payload), input.guildId, input.id);
+      return true;
+    });
+  }
+
   function expireRow(row: NotificationRow, now: string): boolean {
     const current = load(row.guild_id, row.id);
     if (!current || current.resolution) return false;
@@ -399,6 +422,7 @@ export function createNotifications(sqlite: SqliteDatabase, universe: UniverseDo
     get,
     markRead,
     respond,
+    resolve,
     expireDue,
     expireVisible,
     noteRendered,
