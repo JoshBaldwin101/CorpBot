@@ -112,7 +112,7 @@ describe("registered command shapes", () => {
       "create",
       "info",
       "leave",
-      "offer",
+      "offer-employment",
       "members",
       "profile-edit",
       "profile-remove-logo",

@@ -293,13 +293,13 @@ describe("notification commands and api", () => {
     const corporation = commandDefinitions.find((command) => command.name === "corporation") as {
       options?: { name: string; options?: { name: string; min_value?: number; max_value?: number; required?: boolean }[] }[];
     };
-    const wage = corporation.options?.find((option) => option.name === "offer")?.options?.find((option) => option.name === "wage");
+    const wage = corporation.options?.find((option) => option.name === "offer-employment")?.options?.find((option) => option.name === "wage");
     expect(wage).toMatchObject({ required: true, min_value: 0, max_value: MAX_MONEY });
     const app = open();
     const company = found(app);
     const reply = executeCommand(app.services, {
       name: "corporation",
-      subcommand: "offer",
+      subcommand: "offer-employment",
       guildId: GUILD_A,
       user: person(USER_A, "ada"),
       options: { corporation: company.companyId, wage: 0, user: person(USER_B, "bea") },

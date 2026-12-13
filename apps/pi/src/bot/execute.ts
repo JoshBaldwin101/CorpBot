@@ -84,7 +84,7 @@ function dispatch(services: Services, call: SlashCall): DispatchBody {
   if (call.name === "work" || call.name === "w") return { content: runWork(services, call, call.guildId) };
   if (call.name === "balance" || call.name === "bal") return { content: runBalance(services, call, call.guildId) };
   if (call.name === "pay") return runPay(services, call, call.guildId);
-  if (call.name === "corporation" && call.subcommand === "offer") return runOffer(services, call, call.guildId);
+  if (call.name === "corporation" && call.subcommand === "offer-employment") return runOffer(services, call, call.guildId);
   if (call.name === "corporation") return { content: runCorporation(services, call, call.guildId) };
   if (call.name === "setup") return { content: `Configure this server at ${call.origin}/app/${call.guildId}/settings` };
   if (call.name === "status") return { content: "CorpBot is online. The ledger for this server is available." };

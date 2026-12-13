@@ -213,7 +213,7 @@ export function corporationSuggestScope(subcommand: string | null): CorporationS
       return "all";
     case "leave":
       return "member";
-    case "offer":
+    case "offer-employment":
       return "ceo";
     case "profile-edit":
     case "profile-remove-logo":
