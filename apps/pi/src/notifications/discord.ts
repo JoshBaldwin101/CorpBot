@@ -1,4 +1,4 @@
-import type { NotificationView } from "@corpbot/shared";
+import { snowflakeSchema, type NotificationView } from "@corpbot/shared";
 import {
   ActionRowBuilder,
   ButtonBuilder,
@@ -52,6 +52,7 @@ function fieldValue(detail: NotificationView["details"][number]): string {
     const unix = Math.floor(Date.parse(detail.value) / 1000);
     if (!Number.isNaN(unix)) return `<t:${unix}:F> (<t:${unix}:R>)`;
   }
+  if (detail.type === "user" && snowflakeSchema.safeParse(detail.value).success) return `<@${detail.value}>`;
   return detail.display;
 }
 

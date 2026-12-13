@@ -122,6 +122,9 @@ describe("job offers", () => {
     const rendered = renderNotificationDm(view, { origin: "http://localhost:5173", guildName: "Alpha" });
     const wage = rendered.embeds[0]?.fields?.find((field) => field.name === "Daily wage");
     expect(wage?.value).toBe("0 CR");
+    expect(view.details.find((detail) => detail.label === "Offered by")?.display).toBe("ada");
+    const offeredBy = rendered.embeds[0]?.fields?.find((field) => field.name === "Offered by");
+    expect(offeredBy?.value).toBe(`<@${USER_A}>`);
     const accepted = app.services.notifications.respond({ guildId: GUILD_A, userId: USER_B, id: sent.notificationId, action: "accept", via: "web" });
     expect(accepted.outcome?.resolution).toBe("accepted");
     expect(accepted.readAt).toBeNull();
