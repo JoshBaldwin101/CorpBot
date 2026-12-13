@@ -458,7 +458,7 @@ Use Zod validation at boundaries, standard JSON error shape with safe codes, and
 - Bot can ask for the server permissions it needs; do not build around minimizing invite permissions. Confirm Discord's current install and privileged intent requirements; human can grant these.
 - Determine current guild admin authorization using trusted Discord data: owner, `Administrator`, `Manage Guild`. Do not confuse a Discord OAuth login with authorization to alter every installed guild. Recheck critical operations; revoke access when role changes or a guild is removed.
 - Company CEO authorization does not equal guild administrator authorization; one does not automatically imply the other.
-- Only operate on guild events/interactions; DMs may provide a brief explanation and website link, without creating a shared wallet.
+- Guild commands and money movement stay in the server. Direct messages deliver personal notifications (job offers and their outcomes) plus a link to the same notification on the website. A DM must not create a wallet by itself; failed DM delivery leaves the notification available on the website. The ledger remains authoritative if a Discord message cannot be updated.
 - When bot loses access to a guild, preserve state securely and handle `guildDelete`/rejoin without deletion.
 
 ### 7.3 Pi lifecycle and recovery

@@ -1,3 +1,4 @@
+import { MAX_MONEY } from "@corpbot/shared";
 import { SlashCommandBuilder, type SlashCommandStringOption } from "discord.js";
 
 function corporationOption(option: SlashCommandStringOption): SlashCommandStringOption {
@@ -44,6 +45,16 @@ const corporation = new SlashCommandBuilder()
       .setName("leave")
       .setDescription("Leave a corporation. The chief executive cannot leave.")
       .addStringOption(corporationOption),
+  )
+  .addSubcommand((sub) =>
+    sub
+      .setName("offer")
+      .setDescription("Chief executive: offer someone a job at a daily wage.")
+      .addStringOption(corporationOption)
+      .addUserOption((option) => option.setName("user").setDescription("Person receiving the offer").setRequired(true))
+      .addIntegerOption((option) =>
+        option.setName("wage").setDescription("Daily wage. Zero is allowed.").setRequired(true).setMinValue(0).setMaxValue(MAX_MONEY),
+      ),
   )
   .addSubcommand((sub) =>
     sub

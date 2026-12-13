@@ -12,10 +12,12 @@ import {
   type Guild,
 } from "discord.js";
 import type { Services } from "../domains/services.js";
+import { AppError } from "../errors.js";
 import type { DiscordProfile, GuildNickname } from "../domains/universe.js";
 import { readDiscordAttachment } from "./attachments.js";
 import { executeCommand, executePrefix, parsePrefix, type PersonRef } from "./execute.js";
-import { confirmRow, parseConfirmId, parsePayIntentId, payConfirmRow, renderFoundingPreview } from "./preview.js";
+import { renderNotificationDm } from "../notifications/discord.js";
+import { confirmRow, parseConfirmId, parseNotificationAction, parsePayIntentId, payConfirmRow, renderFoundingPreview } from "./preview.js";
 import { QuoteChangedError, type CorporationSuggestScope } from "../domains/companies.js";
 import { SELF_EMPLOYMENT_NAME, SELF_EMPLOYMENT_VALUE } from "../domains/economy.js";
 import { PAY_FROM_WALLET_NAME, PAY_FROM_WALLET_VALUE } from "../domains/payments.js";
@@ -102,6 +104,7 @@ export async function startBot(input: {
   services: Services;
   onGuildReady?: (guildId: string) => void;
   onPublicationQueued?: () => void;
+  onNotificationQueued?: () => void;
 }): Promise<DiscordClient> {
   try {
     return await launch(input, input.messageContent);
@@ -113,7 +116,14 @@ export async function startBot(input: {
 }
 
 async function launch(
-  input: { token: string; origin: string; services: Services; onGuildReady?: (guildId: string) => void; onPublicationQueued?: () => void },
+  input: {
+    token: string;
+    origin: string;
+    services: Services;
+    onGuildReady?: (guildId: string) => void;
+    onPublicationQueued?: () => void;
+    onNotificationQueued?: () => void;
+  },
   messageContent: boolean,
 ): Promise<DiscordClient> {
   const client = new Client({
@@ -121,7 +131,7 @@ async function launch(
     partials: [Partials.Channel],
     allowedMentions: { parse: [] },
   });
-  wireBot(client, input.services, input.origin, input.onGuildReady, input.onPublicationQueued);
+  wireBot(client, input.services, input.origin, input.onGuildReady, input.onPublicationQueued, input.onNotificationQueued);
   await client.login(input.token);
   return client;
 }
@@ -132,6 +142,7 @@ export function wireBot(
   origin: string,
   onGuildReady?: (guildId: string) => void,
   onPublicationQueued?: () => void,
+  onNotificationQueued?: () => void,
 ): void {
   client.once("ready", () => {
     for (const guild of client.guilds.cache.values()) {
@@ -148,7 +159,7 @@ export function wireBot(
   });
   client.on("interactionCreate", (interaction) => {
     if (interaction.isButton()) {
-      void replyToButton(interaction, services, origin);
+      void replyToButton(interaction, services, origin, onNotificationQueued);
       return;
     }
     if (interaction.isAutocomplete()) {
@@ -156,7 +167,7 @@ export function wireBot(
       return;
     }
     if (!interaction.isChatInputCommand()) return;
-    void replyToSlash(interaction, services, origin, onPublicationQueued);
+    void replyToSlash(interaction, services, origin, onPublicationQueued, onNotificationQueued);
   });
   client.on("messageCreate", (message) => {
     if (message.author.bot) return;
@@ -204,6 +215,8 @@ export function corporationSuggestScope(subcommand: string | null): CorporationS
       return "join";
     case "leave":
       return "member";
+    case "offer":
+      return "ceo";
     case "profile-edit":
     case "profile-remove-logo":
     case "profile-publish":
@@ -264,6 +277,7 @@ async function replyToSlash(
   services: Services,
   origin: string,
   onPublicationQueued?: () => void,
+  onNotificationQueued?: () => void,
 ): Promise<void> {
   rememberSeenUser(services, interaction.user);
   if (interaction.commandName === "company") {
@@ -302,6 +316,7 @@ async function replyToSlash(
       employer: interaction.options.getString("employer") ?? undefined,
       memo: interaction.options.getString("memo") ?? undefined,
       amount: interaction.options.getInteger("amount") ?? undefined,
+      wage: interaction.options.getInteger("wage") ?? undefined,
       page: interaction.options.getInteger("page") ?? undefined,
       user: user ? { userId: user.id, username: user.username, globalName: user.globalName, isBot: user.bot } : undefined,
     },
@@ -309,6 +324,7 @@ async function replyToSlash(
     origin,
   });
   if (sub === "profile-publish" && !reply.ephemeral) onPublicationQueued?.();
+  if (reply.queuedNotification) onNotificationQueued?.();
   await interaction.reply({
     content: reply.content,
     flags: reply.ephemeral ? MessageFlags.Ephemeral : undefined,
@@ -357,8 +373,18 @@ async function editProfile(interaction: ChatInputCommandInteraction, services: S
   await interaction.editReply({ content: `${updated.name} is updated. The forum listing follows the current chief executive.` });
 }
 
-async function replyToButton(interaction: ButtonInteraction, services: Services, origin: string): Promise<void> {
+async function replyToButton(
+  interaction: ButtonInteraction,
+  services: Services,
+  origin: string,
+  onNotificationQueued?: () => void,
+): Promise<void> {
   rememberSeenUser(services, interaction.user);
+  const notification = parseNotificationAction(interaction.customId);
+  if (notification) {
+    await replyToNotification(interaction, services, origin, notification, onNotificationQueued);
+    return;
+  }
   const payment = parsePayIntentId(interaction.customId);
   if (payment) {
     await replyToPayment(interaction, services, payment);
@@ -403,6 +429,44 @@ async function replyToButton(interaction: ButtonInteraction, services: Services,
     }
     const message = error instanceof Error ? error.message : "Nothing was charged.";
     await interaction.reply({ content: message, flags: MessageFlags.Ephemeral });
+  }
+}
+
+async function replyToNotification(
+  interaction: ButtonInteraction,
+  services: Services,
+  origin: string,
+  notification: { action: "accept" | "decline"; guildId: string; notificationId: string },
+  onNotificationQueued?: () => void,
+): Promise<void> {
+  const guildName = services.universe.getGuild(notification.guildId)?.name || "Server";
+  try {
+    const view = services.notifications.respond({
+      guildId: notification.guildId,
+      userId: interaction.user.id,
+      id: notification.notificationId,
+      action: notification.action,
+      via: "discord",
+    });
+    const rendered = renderNotificationDm(view, { origin, guildName });
+    await interaction.update({ embeds: rendered.embeds, components: rendered.components, allowedMentions: { parse: [] } });
+    services.notifications.noteRendered(notification.guildId, interaction.message.id, view.stateRevision);
+    onNotificationQueued?.();
+  } catch (error) {
+    if (error instanceof AppError && error.status === 409) {
+      try {
+        const view = services.notifications.get(notification.guildId, interaction.user.id, notification.notificationId);
+        const rendered = renderNotificationDm(view, { origin, guildName });
+        await interaction.update({ embeds: rendered.embeds, components: rendered.components, allowedMentions: { parse: [] } });
+        services.notifications.noteRendered(notification.guildId, interaction.message.id, view.stateRevision);
+      } catch {
+        await interaction.reply({ content: error.message, flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
+      }
+      onNotificationQueued?.();
+      return;
+    }
+    const message = error instanceof Error ? error.message : "That offer could not be updated.";
+    await interaction.reply({ content: message, flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
   }
 }
 

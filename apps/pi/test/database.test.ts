@@ -33,6 +33,7 @@ describe("sqlite", () => {
       "0008_member_cap.sql",
       "0009_corporate_revenue.sql",
       "0010_payroll.sql",
+      "0011_notifications.sql",
     ]);
     expect(second).toEqual([]);
     sqlite

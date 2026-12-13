@@ -31,7 +31,7 @@ The left column answers a personal money question. The right column answers a pe
 | Main, lower left | Change breakdown with aligned signed amounts | Explain the selected period using actual causes. |
 | Right column | Your corporations | Each row opens the corporation detail view. |
 
-A future urgent event can appear inline adjacent to its corporation once an actionable event and destination exist. Routine transactions belong in the change breakdown or existing history. Do not reserve a permanent notification panel.
+Routine transactions belong in the change breakdown or existing history. Personal notifications use the header bell and the Notifications page, which supersede the earlier rule against a permanent notification panel. A future urgent event can still appear inline next to its corporation when that event has its own destination.
 
 ### 4. Visual implementation contract
 

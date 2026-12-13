@@ -38,6 +38,12 @@ export function parsePayIntentId(customId: string): { action: "confirm" | "cance
   return { action: match[1] === "ok" ? "confirm" : "cancel", intentId: match[2] };
 }
 
+export function parseNotificationAction(customId: string): { action: "accept" | "decline"; guildId: string; notificationId: string } | null {
+  const match = customId.match(/^ntf:(accept|decline):([0-9]{17,20}):(n[0-9a-f]{24})$/);
+  if (!match?.[1] || !match[2] || !match[3]) return null;
+  return { action: match[1] === "accept" ? "accept" : "decline", guildId: match[2], notificationId: match[3] };
+}
+
 export function parseConfirmId(customId: string): { action: "confirm" | "cancel"; draftId: string; quoteHash: string } | null {
   const cancel = customId.match(/^corp:no:([A-Za-z0-9]+)$/);
   if (cancel?.[1]) return { action: "cancel", draftId: cancel[1], quoteHash: "" };

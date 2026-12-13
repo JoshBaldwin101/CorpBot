@@ -3,8 +3,10 @@ import type { SqliteDatabase } from "../db/connection.js";
 import { AppError } from "../errors.js";
 import { createCompanies } from "./companies.js";
 import { createEconomy } from "./economy.js";
+import { createJobOffers } from "./jobOffers.js";
 import { createPayments } from "./payments.js";
 import { createPayroll } from "./payroll.js";
+import { createNotifications } from "../notifications/service.js";
 import { createSessions, type SessionView } from "./sessions.js";
 import { createUniverse } from "./universe.js";
 
@@ -15,6 +17,10 @@ export function createServices(sqlite: SqliteDatabase) {
   const payments = createPayments(sqlite, universe);
   const payroll = createPayroll(sqlite);
   const sessions = createSessions(sqlite, universe);
+  const notifications = createNotifications(sqlite, universe);
+  const jobOffers = createJobOffers(sqlite, universe, notifications);
+  notifications.register("job_offer", jobOffers.kind);
+  notifications.register("job_offer_outcome", jobOffers.outcomeKind);
 
   function requireKnownGuild(session: SessionView, guildId: string) {
     const known = session.guilds.find((guild) => guild.id === guildId);
@@ -38,6 +44,8 @@ export function createServices(sqlite: SqliteDatabase) {
     payments,
     payroll,
     sessions,
+    notifications,
+    jobOffers,
     overview(session: SessionView, guildId: string) {
       const known = requireKnownGuild(session, guildId);
       const guild = universe.getGuild(guildId);

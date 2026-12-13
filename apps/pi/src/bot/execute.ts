@@ -1,4 +1,4 @@
-import { formatCorporateEfficiency, formatDuration } from "@corpbot/shared";
+import { formatCorporateEfficiency, formatDuration, formatMoney, moneyUnitFor } from "@corpbot/shared";
 import { AppError } from "../errors.js";
 import type { Services } from "../domains/services.js";
 
@@ -53,14 +53,19 @@ export function helpText(): string {
   return "Type / in the chat box to see everything CorpBot can do. Pay a member or a corporation with /pay.";
 }
 
-export type SlashReply = { content: string; ephemeral: boolean; confirmIntentId?: string };
+export type SlashReply = { content: string; ephemeral: boolean; confirmIntentId?: string; queuedNotification?: boolean };
 
-type DispatchBody = { content: string; ephemeral?: boolean; confirmIntentId?: string };
+type DispatchBody = { content: string; ephemeral?: boolean; confirmIntentId?: string; queuedNotification?: boolean };
 
 export function executeCommand(services: Services, call: SlashCall): SlashReply {
   try {
     const result = dispatch(services, call);
-    return { content: result.content, ephemeral: result.ephemeral ?? false, confirmIntentId: result.confirmIntentId };
+    return {
+      content: result.content,
+      ephemeral: result.ephemeral ?? false,
+      confirmIntentId: result.confirmIntentId,
+      queuedNotification: result.queuedNotification,
+    };
   } catch (error) {
     if (error instanceof AppError) return { content: error.message, ephemeral: true };
     throw error;
@@ -79,6 +84,7 @@ function dispatch(services: Services, call: SlashCall): DispatchBody {
   if (call.name === "work" || call.name === "w") return { content: runWork(services, call, call.guildId) };
   if (call.name === "balance" || call.name === "bal") return { content: runBalance(services, call, call.guildId) };
   if (call.name === "pay") return runPay(services, call, call.guildId);
+  if (call.name === "corporation" && call.subcommand === "offer") return runOffer(services, call, call.guildId);
   if (call.name === "corporation") return { content: runCorporation(services, call, call.guildId) };
   if (call.name === "setup") return { content: `Configure this server at ${call.origin}/app/${call.guildId}/settings` };
   if (call.name === "status") return { content: "CorpBot is online. The ledger for this server is available." };
@@ -143,6 +149,31 @@ function runPay(services: Services, call: SlashCall, guildId: string): DispatchB
   if (outcome.kind === "preview") return { content: outcome.content, ephemeral: true, confirmIntentId: outcome.intentId };
   if (outcome.kind === "closed") return { content: outcome.content, ephemeral: true };
   return { content: outcome.content };
+}
+
+function runOffer(services: Services, call: SlashCall, guildId: string): DispatchBody {
+  const company = typeof call.options.corporation === "string" ? call.options.corporation : "";
+  const wage = call.options.wage;
+  const recipient = isPerson(call.options.user) ? call.options.user : undefined;
+  if (!company) throw new AppError("INVALID", "Name the corporation.", 422);
+  if (typeof wage !== "number") throw new AppError("INVALID", "Name a daily wage.", 422);
+  if (!recipient) throw new AppError("INVALID", "Name the person you are hiring.", 422);
+  const sent = services.jobOffers.send({
+    guildId,
+    actor: call.user,
+    company,
+    recipient,
+    wage,
+    idempotencyKey: call.idempotencyKey,
+  });
+  const settings = services.universe.getSettings(guildId);
+  const amount = formatMoney(sent.wage, moneyUnitFor(settings.currencyName, settings.currencySymbol), settings.currencySymbol);
+  const name = recipient.globalName || recipient.username;
+  return {
+    content: `Offered ${name} ${amount} a day at ${sent.name}. The offer expires in 7 days.`,
+    ephemeral: true,
+    queuedNotification: true,
+  };
 }
 
 function runCorporation(services: Services, call: SlashCall, guildId: string): string {

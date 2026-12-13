@@ -1,7 +1,8 @@
-import { isOverviewRange } from "@corpbot/shared";
+import { decodeNotificationCursor, isNotificationFilter, isOverviewRange } from "@corpbot/shared";
 
 const GUILD = "[0-9]{17,20}";
 const COMPANY = "c[0-9a-f]{24}";
+const NOTIFICATION = "n[0-9a-f]{24}";
 
 const routes: { method: string; pattern: RegExp }[] = [
   { method: "GET", pattern: /^\/api\/health$/ },
@@ -25,6 +26,11 @@ const routes: { method: string; pattern: RegExp }[] = [
   { method: "GET", pattern: new RegExp(`^/api/guilds/${GUILD}/publications$`) },
   { method: "POST", pattern: new RegExp(`^/api/guilds/${GUILD}/corporations/${COMPANY}/publication$`) },
   { method: "GET", pattern: new RegExp(`^/api/guilds/${GUILD}/transactions$`) },
+  { method: "GET", pattern: new RegExp(`^/api/guilds/${GUILD}/notifications/summary$`) },
+  { method: "GET", pattern: new RegExp(`^/api/guilds/${GUILD}/notifications$`) },
+  { method: "GET", pattern: new RegExp(`^/api/guilds/${GUILD}/notifications/${NOTIFICATION}$`) },
+  { method: "POST", pattern: new RegExp(`^/api/guilds/${GUILD}/notifications/${NOTIFICATION}/read$`) },
+  { method: "POST", pattern: new RegExp(`^/api/guilds/${GUILD}/notifications/${NOTIFICATION}/respond$`) },
 ];
 
 export function normalizeApiPath(pathname: string): string {
@@ -43,6 +49,16 @@ export function toPiPath(pathname: string, search: URLSearchParams): string | nu
   if (pathname === "/api/health") return "/healthz";
   if (pathname === "/api/me") return "/v1/me";
   if (pathname === "/api/guilds") return "/v1/guilds";
+  const summary = pathname.match(new RegExp(`^/api/guilds/(${GUILD})/notifications/summary$`));
+  if (summary) return `/v1/guilds/${summary[1]}/notifications/summary`;
+  const notificationRead = pathname.match(new RegExp(`^/api/guilds/(${GUILD})/notifications/(${NOTIFICATION})/read$`));
+  if (notificationRead) return `/v1/guilds/${notificationRead[1]}/notifications/${notificationRead[2]}/read`;
+  const notificationRespond = pathname.match(new RegExp(`^/api/guilds/(${GUILD})/notifications/(${NOTIFICATION})/respond$`));
+  if (notificationRespond) return `/v1/guilds/${notificationRespond[1]}/notifications/${notificationRespond[2]}/respond`;
+  const notification = pathname.match(new RegExp(`^/api/guilds/(${GUILD})/notifications/(${NOTIFICATION})$`));
+  if (notification) return `/v1/guilds/${notification[1]}/notifications/${notification[2]}`;
+  const notificationList = pathname.match(new RegExp(`^/api/guilds/(${GUILD})/notifications$`));
+  if (notificationList) return notificationListPath(notificationList[1] ?? "", search);
   const history = pathname.match(new RegExp(`^/api/guilds/(${GUILD})/overview/history$`));
   if (history) {
     const range = search.get("range") ?? "";
@@ -70,6 +86,25 @@ export function toPiPath(pathname: string, search: URLSearchParams): string | nu
   const publication = pathname.match(new RegExp(`^/api/guilds/(${GUILD})/corporations/(${COMPANY})/publication$`));
   if (publication) return `/v1/guilds/${publication[1]}/corporations/${publication[2]}/publication`;
   return null;
+}
+
+function notificationListPath(guildId: string, search: URLSearchParams): string | null {
+  const filter = search.get("filter") ?? "all";
+  if (!isNotificationFilter(filter)) return null;
+  const parts = [`filter=${filter}`];
+  const limit = search.get("limit");
+  if (limit !== null) {
+    if (!/^[0-9]{1,2}$/.test(limit)) return null;
+    const size = Number(limit);
+    if (size < 1 || size > 50) return null;
+    parts.push(`limit=${size}`);
+  }
+  const cursor = search.get("cursor");
+  if (cursor !== null) {
+    if (!decodeNotificationCursor(cursor)) return null;
+    parts.push(`cursor=${encodeURIComponent(cursor)}`);
+  }
+  return `/v1/guilds/${guildId}/notifications?${parts.join("&")}`;
 }
 
 function searchParam(search: URLSearchParams, key: string): string {
@@ -103,6 +138,13 @@ export function wagePatch(input: unknown): { wage: number } | null {
   const wage = (input as { wage?: unknown }).wage;
   if (typeof wage !== "number" || !Number.isSafeInteger(wage) || wage < 0) return null;
   return { wage };
+}
+
+export function notificationResponse(input: unknown): { action: "accept" | "decline" } | null {
+  if (input === null || typeof input !== "object" || Array.isArray(input)) return null;
+  const action = (input as { action?: unknown }).action;
+  if (action !== "accept" && action !== "decline") return null;
+  return { action };
 }
 
 export function publicationAction(input: unknown): { action: "publish" | "retry" | "link"; threadId?: string; messageId?: string } | null {

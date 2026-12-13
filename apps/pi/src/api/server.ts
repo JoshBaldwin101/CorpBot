@@ -1,4 +1,4 @@
-import { discordAvatarHash, isOverviewRange, MAX_MONEY, snowflakeSchema } from "@corpbot/shared";
+import { discordAvatarHash, isNotificationFilter, isOverviewRange, MAX_MONEY, snowflakeSchema } from "@corpbot/shared";
 import Fastify, { type FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { SqliteDatabase } from "../db/connection.js";
@@ -34,6 +34,10 @@ const sessionBody = z.object({
 
 const settingsPatch = z.record(z.unknown());
 
+const notificationRespondBody = z.object({
+  action: z.enum(["accept", "decline"]),
+});
+
 const publicationBody = z.object({
   action: z.enum(["publish", "retry", "link"]),
   threadId: snowflakeSchema.optional(),
@@ -47,6 +51,7 @@ export type ServerDeps = {
   resolveAdmin: (guildId: string, userId: string) => Promise<boolean>;
   forums?: ForumAdapter;
   onPublicationQueued?: () => void;
+  onNotificationQueued?: () => void;
   botStatus?: () => "ready" | "connecting" | "offline";
   lookupUsers?: (userIds: string[]) => Promise<DiscordProfile[]>;
   lookupNicknames?: (guildId: string, userIds: string[]) => Promise<GuildNickname[]>;
@@ -119,6 +124,64 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     const range = (request.query as { range?: string }).range ?? "";
     if (!isOverviewRange(range)) throw new AppError("INVALID", "That range is not valid.", 422);
     return deps.services.overviewHistory(session, guildParam(request.params), range);
+  });
+
+  app.get("/v1/guilds/:guildId/notifications/summary", async (request) => {
+    const session = requireSession(deps, request.headers["x-session-hash"]);
+    const guildId = guildParam(request.params);
+    deps.services.overview(session, guildId);
+    const summary = deps.services.notifications.summary(guildId, session.userId);
+    deps.onNotificationQueued?.();
+    return summary;
+  });
+
+  app.get("/v1/guilds/:guildId/notifications", async (request) => {
+    const session = requireSession(deps, request.headers["x-session-hash"]);
+    const guildId = guildParam(request.params);
+    deps.services.overview(session, guildId);
+    const query = request.query as { filter?: unknown; limit?: unknown; cursor?: unknown };
+    const filter = typeof query.filter === "string" ? query.filter : "all";
+    if (!isNotificationFilter(filter)) throw new AppError("INVALID", "That notification filter is not available.", 422);
+    const limit = query.limit === undefined ? undefined : Number(query.limit);
+    if (limit !== undefined && (!Number.isInteger(limit) || limit < 1 || limit > 50)) {
+      throw new AppError("INVALID", "Ask for between 1 and 50 notifications.", 422);
+    }
+    const cursor = typeof query.cursor === "string" ? query.cursor : undefined;
+    const page = deps.services.notifications.list({ guildId, userId: session.userId, filter, limit, cursor });
+    deps.onNotificationQueued?.();
+    return page;
+  });
+
+  app.get("/v1/guilds/:guildId/notifications/:notificationId", async (request) => {
+    const session = requireSession(deps, request.headers["x-session-hash"]);
+    const guildId = guildParam(request.params);
+    deps.services.overview(session, guildId);
+    const view = deps.services.notifications.get(guildId, session.userId, notificationParam(request.params));
+    deps.onNotificationQueued?.();
+    return view;
+  });
+
+  app.post("/v1/guilds/:guildId/notifications/:notificationId/read", async (request) => {
+    const session = requireSession(deps, request.headers["x-session-hash"]);
+    const guildId = guildParam(request.params);
+    deps.services.overview(session, guildId);
+    return deps.services.notifications.markRead(guildId, session.userId, notificationParam(request.params));
+  });
+
+  app.post("/v1/guilds/:guildId/notifications/:notificationId/respond", async (request) => {
+    const session = requireSession(deps, request.headers["x-session-hash"]);
+    const guildId = guildParam(request.params);
+    deps.services.overview(session, guildId);
+    const body = parseBody(notificationRespondBody, request.body);
+    const view = deps.services.notifications.respond({
+      guildId,
+      userId: session.userId,
+      id: notificationParam(request.params),
+      action: body.action,
+      via: "web",
+    });
+    deps.onNotificationQueued?.();
+    return view;
   });
 
   app.get("/v1/guilds/:guildId/transactions", async (request) => {
@@ -398,6 +461,12 @@ function companyParam(params: unknown): string {
   const companyId = (params as { companyId?: string }).companyId ?? "";
   if (!/^c[0-9a-f]{24}$/.test(companyId)) throw new AppError("NOT_FOUND", "That corporation is not in this server.", 404);
   return companyId;
+}
+
+function notificationParam(params: unknown): string {
+  const id = (params as { notificationId?: string }).notificationId ?? "";
+  if (!/^n[0-9a-f]{24}$/.test(id)) throw new AppError("NOT_FOUND", "That notification is not in this server.", 404);
+  return id;
 }
 
 function memberParam(params: unknown): string {

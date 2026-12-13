@@ -8,6 +8,8 @@ import { migrate } from "./db/migrate.js";
 import { createServices } from "./domains/services.js";
 import { AppError } from "./errors.js";
 import { createDiscordForums } from "./publish/discord-forum.js";
+import { createDeliveryWorker, type DeliveryWorker } from "./notifications/delivery.js";
+import { createDiscordTransport } from "./notifications/discord-transport.js";
 import { createPublisher, type Publisher } from "./publish/worker.js";
 import type { ForumAdapter } from "./publish/forum.js";
 
@@ -19,6 +21,7 @@ let botReady = false;
 let discord: Client | undefined;
 let forums: ForumAdapter | undefined;
 let publisher: Publisher | undefined;
+let notifier: DeliveryWorker | undefined;
 const rest = new REST({ version: "10" }).setToken(config.discordBotToken);
 const app = buildServer({
   services,
@@ -46,6 +49,9 @@ const app = buildServer({
   onPublicationQueued: () => {
     void publisher?.sweep();
   },
+  onNotificationQueued: () => {
+    void notifier?.sweep();
+  },
   botStatus: () => (botReady ? "ready" : "connecting"),
   lookupUsers: (userIds) => (discord ? fetchDiscordProfiles(discord, userIds) : Promise.resolve([])),
   lookupNicknames: (guildId, userIds) => (discord ? fetchGuildNicknames(discord, guildId, userIds) : Promise.resolve([])),
@@ -55,6 +61,7 @@ const app = buildServer({
 let shuttingDown = false;
 let publicationTimer: ReturnType<typeof setInterval> | undefined;
 let payrollTimer: ReturnType<typeof setInterval> | undefined;
+let notificationTimer: ReturnType<typeof setInterval> | undefined;
 
 async function shutdown(code = 0): Promise<void> {
   if (shuttingDown) return;
@@ -62,6 +69,7 @@ async function shutdown(code = 0): Promise<void> {
   botReady = false;
   if (publicationTimer) clearInterval(publicationTimer);
   if (payrollTimer) clearInterval(payrollTimer);
+  if (notificationTimer) clearInterval(notificationTimer);
   await app.close();
   sqlite.close();
   process.exit(code);
@@ -84,6 +92,9 @@ const bot = await startBot({
   onPublicationQueued: () => {
     void publisher?.sweep();
   },
+  onNotificationQueued: () => {
+    void notifier?.sweep();
+  },
 });
 discord = bot;
 forums = createDiscordForums(bot);
@@ -96,6 +107,18 @@ publicationTimer = setInterval(() => {
 services.payroll.sweep();
 payrollTimer = setInterval(() => {
   services.payroll.sweep();
+}, 15_000);
+notifier = createDeliveryWorker(sqlite, {
+  present: (guildId, notificationId) => services.notifications.presentById(guildId, notificationId),
+  transport: createDiscordTransport(bot),
+  origin: config.publicWebOrigin,
+});
+notifier.resume();
+services.notifications.expireDue();
+void notifier.sweep();
+notificationTimer = setInterval(() => {
+  services.notifications.expireDue();
+  void notifier?.sweep();
 }, 15_000);
 botReady = true;
 bot.once("shardDisconnect", () => {

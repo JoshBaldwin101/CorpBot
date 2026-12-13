@@ -1,6 +1,7 @@
 import { discordAvatarUrl, type GuildSummary, type Me, type PublicConfig } from "@corpbot/shared";
 import { createContext, useContext, useEffect, useState } from "react";
 import { NavLink, Navigate, Outlet, useLocation, useNavigate, useParams } from "react-router";
+import { NotificationBell } from "../components/NotificationBell";
 import { Brand, ProfileMenu, ServerMenu, StateMessage } from "../components/ui";
 import { apiSend, useGet } from "../lib/api";
 import { forgetGuild, rememberGuild } from "../lib/guilds";
@@ -103,7 +104,7 @@ export function AppShell() {
 
   return (
     <ShellContext.Provider value={value}>
-      <div className="app">
+      <div className="app" data-section={location.pathname.includes("/notifications") ? "notifications" : undefined}>
         <header className="app-bar">
           <div className="nav-cluster">
             <Brand to="/app" />
@@ -116,6 +117,9 @@ export function AppShell() {
                   <NavLink to={`/app/${guildId}/corporations`} className={({ isActive }) => (isActive ? "active" : "")}>
                     Corporations
                   </NavLink>
+                  <NavLink to={`/app/${guildId}/notifications`} className={({ isActive }) => (isActive ? "active" : "")}>
+                    Notifications
+                  </NavLink>
                 </>
               ) : null}
             </nav>
@@ -124,6 +128,7 @@ export function AppShell() {
             {location.pathname === "/app/preferences" ? null : (
               <ServerMenu guilds={value.guilds} currentId={guildId} canAdd={Boolean(value.inviteUrl)} />
             )}
+            {guildId && current?.botInstalled ? <NotificationBell guildId={guildId} /> : null}
             <ProfileMenu
               name={displayName}
               username={me.data.user.username}

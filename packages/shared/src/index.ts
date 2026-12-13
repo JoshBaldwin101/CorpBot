@@ -53,6 +53,29 @@ export type {
   PublicConfig,
   SettingsResponse,
 } from "./api.js";
+export {
+  NOTIFICATION_FILTERS,
+  decodeNotificationCursor,
+  encodeNotificationCursor,
+  isNotificationFilter,
+  notificationActionSchema,
+  notificationDetailSchema,
+  notificationFilterSchema,
+  notificationIdSchema,
+  notificationListSchema,
+  notificationOutcomeSchema,
+  notificationSummarySchema,
+  notificationViewSchema,
+} from "./notifications.js";
+export type {
+  NotificationAction,
+  NotificationDetail,
+  NotificationFilter,
+  NotificationList,
+  NotificationOutcome,
+  NotificationSummary,
+  NotificationView,
+} from "./notifications.js";
 export { CASH_MOVEMENTS, MAX_SERIES_POINTS, boundStepPoints, cashMovementKey, cashMovementLabel } from "./breakdown.js";
 export type { CashMovementKey } from "./breakdown.js";
 export {
