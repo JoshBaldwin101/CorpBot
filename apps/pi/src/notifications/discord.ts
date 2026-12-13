@@ -53,6 +53,7 @@ function fieldValue(detail: NotificationView["details"][number]): string {
     if (!Number.isNaN(unix)) return `<t:${unix}:F> (<t:${unix}:R>)`;
   }
   if (detail.type === "user" && snowflakeSchema.safeParse(detail.value).success) return `<@${detail.value}>`;
+  if (detail.channelId && snowflakeSchema.safeParse(detail.channelId).success) return `${detail.display}\n<#${detail.channelId}>`;
   return detail.display;
 }
 

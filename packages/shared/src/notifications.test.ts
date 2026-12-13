@@ -37,5 +37,40 @@ describe("notification cursors", () => {
       stateRevision: 1,
     });
     expect(view.details[0]?.display).toBe("0 CR");
+    expect(view.details[0]?.companyId).toBeUndefined();
+  });
+
+  it("keeps a corporation id and discord thread on a detail", () => {
+    const view = notificationViewSchema.parse({
+      id: "n0123456789abcdef01234567",
+      guildId: "100000000000000001",
+      kind: "job_offer",
+      interactive: true,
+      title: "Job Offer",
+      summary: "Job offer from Ada Co.",
+      icon: "briefcase",
+      source: "Ada Co",
+      body: null,
+      details: [
+        {
+          label: "Corporation",
+          type: "text",
+          value: "Ada Co",
+          display: "Ada Co",
+          companyId: "c0123456789abcdef01234567",
+          channelId: "400000000000000099",
+        },
+      ],
+      actions: [],
+      outcome: null,
+      createdAt: "2026-12-12T20:00:00.000Z",
+      expiresAt: null,
+      readAt: null,
+      subjectType: "job_offer",
+      subjectId: "o0123456789abcdef012345678",
+      stateRevision: 1,
+    });
+    expect(view.details[0]?.companyId).toBe("c0123456789abcdef01234567");
+    expect(view.details[0]?.channelId).toBe("400000000000000099");
   });
 });

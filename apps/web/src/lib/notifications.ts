@@ -1,4 +1,4 @@
-import type { NotificationView } from "@corpbot/shared";
+import { companyIdSchema, snowflakeSchema, type NotificationView } from "@corpbot/shared";
 
 export function bellActionLabel(notification: Pick<NotificationView, "interactive">): "Review" | null {
   return notification.interactive ? "Review" : null;
@@ -29,6 +29,11 @@ export function viaLabel(via: "discord" | "web" | "system"): string {
 
 export function notificationHref(guildId: string, id: string): string {
   return `/app/${guildId}/notifications/${id}`;
+}
+
+export function corporationHref(guildId: string, companyId: string | null | undefined): string | null {
+  if (!companyIdSchema.safeParse(companyId).success || !snowflakeSchema.safeParse(guildId).success) return null;
+  return `/app/${guildId}/corporations/${companyId}`;
 }
 
 export function notifyNotificationsChanged(): void {

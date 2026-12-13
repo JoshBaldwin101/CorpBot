@@ -13,11 +13,15 @@ export function isNotificationFilter(value: string): value is NotificationFilter
 
 export const notificationIdSchema = z.string().regex(/^n[0-9a-f]{24}$/);
 
+export const companyIdSchema = z.string().regex(/^c[0-9a-f]{24}$/);
+
 export const notificationDetailSchema = z.object({
   label: z.string(),
   type: z.enum(["text", "money", "user", "datetime"]),
   value: z.string(),
   display: z.string(),
+  companyId: companyIdSchema.nullable().optional(),
+  channelId: snowflakeSchema.nullable().optional(),
 });
 
 export const notificationActionSchema = z.object({

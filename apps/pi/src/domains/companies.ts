@@ -1024,7 +1024,7 @@ export function createCompanies(sqlite: SqliteDatabase, universe: UniverseDomain
           source: company.name,
           body: `The chief executive removed you from ${company.name}.`,
           details: [
-            { label: "Corporation", type: "text", value: company.name },
+            { label: "Corporation", type: "text", value: company.name, companyId: company.id },
             { label: "Removed by", type: "user", value: input.actorUserId },
           ],
         },

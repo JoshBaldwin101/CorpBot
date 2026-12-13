@@ -58,6 +58,11 @@ function offerRow(app: ReturnType<typeof open>, offerId: string) {
   };
 }
 
+function corporationField(view: Parameters<typeof renderNotificationDm>[0]) {
+  const rendered = renderNotificationDm(view, { origin: "http://localhost:5173", guildName: "Alpha" });
+  return rendered.embeds[0]?.fields?.find((field) => field.name === "Corporation")?.value;
+}
+
 function outcomes(app: ReturnType<typeof open>, userId = USER_A) {
   return app.sqlite
     .prepare("SELECT id, recipient_user_id, resolution FROM notifications WHERE guild_id = ? AND recipient_user_id = ? AND kind = 'job_offer_outcome'")
@@ -125,6 +130,7 @@ describe("job offers", () => {
     expect(view.details.find((detail) => detail.label === "Offered by")?.display).toBe("ada");
     const offeredBy = rendered.embeds[0]?.fields?.find((field) => field.name === "Offered by");
     expect(offeredBy?.value).toBe(`<@${USER_A}>`);
+    expect(view.details.find((detail) => detail.label === "Corporation")?.channelId).toBeNull();
     const accepted = app.services.notifications.respond({ guildId: GUILD_A, userId: USER_B, id: sent.notificationId, action: "accept", via: "web" });
     expect(accepted.outcome?.resolution).toBe("accepted");
     expect(accepted.readAt).toBeNull();
@@ -145,6 +151,61 @@ describe("job offers", () => {
     expect(() => app.services.notifications.respond({ guildId: GUILD_A, userId: USER_B, id: sent.notificationId, action: "decline", via: "discord" })).toThrow(
       /already accepted/,
     );
+  });
+
+  it("links the corporation to its page and, once published, its discord thread", () => {
+    const app = open();
+    const company = found(app);
+    const sent = offer(app, company.name, 12, "link");
+    const before = app.services.notifications.get(GUILD_A, USER_B, sent.notificationId);
+    const corporation = before.details.find((detail) => detail.label === "Corporation");
+    expect(corporation?.display).toBe(company.name);
+    expect(corporation?.companyId).toBe(company.companyId);
+    expect(corporation?.channelId).toBeNull();
+    expect(before.details.find((detail) => detail.label === "Daily wage")?.companyId).toBeNull();
+    expect(corporationField(before)).toBe(company.name);
+
+    const stored = app.sqlite.prepare("SELECT payload_json FROM notifications WHERE guild_id = ? AND id = ?").get(GUILD_A, sent.notificationId) as {
+      payload_json: string;
+    };
+    const payload = JSON.parse(stored.payload_json) as { details: { companyId?: string }[] };
+    for (const detail of payload.details) delete detail.companyId;
+    app.sqlite.prepare("UPDATE notifications SET payload_json = ? WHERE guild_id = ? AND id = ?").run(JSON.stringify(payload), GUILD_A, sent.notificationId);
+    expect(app.services.notifications.get(GUILD_A, USER_B, sent.notificationId).details.find((detail) => detail.label === "Corporation")?.companyId).toBe(
+      company.companyId,
+    );
+
+    const threadId = "400000000000000099";
+    app.sqlite
+      .prepare(
+        `INSERT INTO corporation_publications (
+          guild_id, company_id, forum_channel_id, state, thread_id, published_revision, attempts, updated_at
+        ) VALUES (?, ?, '300000000000000001', 'published', ?, 1, 0, ?)`,
+      )
+      .run(GUILD_A, company.companyId, threadId, "2026-12-13T00:00:00.000Z");
+    const linked = app.services.notifications.get(GUILD_A, USER_B, sent.notificationId);
+    expect(linked.details.find((detail) => detail.label === "Corporation")?.channelId).toBe(threadId);
+    expect(corporationField(linked)).toBe(`${company.name}\n<#${threadId}>`);
+
+    app.services.notifications.respond({ guildId: GUILD_A, userId: USER_B, id: sent.notificationId, action: "accept", via: "web" });
+    const outcomeId = outcomes(app)[0]?.id;
+    expect(outcomeId).toBeTruthy();
+    const outcome = app.services.notifications.get(GUILD_A, USER_A, outcomeId ?? "");
+    expect(outcome.details.find((detail) => detail.label === "Corporation")?.companyId).toBe(company.companyId);
+    expect(corporationField(outcome)).toBe(`${company.name}\n<#${threadId}>`);
+
+    app.services.companies.fire({ guildId: GUILD_A, actorUserId: USER_A, companyId: company.companyId, userId: USER_B });
+    const fired = app.sqlite
+      .prepare("SELECT id FROM notifications WHERE guild_id = ? AND recipient_user_id = ? AND kind = 'membership_ended'")
+      .get(GUILD_A, USER_B) as { id: string };
+    const removal = app.services.notifications.get(GUILD_A, USER_B, fired.id);
+    expect(removal.details.find((detail) => detail.label === "Corporation")?.companyId).toBe(company.companyId);
+    expect(corporationField(removal)).toBe(`${company.name}\n<#${threadId}>`);
+
+    app.sqlite.prepare("UPDATE companies SET status = 'dissolved' WHERE guild_id = ? AND id = ?").run(GUILD_A, company.companyId);
+    const dissolved = app.services.notifications.get(GUILD_A, USER_B, fired.id);
+    expect(dissolved.details.find((detail) => detail.label === "Corporation")?.companyId).toBeNull();
+    expect(corporationField(dissolved)).toBe(`${company.name}\n<#${threadId}>`);
   });
 
   it("rolls back a rejected acceptance and still lets a former member accept", () => {

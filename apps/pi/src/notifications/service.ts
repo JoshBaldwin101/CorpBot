@@ -1,9 +1,11 @@
 import {
+  companyIdSchema,
   decodeNotificationCursor,
   encodeNotificationCursor,
   formatMoney,
   isNotificationFilter,
   moneyUnitFor,
+  snowflakeSchema,
   type NotificationFilter,
   type NotificationView,
 } from "@corpbot/shared";
@@ -87,12 +89,17 @@ export function createNotifications(sqlite: SqliteDatabase, universe: UniverseDo
     const unit = moneyUnitFor(settings.currencyName, settings.currencySymbol);
     const payload = parsePayload(row.payload_json);
     const handler = kinds.get(row.kind);
-    const details = (payload.details ?? []).map((detail) => ({
-      label: detail.label,
-      type: detail.type,
-      value: detail.value,
-      display: displayDetail(sqlite, row.guild_id, detail, unit, settings.currencySymbol),
-    }));
+    const details = (payload.details ?? []).map((detail) => {
+      const linked = linkedCorporation(sqlite, row, detail);
+      return {
+        label: detail.label,
+        type: detail.type,
+        value: detail.value,
+        display: displayDetail(sqlite, row.guild_id, detail, unit, settings.currencySymbol),
+        companyId: linked.companyId,
+        channelId: linked.channelId,
+      };
+    });
     const outcome =
       row.resolution && row.resolved_at && row.resolved_via
         ? {
@@ -400,6 +407,43 @@ export function createNotifications(sqlite: SqliteDatabase, universe: UniverseDo
 }
 
 export type NotificationDomain = ReturnType<typeof createNotifications>;
+
+function linkedCorporation(
+  sqlite: SqliteDatabase,
+  row: NotificationRow,
+  detail: { label: string; companyId?: string },
+): { companyId: string | null; channelId: string | null } {
+  if (detail.label !== "Corporation") return { companyId: null, channelId: null };
+  const stored = companyIdSchema.safeParse(detail.companyId);
+  const candidate = stored.success ? stored.data : companyFromSubject(sqlite, row.guild_id, row.subject_type, row.subject_id);
+  if (!companyIdSchema.safeParse(candidate).success) return { companyId: null, channelId: null };
+  const company = sqlite.prepare("SELECT status FROM companies WHERE guild_id = ? AND id = ?").get(row.guild_id, candidate) as
+    | { status: string }
+    | undefined;
+  if (!company) return { companyId: null, channelId: null };
+  const publication = sqlite
+    .prepare("SELECT thread_id FROM corporation_publications WHERE guild_id = ? AND company_id = ?")
+    .get(row.guild_id, candidate) as { thread_id: string | null } | undefined;
+  const channelId = publication?.thread_id && snowflakeSchema.safeParse(publication.thread_id).success ? publication.thread_id : null;
+  return { companyId: company.status === "active" ? candidate : null, channelId };
+}
+
+function companyFromSubject(sqlite: SqliteDatabase, guildId: string, subjectType: string | null, subjectId: string | null): string | null {
+  if (!subjectId) return null;
+  if (subjectType === "job_offer") {
+    const offer = sqlite.prepare("SELECT company_id FROM job_offers WHERE guild_id = ? AND id = ?").get(guildId, subjectId) as
+      | { company_id: string }
+      | undefined;
+    return offer?.company_id ?? null;
+  }
+  if (subjectType === "company_membership") {
+    const membership = sqlite.prepare("SELECT company_id FROM company_memberships WHERE guild_id = ? AND id = ?").get(guildId, subjectId) as
+      | { company_id: string }
+      | undefined;
+    return membership?.company_id ?? null;
+  }
+  return null;
+}
 
 function displayDetail(
   sqlite: SqliteDatabase,

@@ -103,7 +103,7 @@ export function createJobOffers(sqlite: SqliteDatabase, universe: UniverseDomain
         source: name,
         body: copy.body,
         details: [
-          { label: "Corporation", type: "text", value: name },
+          { label: "Corporation", type: "text", value: name, companyId: input.offer.company_id },
           { label: "Recipient", type: "user", value: input.offer.recipient_user_id },
           { label: "Daily wage", type: "money", value: String(input.offer.wage) },
           { label: "Outcome", type: "text", value: copy.outcomeText },
@@ -175,7 +175,7 @@ export function createJobOffers(sqlite: SqliteDatabase, universe: UniverseDomain
           source: company.name,
           body: `You have received a job offer from ${company.name}.`,
           details: [
-            { label: "Corporation", type: "text", value: company.name },
+            { label: "Corporation", type: "text", value: company.name, companyId: company.id },
             { label: "Offered by", type: "user", value: input.actor.userId },
             { label: "Daily wage", type: "money", value: String(input.wage) },
             { label: "Expires", type: "datetime", value: expiresAt },

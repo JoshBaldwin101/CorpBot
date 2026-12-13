@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { StateMessage } from "../components/ui";
 import { ApiError, apiGet, apiSend } from "../lib/api";
-import { notificationHref, notifyNotificationsChanged, relativeTime, viaLabel } from "../lib/notifications";
+import { corporationHref, notificationHref, notifyNotificationsChanged, relativeTime, viaLabel } from "../lib/notifications";
 
 const FILTER_LABEL: Record<NotificationFilter, string> = {
   all: "All",
@@ -191,14 +191,24 @@ export function NotificationsPage() {
           </Link>
         ) : null}
         {detailError && !selected ? <StateMessage title="That notification is not available.">{detailError}</StateMessage> : null}
-        {selected ? <Detail view={selected} acting={acting} onRespond={(action) => void respond(action)} /> : null}
+        {selected ? <Detail guildId={guildId} view={selected} acting={acting} onRespond={(action) => void respond(action)} /> : null}
         {!selected && !detailError && wide ? <p className="notification-empty">Select a notification.</p> : null}
       </div>
     </section>
   );
 }
 
-function Detail({ view, acting, onRespond }: { view: NotificationView; acting: boolean; onRespond: (action: "accept" | "decline") => void }) {
+function Detail({
+  guildId,
+  view,
+  acting,
+  onRespond,
+}: {
+  guildId: string;
+  view: NotificationView;
+  acting: boolean;
+  onRespond: (action: "accept" | "decline") => void;
+}) {
   const status = view.outcome?.label ?? (view.interactive ? "Pending" : null);
   return (
     <article>
@@ -222,7 +232,9 @@ function Detail({ view, acting, onRespond }: { view: NotificationView; acting: b
           {view.details.map((detail) => (
             <div key={detail.label}>
               <dt>{detail.label}</dt>
-              <dd>{detail.display}</dd>
+              <dd>
+                <DetailValue guildId={guildId} detail={detail} />
+              </dd>
             </div>
           ))}
         </dl>
@@ -248,6 +260,16 @@ function Detail({ view, acting, onRespond }: { view: NotificationView; acting: b
         </div>
       )}
     </article>
+  );
+}
+
+function DetailValue({ guildId, detail }: { guildId: string; detail: NotificationView["details"][number] }) {
+  const href = corporationHref(guildId, detail.companyId);
+  if (!href) return detail.display;
+  return (
+    <Link className="detail-link" to={href}>
+      {detail.display}
+    </Link>
   );
 }
 

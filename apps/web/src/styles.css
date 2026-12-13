@@ -587,6 +587,7 @@ a { color: inherit; }
 .detail-table div { display: grid; grid-template-columns: minmax(8rem, 34%) minmax(0, 1fr); gap: 12px; padding: 10px 0; border-top: 1px solid #292c2e; }
 .detail-table dt { color: #a6acaf; }
 .detail-table dd { margin: 0; }
+.detail-link { color: #a8f07a; text-decoration: underline; text-underline-offset: 0.18em; }
 .detail-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 20px; }
 .notification-more { display: flex; justify-content: center; padding: 12px; }
 .notification-back { display: none; }

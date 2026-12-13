@@ -2,6 +2,7 @@ export type StoredDetail = {
   label: string;
   type: "text" | "money" | "user" | "datetime";
   value: string;
+  companyId?: string;
 };
 
 export type NotificationPayload = {

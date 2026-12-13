@@ -55,6 +55,7 @@ export type {
 } from "./api.js";
 export {
   NOTIFICATION_FILTERS,
+  companyIdSchema,
   decodeNotificationCursor,
   encodeNotificationCursor,
   isNotificationFilter,
