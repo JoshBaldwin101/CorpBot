@@ -372,6 +372,23 @@ describe("corporate work revenue", () => {
         options: { employer: company.companyId },
       }),
     ).toBe("Worked for Northline. Issued 1 CR. Balance 21 CR.");
+    expect(
+      executeSlash(app.services, {
+        ...call,
+        name: "work",
+        idempotencyKey: "alone",
+        options: { employer: "self" },
+      }),
+    ).toBe("Worked for self employment. Issued 1 CR. Balance 22 CR.");
+    expect(
+      executePrefix(app.services, {
+        guildId: call.guildId,
+        user: call.user,
+        origin: call.origin,
+        idempotencyKey: "repeat-self",
+        invocation: parsePrefix("!w")!,
+      }),
+    ).toBe("Worked for self employment. Issued 1 CR. Balance 23 CR.");
     const info = executeSlash(app.services, {
       ...call,
       name: "corporation",

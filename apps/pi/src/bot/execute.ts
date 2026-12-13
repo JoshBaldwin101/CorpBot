@@ -121,7 +121,7 @@ function runWork(services: Services, call: SlashCall, guildId: string): string {
     employer: call.name === "work" && typeof call.options.employer === "string" ? call.options.employer : undefined,
   });
   const next = result.nextEligibleAt ? ` Next wage ${formatDuration(Math.ceil((Date.parse(result.nextEligibleAt) - Date.now()) / 1000))}.` : "";
-  const workedFor = result.employerName ? `Worked for ${result.employerName}. ` : "";
+  const workedFor = `Worked for ${result.employerName ?? "self employment"}. `;
   return `${workedFor}Issued ${result.award} ${result.currencySymbol}. Balance ${result.balance} ${result.currencySymbol}.${next}`;
 }
 

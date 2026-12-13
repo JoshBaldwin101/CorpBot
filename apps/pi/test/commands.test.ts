@@ -46,6 +46,7 @@ describe("command adapters", () => {
     const alias = executeSlash(app.services, { ...call, name: "w" });
     const prefix = executePrefix(app.services, { ...call, invocation: parsePrefix("!work")! });
     const short = executePrefix(app.services, { ...call, invocation: parsePrefix("!w")! });
+    expect(slash).toBe("Worked for self employment. Issued 10 CR. Balance 10 CR.");
     expect(alias).toBe(slash);
     expect(prefix).toBe(slash);
     expect(short).toBe(slash);
