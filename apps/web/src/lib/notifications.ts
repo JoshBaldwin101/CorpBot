@@ -21,10 +21,10 @@ export function relativeTime(iso: string, now = Date.now()): string {
   return new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" }).format(new Date(iso));
 }
 
-export function viaLabel(via: "discord" | "web" | "system"): string {
+export function viaLabel(via: "discord" | "web" | "system"): string | null {
   if (via === "discord") return "in Discord";
-  //if (via === "web") return "on the website";
-  return "automatically";
+  if (via === "system") return "automatically";
+  return null;
 }
 
 export function outcomeLine(
@@ -32,7 +32,9 @@ export function outcomeLine(
   now = Date.now(),
 ): string {
   if (outcome.resolution === "rescinded") return `Withdrawn by the corporation · ${relativeTime(outcome.resolvedAt, now)}`;
-  return `${outcome.label} ${viaLabel(outcome.via)} · ${relativeTime(outcome.resolvedAt, now)}`;
+  const via = viaLabel(outcome.via);
+  const when = relativeTime(outcome.resolvedAt, now);
+  return via ? `${outcome.label} ${via} · ${when}` : `${outcome.label} · ${when}`;
 }
 
 export function notificationHref(guildId: string, id: string): string {
