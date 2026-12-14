@@ -19,7 +19,7 @@ fi
 
 rule=$(mktemp)
 trap 'rm -f "$rule"' EXIT
-printf '%s\n' 'josh ALL=(root) NOPASSWD: /usr/bin/systemctl restart corpbot.service' > "$rule"
+printf '%s\n' 'josh ALL=(root) NOPASSWD: /usr/bin/systemctl start corpbot.service, /usr/bin/systemctl stop corpbot.service, /usr/bin/systemctl restart corpbot.service' > "$rule"
 visudo -cf "$rule"
 install -m 0440 "$rule" /etc/sudoers.d/corpbot-cd
 
