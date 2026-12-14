@@ -72,6 +72,7 @@ fi
 release=$(mktemp -d "$root/releases/${revision:0:12}.XXXXXXXX")
 switched=false
 healthy=false
+pre_migration_backup=""
 activate() {
   ln -sfn -- "$1" "$root/current.next"
   mv -Tf -- "$root/current.next" "$root/current"
@@ -80,9 +81,26 @@ cleanup() {
   local status=$?
   if (( status != 0 )); then
     if [[ $switched == true && $healthy != true ]]; then
-      echo "Deployment failed. Restoring $previous." >&2
-      if ! activate "$previous" || ! sudo -n /usr/bin/systemctl restart corpbot.service; then
-        echo "Rollback failed. Inspect corpbot.service on the Pi." >&2
+      previous_generation=0
+      if [[ -r "$previous/apps/pi/APP_GENERATION" ]]; then
+        previous_generation=$(<"$previous/apps/pi/APP_GENERATION")
+      fi
+      if floor=$(
+        cd "$release"
+        export CORPBOT_ENV_FILE="$env_file"
+        corepack pnpm --filter @corpbot/pi exec tsx src/cli/compat.ts floor
+      ) && [[ "$previous_generation" -ge "$floor" ]]; then
+        echo "Deployment failed. Restoring $previous." >&2
+        if ! activate "$previous" || ! sudo -n /usr/bin/systemctl restart corpbot.service; then
+          echo "Rollback failed. Inspect corpbot.service on the Pi." >&2
+        fi
+      else
+        echo "Not rolling back: previous build generation ${previous_generation} is below database floor or the floor is unreadable." >&2
+        echo "The new release stays in place. Automatic database restore is not performed." >&2
+        if [[ -n "${pre_migration_backup:-}" ]]; then
+          echo "Pre-migration backup: ${pre_migration_backup}" >&2
+        fi
+        echo "To return to the previous build, stop corpbot.service, restore that backup over the live database, point current at the previous release, and start corpbot.service. Restoring the backup discards every transaction committed after it." >&2
       fi
     elif [[ $healthy == true ]]; then
       echo "Left the healthy release in service." >&2
@@ -110,9 +128,57 @@ if [[ "$master" != "$revision" ]]; then
   echo "Skipping $revision because master moved during the build."
   exit 0
 fi
+if ! (
+  cd "$release"
+  export CORPBOT_ENV_FILE="$env_file"
+  corepack pnpm --filter @corpbot/pi exec tsx src/cli/compat.ts preflight
+); then
+  echo "Release $revision is not compatible with the current database. Not switching." >&2
+  exit 1
+fi
+db_path=$(
+  cd "$release"
+  export CORPBOT_ENV_FILE="$env_file"
+  corepack pnpm --filter @corpbot/pi exec tsx src/cli/compat.ts path
+)
+if [[ -f "$db_path" ]]; then
+  db_bytes=$(stat -c %s "$db_path")
+  free_bytes=$(df -B1 --output=avail "$(dirname "$db_path")" | tail -1 | tr -d ' ')
+  if (( free_bytes < db_bytes )); then
+    echo "Not enough free disk for a pre-migration backup of $db_path. Not switching." >&2
+    exit 1
+  fi
+fi
+echo "Stopping CorpBot before migration."
+if ! sudo -n /usr/bin/systemctl stop corpbot.service; then
+  echo "Could not stop corpbot.service. Not migrating." >&2
+  exit 1
+fi
+migrate_log=$(mktemp)
+if ! (
+  cd "$release"
+  export CORPBOT_ENV_FILE="$env_file"
+  export CORPBOT_REVISION="$revision"
+  export CORPBOT_LOG_BACKUP=1
+  corepack pnpm --filter @corpbot/pi exec tsx src/cli/migrate.ts
+) >"$migrate_log" 2>&1; then
+  cat "$migrate_log" >&2
+  rm -f "$migrate_log"
+  echo "Migration failed. Starting the previous release without switching." >&2
+  if ! sudo -n /usr/bin/systemctl start corpbot.service; then
+    echo "Could not start the previous release. Inspect corpbot.service on the Pi." >&2
+  fi
+  exit 1
+fi
+cat "$migrate_log"
+pre_migration_backup=$(sed -n 's/^corpbot-backup //p' "$migrate_log" | tail -1)
+rm -f "$migrate_log"
 switched=true
 activate "$release"
-sudo -n /usr/bin/systemctl restart corpbot.service
+if ! sudo -n /usr/bin/systemctl start corpbot.service; then
+  echo "Could not start corpbot.service." >&2
+  exit 1
+fi
 for (( attempt = 1; attempt <= 15; attempt++ )); do
   if ready; then
     healthy=true

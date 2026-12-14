@@ -1,3 +1,5 @@
+import type { Attestation } from "../governance/attestation.js";
+
 export type StoredDetail = {
   label: string;
   type: "text" | "money" | "user" | "datetime";
@@ -28,6 +30,7 @@ export type KindContext = {
   action: string;
   via: ResolvedVia;
   now: string;
+  attestation?: Attestation;
 };
 
 export type KindHandler = {

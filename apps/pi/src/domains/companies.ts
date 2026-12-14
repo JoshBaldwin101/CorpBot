@@ -76,7 +76,7 @@ type CompanyRow = {
   name: string;
   normalized_name: string;
   founder_user_id: string;
-  ceo_user_id: string;
+  ceo_user_id: string | null;
   status: string;
 };
 
@@ -369,7 +369,7 @@ export function createCompanies(sqlite: SqliteDatabase, universe: UniverseDomain
       if (replay) return replay as { companyId: string; name: string; left: boolean };
       const company = resolve(input.guildId, input.company);
       if (company.ceo_user_id === input.person.userId) {
-        throw new AppError("CONFLICT", "The chief executive cannot leave. That office has to be transferred first.", 409);
+        throw new AppError("CONFLICT", "The chief executive cannot leave. Resign first.", 409);
       }
       const active = sqlite
         .prepare(
@@ -599,6 +599,7 @@ export function createCompanies(sqlite: SqliteDatabase, universe: UniverseDomain
         wage: offer.wage,
         expiresAt: offer.expires_at,
       })),
+      succession: publicSuccession(guildId, companyId),
       holdings: holdings.map((holding) => ({
         holderType: holding.holder_type,
         holderId: holding.holder_user_id ?? holding.holder_company_id ?? "",
@@ -639,7 +640,7 @@ export function createCompanies(sqlite: SqliteDatabase, universe: UniverseDomain
 
   function summarize(
     guildId: string,
-    row: { id: string; name: string; ceo_user_id: string; founder_user_id: string; listing_status?: string },
+    row: { id: string; name: string; ceo_user_id: string | null; founder_user_id: string; listing_status?: string },
     viewerUserId: string,
     label: (userId: string) => string,
   ) {
@@ -668,11 +669,11 @@ export function createCompanies(sqlite: SqliteDatabase, universe: UniverseDomain
       id: row.id,
       name: row.name,
       ceoUserId: row.ceo_user_id,
-      ceoName: label(row.ceo_user_id),
+      ceoName: row.ceo_user_id ? label(row.ceo_user_id) : "Vacant",
       treasury: treasury?.balance ?? 0,
       memberCount,
       joined,
-      isCeo: row.ceo_user_id === viewerUserId,
+      isCeo: row.ceo_user_id !== null && row.ceo_user_id === viewerUserId,
       founderShares: founderShares?.shares ?? 0,
       intro: identity.intro,
       logoVersion: identity.logoVersion,
@@ -1009,7 +1010,7 @@ export function createCompanies(sqlite: SqliteDatabase, universe: UniverseDomain
       if (!company || company.status !== "active") throw new AppError("NOT_FOUND", "That corporation is not in this server.", 404);
       assertCeo(company, input.actorUserId);
       if (company.ceo_user_id === input.userId) {
-        throw new AppError("CONFLICT", "The chief executive cannot be fired. That office has to be transferred first.", 409);
+        throw new AppError("CONFLICT", "The chief executive cannot be fired. Resign first.", 409);
       }
       const active = sqlite
         .prepare(
@@ -1048,9 +1049,29 @@ export function createCompanies(sqlite: SqliteDatabase, universe: UniverseDomain
   }
 
   function assertCeo(company: CompanyRow, userId: string): void {
+    if (!company.ceo_user_id) throw new AppError("FORBIDDEN", "This corporation currently has no CEO.", 403);
     if (company.ceo_user_id !== userId) {
       throw new AppError("FORBIDDEN", "Only the chief executive can change this corporation.", 403);
     }
+  }
+
+  function noteLeadershipChange(guildId: string, companyId: string, timestamp: string): void {
+    sqlite.prepare("UPDATE corporation_profiles SET revision = revision + 1 WHERE guild_id = ? AND company_id = ?").run(guildId, companyId);
+    enqueueProfile(guildId, companyId, timestamp);
+  }
+
+  function publicSuccession(guildId: string, companyId: string): { inProgress: boolean; publicOutcome: string | null } {
+    const active = sqlite
+      .prepare("SELECT 1 AS ok FROM succession_processes WHERE guild_id = ? AND company_id = ? AND status = 'active' LIMIT 1")
+      .get(guildId, companyId);
+    const last = sqlite
+      .prepare(
+        `SELECT public_outcome FROM succession_processes
+         WHERE guild_id = ? AND company_id = ? AND status = 'closed'
+         ORDER BY ended_at DESC, id DESC LIMIT 1`,
+      )
+      .get(guildId, companyId) as { public_outcome: string | null } | undefined;
+    return { inProgress: Boolean(active), publicOutcome: last?.public_outcome ?? null };
   }
 
   function enqueueProfile(guildId: string, companyId: string, timestamp: string): void {
@@ -1252,6 +1273,7 @@ export function createCompanies(sqlite: SqliteDatabase, universe: UniverseDomain
     confirmDraft,
     updateProfile,
     requestPublish,
+    noteLeadershipChange,
     linkPublication,
     readLogo,
     listPublications,

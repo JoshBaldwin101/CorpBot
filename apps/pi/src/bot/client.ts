@@ -12,6 +12,7 @@ import {
   type Guild,
 } from "discord.js";
 import type { Services } from "../domains/services.js";
+import { createAttestation, type MemberLookup } from "../governance/attestation.js";
 import { AppError } from "../errors.js";
 import type { DiscordProfile, GuildNickname } from "../domains/universe.js";
 import { readDiscordAttachment } from "./attachments.js";
@@ -63,6 +64,18 @@ export async function fetchDiscordProfiles(client: DiscordClient, userIds: strin
     }),
   );
   return profiles;
+}
+
+export async function fetchGuildMember(client: DiscordClient, guildId: string, userId: string): Promise<MemberLookup> {
+  try {
+    const guild = client.guilds.cache.get(guildId) ?? (await client.guilds.fetch(guildId));
+    const member = await guild.members.fetch({ user: userId });
+    return { status: "member", isBot: member.user.bot, username: member.user.username, globalName: member.user.globalName };
+  } catch (error) {
+    const code = typeof error === "object" && error && "code" in error ? Number(error.code) : 0;
+    if (code === 10007 || code === 10013) return { status: "absent" };
+    return { status: "unknown" };
+  }
 }
 
 export async function fetchGuildNicknames(client: DiscordClient, guildId: string, userIds: string[]): Promise<GuildNickname[]> {
@@ -439,12 +452,24 @@ async function replyToNotification(
 ): Promise<void> {
   const guildName = services.universe.getGuild(notification.guildId)?.name || "Server";
   try {
+    const existing = services.notifications.presentById(notification.guildId, notification.notificationId);
+    const purpose = existing?.kind === "ceo_offer" ? "ceo_recipient" : existing?.kind === "share_offer" ? "share_buyer" : null;
+    const attestation =
+      notification.action === "accept" && purpose
+        ? createAttestation({
+            guildId: notification.guildId,
+            subjectUserId: interaction.user.id,
+            purpose,
+            lookup: await fetchGuildMember(interaction.client, notification.guildId, interaction.user.id),
+          })
+        : undefined;
     const view = services.notifications.respond({
       guildId: notification.guildId,
       userId: interaction.user.id,
       id: notification.notificationId,
       action: notification.action,
       via: "discord",
+      attestation,
     });
     const rendered = renderNotificationDm(view, { origin, guildName });
     await interaction.update({ embeds: rendered.embeds, components: rendered.components, allowedMentions: { parse: [] } });

@@ -1,10 +1,12 @@
 import { REST, type Client } from "discord.js";
 import { buildServer } from "./api/server.js";
-import { createDiscordAdminChecker, fetchDiscordProfiles, fetchGuildNicknames, startBot } from "./bot/client.js";
+import { createDiscordAdminChecker, fetchDiscordProfiles, fetchGuildMember, fetchGuildNicknames, startBot } from "./bot/client.js";
 import { retireLegacyGuildCommands } from "./bot/legacy-commands.js";
 import { loadConfig } from "./config.js";
+import { activateGovernance, assertBuildCompatible } from "./db/compat.js";
 import { openDatabase } from "./db/connection.js";
 import { migrate } from "./db/migrate.js";
+import { GOVERNANCE_COMPLETE } from "./governance/generation.js";
 import { createServices } from "./domains/services.js";
 import { AppError } from "./errors.js";
 import { createDiscordForums } from "./publish/discord-forum.js";
@@ -15,13 +17,27 @@ import type { ForumAdapter } from "./publish/forum.js";
 
 const config = loadConfig();
 const sqlite = openDatabase(config.databasePath);
-migrate(sqlite, config.migrationsDir);
-const services = createServices(sqlite);
-let botReady = false;
-let discord: Client | undefined;
-let forums: ForumAdapter | undefined;
-let publisher: Publisher | undefined;
-let notifier: DeliveryWorker | undefined;
+const backupDir = config.databasePath.replace(/[^/\\]+$/, "backups");
+try {
+  assertBuildCompatible(sqlite, config.migrationsDir);
+  migrate(sqlite, config.migrationsDir, { backupDir, revision: process.env.CORPBOT_REVISION ?? null });
+  activateGovernance(sqlite, process.env.GOVERNANCE_ENABLED === "true", GOVERNANCE_COMPLETE);
+} catch (error) {
+  console.error(error instanceof Error ? error.message : error);
+  process.exit(1);
+}
+const services = createServices(sqlite, { governanceEnabled: process.env.GOVERNANCE_ENABLED === "true" });
+const live: {
+  botReady: boolean;
+  shuttingDown: boolean;
+  discord?: Client;
+  forums?: ForumAdapter;
+  publisher?: Publisher;
+  notifier?: DeliveryWorker;
+  publicationTimer?: ReturnType<typeof setInterval>;
+  payrollTimer?: ReturnType<typeof setInterval>;
+  notificationTimer?: ReturnType<typeof setInterval>;
+} = { botReady: false, shuttingDown: false };
 const rest = new REST({ version: "10" }).setToken(config.discordBotToken);
 const app = buildServer({
   services,
@@ -29,47 +45,43 @@ const app = buildServer({
   internalToken: config.internalToken,
   resolveAdmin: createDiscordAdminChecker(config.discordBotToken),
   forums: {
-    listForums: (guildId) => forums?.listForums(guildId) ?? Promise.resolve([]),
+    listForums: (guildId) => live.forums?.listForums(guildId) ?? Promise.resolve([]),
     getForum: (guildId, channelId) => {
-      if (!forums) return Promise.reject(new AppError("UNAVAILABLE", "CorpBot can't reach Discord right now.", 503));
-      return forums.getForum(guildId, channelId);
+      if (!live.forums) return Promise.reject(new AppError("UNAVAILABLE", "CorpBot can't reach Discord right now.", 503));
+      return live.forums.getForum(guildId, channelId);
     },
     createPost: (forumId, message) => {
-      if (!forums) throw new Error("Discord is not connected.");
-      return forums.createPost(forumId, message);
+      if (!live.forums) throw new Error("Discord is not connected.");
+      return live.forums.createPost(forumId, message);
     },
     editPost: (threadId, messageId, message, logo) => {
-      if (!forums) throw new Error("Discord is not connected.");
-      return forums.editPost(threadId, messageId, message, logo);
+      if (!live.forums) throw new Error("Discord is not connected.");
+      return live.forums.editPost(threadId, messageId, message, logo);
     },
-    findByProfile: (forumId, profileUrl) => forums?.findByProfile(forumId, profileUrl) ?? Promise.resolve("unknown"),
-    inspectThread: (threadId) => forums?.inspectThread(threadId) ?? Promise.resolve(null),
-    readStarter: (threadId, messageId) => forums?.readStarter(threadId, messageId) ?? Promise.resolve(null),
+    findByProfile: (forumId, profileUrl) => live.forums?.findByProfile(forumId, profileUrl) ?? Promise.resolve("unknown"),
+    inspectThread: (threadId) => live.forums?.inspectThread(threadId) ?? Promise.resolve(null),
+    readStarter: (threadId, messageId) => live.forums?.readStarter(threadId, messageId) ?? Promise.resolve(null),
   },
   onPublicationQueued: () => {
-    void publisher?.sweep();
+    void live.publisher?.sweep();
   },
   onNotificationQueued: () => {
-    void notifier?.sweep();
+    void live.notifier?.sweep();
   },
-  botStatus: () => (botReady ? "ready" : "connecting"),
-  lookupUsers: (userIds) => (discord ? fetchDiscordProfiles(discord, userIds) : Promise.resolve([])),
-  lookupNicknames: (guildId, userIds) => (discord ? fetchGuildNicknames(discord, guildId, userIds) : Promise.resolve([])),
+  botStatus: () => (live.botReady ? "ready" : "connecting"),
+  lookupUsers: (userIds) => (live.discord ? fetchDiscordProfiles(live.discord, userIds) : Promise.resolve([])),
+  lookupNicknames: (guildId, userIds) => (live.discord ? fetchGuildNicknames(live.discord, guildId, userIds) : Promise.resolve([])),
+  lookupMember: (guildId, userId) => (live.discord ? fetchGuildMember(live.discord, guildId, userId) : Promise.resolve({ status: "unknown" as const })),
   logger: true,
 });
 
-let shuttingDown = false;
-let publicationTimer: ReturnType<typeof setInterval> | undefined;
-let payrollTimer: ReturnType<typeof setInterval> | undefined;
-let notificationTimer: ReturnType<typeof setInterval> | undefined;
-
 async function shutdown(code = 0): Promise<void> {
-  if (shuttingDown) return;
-  shuttingDown = true;
-  botReady = false;
-  if (publicationTimer) clearInterval(publicationTimer);
-  if (payrollTimer) clearInterval(payrollTimer);
-  if (notificationTimer) clearInterval(notificationTimer);
+  if (live.shuttingDown) return;
+  live.shuttingDown = true;
+  live.botReady = false;
+  if (live.publicationTimer) clearInterval(live.publicationTimer);
+  if (live.payrollTimer) clearInterval(live.payrollTimer);
+  if (live.notificationTimer) clearInterval(live.notificationTimer);
   await app.close();
   sqlite.close();
   process.exit(code);
@@ -90,42 +102,43 @@ const bot = await startBot({
     });
   },
   onPublicationQueued: () => {
-    void publisher?.sweep();
+    void live.publisher?.sweep();
   },
   onNotificationQueued: () => {
-    void notifier?.sweep();
+    void live.notifier?.sweep();
   },
 });
-discord = bot;
-forums = createDiscordForums(bot);
-publisher = createPublisher(sqlite, forums, { origin: config.publicWebOrigin });
-publisher.resume();
-void publisher.sweep();
-publicationTimer = setInterval(() => {
-  void publisher?.sweep();
+live.discord = bot;
+live.forums = createDiscordForums(bot);
+live.publisher = createPublisher(sqlite, live.forums, { origin: config.publicWebOrigin });
+live.publisher.resume();
+void live.publisher.sweep();
+live.publicationTimer = setInterval(() => {
+  void live.publisher?.sweep();
 }, 15_000);
 services.payroll.sweep();
-payrollTimer = setInterval(() => {
+live.payrollTimer = setInterval(() => {
   services.payroll.sweep();
 }, 15_000);
-notifier = createDeliveryWorker(sqlite, {
+live.notifier = createDeliveryWorker(sqlite, {
   present: (guildId, notificationId) => services.notifications.presentById(guildId, notificationId),
   transport: createDiscordTransport(bot),
   origin: config.publicWebOrigin,
 });
-notifier.resume();
+live.notifier.resume();
 services.notifications.expireDue();
-void notifier.sweep();
-notificationTimer = setInterval(() => {
+void live.notifier.sweep();
+live.notificationTimer = setInterval(() => {
   services.notifications.expireDue();
-  void notifier?.sweep();
+  services.governance.sweep();
+  void live.notifier?.sweep();
 }, 15_000);
-botReady = true;
+live.botReady = true;
 bot.once("shardDisconnect", () => {
-  botReady = false;
+  live.botReady = false;
 });
 bot.on("shardReady", () => {
-  botReady = true;
+  live.botReady = true;
 });
 
 const stopBot = shutdown;

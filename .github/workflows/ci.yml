@@ -18,5 +18,11 @@ jobs:
         with:
           node-version: "24"
       - run: corepack enable && pnpm install --frozen-lockfile
+      - run: pnpm --filter @corpbot/shared test
+      - run: pnpm --filter @corpbot/shared build
       - run: pnpm --filter @corpbot/pi test
+      - run: pnpm --filter @corpbot/pi typecheck
       - run: pnpm --filter @corpbot/pi build
+      - run: pnpm --filter @corpbot/web test
+      - run: pnpm --filter @corpbot/web typecheck
+      - run: pnpm lint

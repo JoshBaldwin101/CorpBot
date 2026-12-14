@@ -14,6 +14,8 @@ type Snapshot = {
   name: string;
   intro: string;
   ceoName: string;
+  ceoUserId: string | null;
+  founderUserId: string;
   founderName: string;
   revision: number;
   logoId: string | null;
@@ -134,7 +136,9 @@ export function createPublisher(sqlite: SqliteDatabase, forums: ForumAdapter, op
         companyId,
         name: row.name,
         intro: row.intro,
-        ceoName: displayUser(sqlite, row.ceo_user_id, { guildId }),
+        ceoName: row.ceo_user_id ? displayUser(sqlite, row.ceo_user_id, { guildId }) : "Vacant",
+        ceoUserId: row.ceo_user_id,
+        founderUserId: row.founder_user_id,
         founderName: displayUser(sqlite, row.founder_user_id, { guildId }),
         revision: row.revision,
         logoId: row.logo_id,
@@ -171,7 +175,14 @@ export function createPublisher(sqlite: SqliteDatabase, forums: ForumAdapter, op
     return {
       title: snapshot.name,
       profileUrl: url,
-      body: starterBody({ intro: snapshot.intro, ceoName: snapshot.ceoName, founderName: snapshot.founderName, profileUrl: url }),
+      body: starterBody({
+        intro: snapshot.intro,
+        ceoName: snapshot.ceoName,
+        founderName: snapshot.founderName,
+        profileUrl: url,
+        ceoUserId: snapshot.ceoUserId,
+        founderUserId: snapshot.founderUserId,
+      }),
       logo: logoFile(snapshot.logoBytes, snapshot.logoType),
     };
   }
@@ -316,7 +327,7 @@ function logoFile(bytes: Buffer | null, contentType: string | null): ForumMessag
           intro: string;
           revision: number;
           logo_id: string | null;
-          ceo_user_id: string;
+          ceo_user_id: string | null;
           founder_user_id: string;
           state: string;
           forum_channel_id: string | null;

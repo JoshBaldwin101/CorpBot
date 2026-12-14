@@ -10,6 +10,9 @@
     "test": "pnpm --filter @corpbot/shared build && vitest run",
     "db:migrate": "tsx src/cli/migrate.ts",
     "db:backup": "tsx src/cli/backup.ts",
+    "db:compat": "tsx src/cli/compat.ts",
+    "db:verify-bench": "tsx src/cli/verify-bench.ts",
+    "db:audit-holdings": "tsx src/cli/audit-holdings.ts",
     "bot:register": "tsx src/register-commands.ts",
     "start": "node dist/main.js"
   },

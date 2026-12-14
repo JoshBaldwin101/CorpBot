@@ -206,7 +206,9 @@ function runCorporation(services: Services, call: SlashCall, guildId: string): s
     const found = services.companies.resolve(guildId, company);
     const detail = services.companies.detail(guildId, found.id, call.user.userId);
     const holding = detail.listingStatus === "public" ? "Publicly listed" : "Privately held";
-    return `${detail.name}. ${holding}. Chief executive ${detail.ceoName}. Treasury ${detail.treasury}. Members ${detail.memberCount}. Founder holds ${detail.founderShares} of ${detail.issuedShares}. Corporate efficiency ${formatCorporateEfficiency(detail.corporateEfficiency)}.`;
+    const executive = detail.ceoUserId ? `Chief executive ${detail.ceoName}` : "Chief executive vacant";
+    const progress = detail.succession?.inProgress ? " Succession is in progress." : "";
+    return `${detail.name}. ${holding}. ${executive}. Treasury ${detail.treasury}. Members ${detail.memberCount}. Founder holds ${detail.founderShares} of ${detail.issuedShares}. Corporate efficiency ${formatCorporateEfficiency(detail.corporateEfficiency)}.${progress}`;
   }
   if (sub === "join") {
     throw new AppError("INVALID", "Corporations are invite only. A chief executive has to offer the job.", 422);

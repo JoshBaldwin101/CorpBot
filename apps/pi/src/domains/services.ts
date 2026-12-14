@@ -1,7 +1,11 @@
-import { DEFAULT_GUILD_SETTINGS, moneyUnitFor, type OverviewRange } from "@corpbot/shared";
+import { DEFAULT_GUILD_SETTINGS, moneyUnitFor, type GovernancePolicy, type OverviewRange } from "@corpbot/shared";
 import type { SqliteDatabase } from "../db/connection.js";
 import { AppError } from "../errors.js";
+import { activateGovernance, governanceActivatedAt } from "../db/compat.js";
+import { GOVERNANCE_COMPLETE } from "../governance/generation.js";
+import { createGovernanceGate } from "../governance/gate.js";
 import { createCompanies } from "./companies.js";
+import { createGovernance, type Clock } from "./governance.js";
 import { createEconomy } from "./economy.js";
 import { createJobOffers } from "./jobOffers.js";
 import { createPayments } from "./payments.js";
@@ -10,7 +14,7 @@ import { createNotifications } from "../notifications/service.js";
 import { createSessions, type SessionView } from "./sessions.js";
 import { createUniverse } from "./universe.js";
 
-export function createServices(sqlite: SqliteDatabase) {
+export function createServices(sqlite: SqliteDatabase, options: { governanceEnabled?: boolean; clock?: Clock; policy?: GovernancePolicy } = {}) {
   const universe = createUniverse(sqlite);
   const economy = createEconomy(sqlite, universe);
   const notifications = createNotifications(sqlite, universe);
@@ -18,6 +22,19 @@ export function createServices(sqlite: SqliteDatabase) {
   const payments = createPayments(sqlite, universe);
   const payroll = createPayroll(sqlite);
   const sessions = createSessions(sqlite, universe);
+  const enabled = options.governanceEnabled === true;
+  if (enabled) activateGovernance(sqlite, true, GOVERNANCE_COMPLETE);
+  const gate = createGovernanceGate({
+    enabled: enabled && GOVERNANCE_COMPLETE,
+    complete: GOVERNANCE_COMPLETE,
+    activated: Boolean(governanceActivatedAt(sqlite)),
+  });
+  const governance = createGovernance(sqlite, universe, notifications, companies, gate, options.clock, options.policy);
+  notifications.register("share_offer", governance.shareKind);
+  notifications.register("ceo_offer", governance.ceoKind);
+  notifications.register("succession_notice", { actions: () => [], outcomeLabel: (resolution) => resolution });
+  notifications.register("share_offer_outcome", { actions: () => [], outcomeLabel: (resolution) => resolution });
+  notifications.setActionVisible((kind) => (kind === "share_offer" || kind === "ceo_offer" ? gate.canMutate() : true));
   const jobOffers = createJobOffers(sqlite, universe, notifications);
   notifications.register("job_offer", jobOffers.kind);
   notifications.register("job_offer_outcome", jobOffers.outcomeKind);
@@ -54,6 +71,8 @@ export function createServices(sqlite: SqliteDatabase) {
     sessions,
     notifications,
     jobOffers,
+    governance,
+    governanceGate: gate,
     overview(session: SessionView, guildId: string) {
       const known = requireKnownGuild(session, guildId);
       const guild = universe.getGuild(guildId);

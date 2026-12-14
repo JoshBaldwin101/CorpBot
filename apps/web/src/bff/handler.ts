@@ -1,5 +1,5 @@
 import { discordAvatarHash, discordInviteUrl } from "@corpbot/shared";
-import { emptyObject, isAllowed, normalizeApiPath, notificationResponse, publicationAction, settingsPatch, toPiPath, wagePatch } from "./allowlist.js";
+import { emptyObject, governanceAction, isAllowed, normalizeApiPath, notificationResponse, publicationAction, settingsPatch, toPiPath, wagePatch } from "./allowlist.js";
 import {
   clearCookie,
   codeChallenge,
@@ -173,6 +173,7 @@ async function proxy(request: Request, pathname: string, search: URLSearchParams
     const wageRoute = /\/members\/[0-9]{17,20}\/wage$/.test(pathname);
     const rosterRoute = /\/members\/[0-9]{17,20}\/(?:fire|leave)$/.test(pathname) || /\/offers\/o[0-9a-f]{24}\/rescind$/.test(pathname);
     const respondRoute = /\/notifications\/n[0-9a-f]{24}\/respond$/.test(pathname);
+    const governanceRoute = /\/corporations\/c[0-9a-f]{24}\/(?:share-offers(?:\/so[0-9a-f]{24}\/rescind)?|succession\/(?:start|vote)|resign)$/.test(pathname);
     const readRoute = /\/notifications\/n[0-9a-f]{24}\/read$/.test(pathname);
     try {
       const parsed = text ? JSON.parse(text) : {};
@@ -184,9 +185,11 @@ async function proxy(request: Request, pathname: string, search: URLSearchParams
             ? notificationResponse(parsed)
             : readRoute
               ? {}
-              : request.method === "POST"
-                ? publicationAction(parsed)
-                : settingsPatch(parsed);
+              : governanceRoute
+                ? governanceAction(parsed)
+                : request.method === "POST"
+                  ? publicationAction(parsed)
+                  : settingsPatch(parsed);
     } catch {
       return json(422, { error: { code: "INVALID", message: "That request is not valid." } });
     }

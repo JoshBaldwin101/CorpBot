@@ -17,5 +17,15 @@ describe("production deploy command sync", () => {
     expect(script).toContain("CorpBot $revision is in service, but Discord command registration failed.");
     expect(script).toContain("if [[ $switched == true && $healthy != true ]]; then");
     expect(script).toContain("Deployment failed. Restoring $previous.");
+    expect(script).toContain("Not rolling back: previous build generation");
+    expect(script).toContain("is not compatible with the current database. Not switching.");
+    expect(script).toContain("src/cli/compat.ts preflight");
+    expect(script).toContain("src/cli/migrate.ts");
+    expect(script).toContain("Stopping CorpBot before migration.");
+    expect(script).toContain("Migration failed. Starting the previous release without switching.");
+    expect(script).toContain("Not enough free disk for a pre-migration backup");
+    expect(script).toContain("Pre-migration backup:");
+    expect(script.indexOf("src/cli/migrate.ts")).toBeLessThan(script.indexOf("switched=true"));
+    expect(script.indexOf("systemctl stop")).toBeLessThan(script.indexOf("src/cli/migrate.ts"));
   });
 });

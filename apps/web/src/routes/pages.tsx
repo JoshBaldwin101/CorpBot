@@ -34,6 +34,7 @@ import { apiSend, useGet } from "../lib/api";
 import { formatTimeRemaining } from "../lib/offers";
 import { forgetGuild, manageableUninstalled, rememberGuild, selectGuild } from "../lib/guilds";
 import { resolveOverviewAccent, type Accent } from "../lib/trend";
+import { GovernancePanel } from "./governance";
 import { useShell } from "./shell";
 
 export function GuildIndex() {
@@ -303,7 +304,19 @@ export function CompanyPage() {
           <dt>Corporate efficiency</dt>
           <dd>{formatCorporateEfficiency(company.corporateEfficiency)}</dd>
         </div>
+        <div className="corp-stat">
+          <dt>Chief executive</dt>
+          <dd>{company.ceoUserId ? company.ceoName : "Vacant"}</dd>
+        </div>
       </dl>
+      {company.capabilities && company.capabilities.governance.state !== "dark" ? (
+        <GovernancePanel
+          guildId={guildId}
+          companyId={company.id}
+          viewerUserId={me.user.id}
+          paused={!company.capabilities.governance.canMutate}
+        />
+      ) : null}
       <h2 className="section">Members</h2>
       {company.members.length > 0 ? (
         <ul className="member-list">

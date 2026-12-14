@@ -99,5 +99,14 @@ export {
   showAvailableCash,
 } from "./money.js";
 export type { MoneyUnit } from "./money.js";
+export {
+  DEFAULT_GOVERNANCE_POLICY,
+  assertNonNegative,
+  assertPositiveShares,
+  assertSafeInteger,
+  initiationThreshold,
+  winningWeight,
+} from "./governance.js";
+export type { GovernancePolicy } from "./governance.js";
 export { OVERVIEW_RANGES, formatChartTime, isOverviewRange, rangeWindow } from "./ranges.js";
 export type { ChartTimeFormat, OverviewRange, RangeWindow } from "./ranges.js";

@@ -66,6 +66,7 @@ type RespondStatus =
 
 export function createNotifications(sqlite: SqliteDatabase, universe: UniverseDomain) {
   const kinds = new Map<string, KindHandler>();
+  let actionVisible = (_kind: string) => true;
 
   function register(kind: string, handler: KindHandler): void {
     kinds.set(kind, handler);
@@ -118,9 +119,9 @@ export function createNotifications(sqlite: SqliteDatabase, universe: UniverseDo
       summary: row.summary,
       icon: row.icon,
       source: payload.source ?? null,
-      body: payload.body ?? null,
+      body: pausedGovernanceNote(row, actionVisible(row.kind), payload.body ?? null),
       details,
-      actions: row.resolution ? [] : (handler?.actions(row.resolution) ?? []),
+      actions: row.resolution || !actionVisible(row.kind) ? [] : (handler?.actions(row.resolution) ?? []),
       outcome,
       createdAt: row.created_at,
       expiresAt: row.expires_at,
@@ -335,10 +336,9 @@ export function createNotifications(sqlite: SqliteDatabase, universe: UniverseDo
     return present(requireRow(guildId, userId, id));
   }
 
-  function respond(input: { guildId: string; userId: string; id: string; action: string; via: Exclude<ResolvedVia, "system">; now?: Date }): NotificationView {
-    const now = input.now ?? new Date();
-    const timestamp = nowIso(now);
+  function respond(input: { guildId: string; userId: string; id: string; action: string; via: Exclude<ResolvedVia, "system">; now?: Date; attestation?: KindContext["attestation"] }): NotificationView {
     const committed: RespondStatus = withImmediate(sqlite, () => {
+      const timestamp = nowIso(input.now ?? new Date());
       const row = load(input.guildId, input.id);
       if (!row || row.recipient_user_id !== input.userId) {
         throw new AppError("NOT_FOUND", "That notification is not in this server.", 404);
@@ -363,6 +363,7 @@ export function createNotifications(sqlite: SqliteDatabase, universe: UniverseDo
         action: input.action,
         via: input.via,
         now: timestamp,
+        attestation: input.attestation,
       });
       if (!stamp(row.guild_id, row.id, applied.resolution, input.via, timestamp)) {
         const again = load(input.guildId, input.id);
@@ -416,6 +417,9 @@ export function createNotifications(sqlite: SqliteDatabase, universe: UniverseDo
 
   return {
     register,
+    setActionVisible(fn: (kind: string) => boolean) {
+      actionVisible = fn;
+    },
     create,
     list,
     summary,
@@ -488,6 +492,12 @@ function displayDetail(
     return `${new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" }).format(parsed)} UTC`;
   }
   return detail.value;
+}
+
+function pausedGovernanceNote(row: NotificationRow, mutable: boolean, body: string | null): string | null {
+  if (row.resolution || mutable || (row.kind !== "share_offer" && row.kind !== "ceo_offer")) return body;
+  const note = "Governance actions are temporarily unavailable.";
+  return body ? `${body}\n\n${note}` : note;
 }
 
 function isConstraint(error: unknown): boolean {

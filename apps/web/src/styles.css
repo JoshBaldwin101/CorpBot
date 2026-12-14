@@ -609,3 +609,14 @@ a { color: inherit; }
   .app[data-section="notifications"] { padding-bottom: 24px; }
   .app[data-section="notifications"] .tabs { display: none; }
 }
+
+.governance-panel { display: grid; gap: 16px; margin-top: 28px; }
+.governance-panel p { margin: 0; color: #a6acaf; }
+.governance-panel h3 { margin: 8px 0 0; font-size: 0.95rem; font-weight: 560; }
+.governance-actions, .member-results { display: flex; flex-wrap: wrap; gap: 8px; }
+.governance-panel .pill { padding: 0.45rem 0.8rem; font-size: 0.85rem; }
+.vote-row { display: grid; gap: 4px; margin: 8px 0; }
+.vote-track { position: relative; height: 8px; background: #1b1d1f; border-radius: 999px; overflow: hidden; }
+.vote-fill { position: absolute; inset: 0 auto 0 0; background: #a8f07a; }
+.vote-mark { position: absolute; top: 0; bottom: 0; width: 2px; background: #ffffff; }
+.governance-note { color: #a6acaf; }

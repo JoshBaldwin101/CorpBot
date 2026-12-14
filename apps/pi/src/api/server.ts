@@ -1,4 +1,6 @@
 import { discordAvatarHash, isNotificationFilter, isOverviewRange, MAX_MONEY, snowflakeSchema } from "@corpbot/shared";
+import { createAttestation, type AttestationPurpose, type MemberLookup } from "../governance/attestation.js";
+import { createRateLimit } from "../governance/limit.js";
 import Fastify, { type FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { SqliteDatabase } from "../db/connection.js";
@@ -54,6 +56,7 @@ export type ServerDeps = {
   onNotificationQueued?: () => void;
   botStatus?: () => "ready" | "connecting" | "offline";
   lookupUsers?: (userIds: string[]) => Promise<DiscordProfile[]>;
+  lookupMember?: (guildId: string, userId: string) => Promise<MemberLookup>;
   lookupNicknames?: (guildId: string, userIds: string[]) => Promise<GuildNickname[]>;
   logger?: boolean;
 };
@@ -173,12 +176,21 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     const guildId = guildParam(request.params);
     deps.services.overview(session, guildId);
     const body = parseBody(notificationRespondBody, request.body);
+    const notificationId = notificationParam(request.params);
+    const existing = deps.services.notifications.presentById(guildId, notificationId);
+    const attestation =
+      body.action === "accept" && existing?.kind === "share_offer"
+        ? await attest(deps, guildId, session.userId, "share_buyer")
+        : body.action === "accept" && existing?.kind === "ceo_offer"
+          ? await attest(deps, guildId, session.userId, "ceo_recipient")
+          : undefined;
     const view = deps.services.notifications.respond({
       guildId,
       userId: session.userId,
-      id: notificationParam(request.params),
+      id: notificationId,
       action: body.action,
       via: "web",
+      attestation,
     });
     deps.onNotificationQueued?.();
     return view;
@@ -234,6 +246,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
 
   registerCompanyRoutes(app, deps, "companies");
   registerCompanyRoutes(app, deps, "corporations");
+  registerGovernanceRoutes(app, deps);
 
   app.get("/v1/guilds/:guildId/corporations/:companyId/logo", async (request, reply) => {
     const session = requireSession(deps, request.headers["x-session-hash"]);
@@ -329,6 +342,7 @@ function registerCompanyRoutes(app: FastifyInstance, deps: ServerDeps, prefix: "
       })),
       moneyUnit: overview.moneyUnit,
       currencySymbol: overview.currencySymbol,
+      capabilities: { governance: deps.services.governanceGate.capabilities() },
     };
   });
 
@@ -411,15 +425,157 @@ async function withFreshAvatars<T extends { userId: string; avatar: string | nul
   return members.map((member) => (hashes.has(member.userId) ? { ...member, avatar: hashes.get(member.userId) ?? null } : member));
 }
 
+const governanceLooks = createRateLimit();
+const governanceRequest = z.object({ requestId: z.string().min(8).max(80) });
+
+function registerGovernanceRoutes(app: FastifyInstance, deps: ServerDeps): void {
+  const base = "/v1/guilds/:guildId/corporations/:companyId";
+  app.get(`${base}/governance`, async (request) => {
+    const session = requireSession(deps, request.headers["x-session-hash"]);
+    const guildId = guildParam(request.params);
+    deps.services.overview(session, guildId);
+    return deps.services.governance.view(guildId, companyParam(request.params), session.userId);
+  });
+  app.get(`${base}/share-offers`, async (request) => {
+    const session = requireSession(deps, request.headers["x-session-hash"]);
+    const guildId = guildParam(request.params);
+    deps.services.overview(session, guildId);
+    return deps.services.governance.listShareOffers(guildId, companyParam(request.params), session.userId);
+  });
+  app.post(`${base}/share-offers`, async (request) => {
+    const session = requireSession(deps, request.headers["x-session-hash"]);
+    const guildId = guildParam(request.params);
+    deps.services.overview(session, guildId);
+    const body = parseBody(governanceRequest.extend({ recipientUserId: snowflakeSchema, shares: z.number().int().positive(), price: z.number().int().nonnegative() }), request.body);
+    governanceLooks.hit(`${session.userId}:${guildId}`);
+    const created = deps.services.governance.createShareOffer({
+      guildId,
+      sellerUserId: session.userId,
+      companyId: companyParam(request.params),
+      recipient: await attest(deps, guildId, body.recipientUserId, "share_recipient"),
+      shares: body.shares,
+      price: body.price,
+      requestId: body.requestId,
+    });
+    deps.onNotificationQueued?.();
+    return created;
+  });
+  app.post(`${base}/share-offers/:offerId/rescind`, async (request) => {
+    const session = requireSession(deps, request.headers["x-session-hash"]);
+    const guildId = guildParam(request.params);
+    deps.services.overview(session, guildId);
+    const offerId = (request.params as { offerId?: string }).offerId ?? "";
+    if (!/^so[0-9a-f]{24}$/.test(offerId)) throw new AppError("NOT_FOUND", "That offer is not in this server.", 404);
+    return deps.services.governance.rescindShareOffer({ guildId, sellerUserId: session.userId, companyId: companyParam(request.params), offerId });
+  });
+  app.post(`${base}/succession/start`, async (request) => {
+    const session = requireSession(deps, request.headers["x-session-hash"]);
+    const guildId = guildParam(request.params);
+    deps.services.overview(session, guildId);
+    const body = parseBody(governanceRequest.extend({ basisProcessId: z.string().nullable() }), request.body);
+    governanceLooks.hit(`${session.userId}:${guildId}`);
+    const started = deps.services.governance.start({
+      guildId,
+      actorUserId: session.userId,
+      companyId: companyParam(request.params),
+      requestId: body.requestId,
+      basisProcessId: body.basisProcessId,
+      initiator: await attest(deps, guildId, session.userId, "initiator"),
+    });
+    deps.onNotificationQueued?.();
+    return started;
+  });
+  app.post(`${base}/succession/vote`, async (request) => {
+    const session = requireSession(deps, request.headers["x-session-hash"]);
+    const guildId = guildParam(request.params);
+    deps.services.overview(session, guildId);
+    const body = parseBody(
+      governanceRequest.extend({ processId: z.string().min(1), roundId: z.string().min(1), candidateUserId: snowflakeSchema.optional(), clear: z.boolean().optional() }),
+      request.body,
+    );
+    governanceLooks.hit(`${session.userId}:${guildId}`);
+    const voter = await attest(deps, guildId, session.userId, "voter");
+    if (body.clear) {
+      return deps.services.governance.clearBallot({
+        guildId,
+        voterUserId: session.userId,
+        companyId: companyParam(request.params),
+        processId: body.processId,
+        roundId: body.roundId,
+        requestId: body.requestId,
+        voter,
+      });
+    }
+    if (!body.candidateUserId) throw new AppError("INVALID", "Choose a candidate.", 422);
+    const voted = deps.services.governance.vote({
+      guildId,
+      voterUserId: session.userId,
+      companyId: companyParam(request.params),
+      processId: body.processId,
+      roundId: body.roundId,
+      candidateUserId: body.candidateUserId,
+      requestId: body.requestId,
+      voter,
+      candidate: await attest(deps, guildId, body.candidateUserId, "candidate"),
+    });
+    deps.onNotificationQueued?.();
+    return voted;
+  });
+  app.post(`${base}/resign`, async (request) => {
+    const session = requireSession(deps, request.headers["x-session-hash"]);
+    const guildId = guildParam(request.params);
+    deps.services.overview(session, guildId);
+    const body = parseBody(governanceRequest.extend({ leadershipVersion: z.number().int().nonnegative() }), request.body);
+    const resigned = deps.services.governance.resign({
+      guildId,
+      actorUserId: session.userId,
+      companyId: companyParam(request.params),
+      requestId: body.requestId,
+      leadershipVersion: body.leadershipVersion,
+    });
+    deps.onNotificationQueued?.();
+    deps.onPublicationQueued?.();
+    return resigned;
+  });
+  app.get(`${base}/member-search`, async (request) => {
+    const session = requireSession(deps, request.headers["x-session-hash"]);
+    const guildId = guildParam(request.params);
+    deps.services.overview(session, guildId);
+    deps.services.governanceGate.assertOpen();
+    const query = ((request.query as { q?: string }).q ?? "").trim();
+    if (query.length < 2 || query.length > 40) throw new AppError("INVALID", "Enter at least two characters.", 422);
+    governanceLooks.hit(`search:${session.userId}:${guildId}`);
+    const rows = deps.sqlite
+      .prepare(
+        `SELECT m.user_id AS userId, u.username AS username, u.global_name AS globalName
+         FROM universe_members m
+         JOIN discord_users u ON u.user_id = m.user_id
+         WHERE m.guild_id = ? AND (u.username LIKE ? ESCAPE '\\' OR u.global_name LIKE ? ESCAPE '\\' OR m.user_id = ?)
+         LIMIT 8`,
+      )
+      .all(guildId, `%${query.replace(/[\\%_]/g, (character) => `\\${character}`)}%`, `%${query.replace(/[\\%_]/g, (character) => `\\${character}`)}%`, query) as {
+      userId: string;
+      username: string | null;
+      globalName: string | null;
+    }[];
+    return { members: rows };
+  });
+}
+
+async function attest(deps: ServerDeps, guildId: string, userId: string, purpose: AttestationPurpose) {
+  if (!deps.lookupMember) throw new AppError("UNAVAILABLE", "Discord could not confirm that member. Try again.", 503);
+  return createAttestation({ guildId, subjectUserId: userId, purpose, lookup: await deps.lookupMember(guildId, userId) });
+}
+
 function namedUserIds(detail: {
-  ceoUserId: string;
+  ceoUserId: string | null;
   founderUserId: string;
   members: { userId: string }[];
   pendingOffers: { recipientUserId: string }[];
   holdings: { holderType: string; holderId: string }[];
 }): string[] {
   return [
-    detail.ceoUserId,
+    detail.ceoUserId ?? "",
     detail.founderUserId,
     ...detail.members.map((member) => member.userId),
     ...detail.pendingOffers.map((offer) => offer.recipientUserId),

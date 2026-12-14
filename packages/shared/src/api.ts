@@ -146,7 +146,7 @@ export const publicationStateSchema = z.enum([
 export const companyListItemSchema = z.object({
   id: z.string(),
   name: z.string(),
-  ceoUserId: snowflakeSchema,
+  ceoUserId: snowflakeSchema.nullable(),
   ceoName: z.string(),
   treasury: z.number().int(),
   memberCount: z.number().int().nonnegative(),
@@ -159,6 +159,20 @@ export const companyListItemSchema = z.object({
   publicationState: publicationStateSchema.nullable().default(null),
   publicationError: z.string().nullable().default(null),
   listingStatus: z.enum(["private", "public"]).default("private"),
+  succession: z
+    .object({
+      inProgress: z.boolean(),
+      publicOutcome: z.string().nullable(),
+    })
+    .optional(),
+  capabilities: z
+    .object({
+      governance: z.object({
+        state: z.enum(["dark", "active", "paused"]),
+        canMutate: z.boolean(),
+      }),
+    })
+    .optional(),
 });
 
 export const companyListSchema = z.object({

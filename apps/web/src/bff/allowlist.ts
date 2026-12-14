@@ -35,6 +35,14 @@ const routes: { method: string; pattern: RegExp }[] = [
   { method: "GET", pattern: new RegExp(`^/api/guilds/${GUILD}/notifications/${NOTIFICATION}$`) },
   { method: "POST", pattern: new RegExp(`^/api/guilds/${GUILD}/notifications/${NOTIFICATION}/read$`) },
   { method: "POST", pattern: new RegExp(`^/api/guilds/${GUILD}/notifications/${NOTIFICATION}/respond$`) },
+  { method: "GET", pattern: new RegExp(`^/api/guilds/${GUILD}/corporations/${COMPANY}/governance$`) },
+  { method: "GET", pattern: new RegExp(`^/api/guilds/${GUILD}/corporations/${COMPANY}/share-offers$`) },
+  { method: "POST", pattern: new RegExp(`^/api/guilds/${GUILD}/corporations/${COMPANY}/share-offers$`) },
+  { method: "POST", pattern: new RegExp(`^/api/guilds/${GUILD}/corporations/${COMPANY}/share-offers/so[0-9a-f]{24}/rescind$`) },
+  { method: "POST", pattern: new RegExp(`^/api/guilds/${GUILD}/corporations/${COMPANY}/succession/start$`) },
+  { method: "POST", pattern: new RegExp(`^/api/guilds/${GUILD}/corporations/${COMPANY}/succession/vote$`) },
+  { method: "POST", pattern: new RegExp(`^/api/guilds/${GUILD}/corporations/${COMPANY}/resign$`) },
+  { method: "GET", pattern: new RegExp(`^/api/guilds/${GUILD}/corporations/${COMPANY}/member-search$`) },
 ];
 
 export function normalizeApiPath(pathname: string): string {
@@ -93,6 +101,18 @@ export function toPiPath(pathname: string, search: URLSearchParams): string | nu
   if (company) return `/v1/guilds/${company[1]}/corporations/${company[2]}`;
   const logo = pathname.match(new RegExp(`^/api/guilds/(${GUILD})/corporations/(${COMPANY})/logo$`));
   if (logo) return `/v1/guilds/${logo[1]}/corporations/${logo[2]}/logo`;
+  const governance = pathname.match(
+    new RegExp(`^/api/guilds/(${GUILD})/corporations/(${COMPANY})/(governance|share-offers|succession/start|succession/vote|resign|member-search)$`),
+  );
+  if (governance) {
+    if (governance[3] === "member-search") {
+      const q = searchParam(search, "q");
+      return `/v1/guilds/${governance[1]}/corporations/${governance[2]}/member-search${q ? `?q=${encodeURIComponent(q)}` : ""}`;
+    }
+    return `/v1/guilds/${governance[1]}/corporations/${governance[2]}/${governance[3]}`;
+  }
+  const shareRescind = pathname.match(new RegExp(`^/api/guilds/(${GUILD})/corporations/(${COMPANY})/share-offers/(so[0-9a-f]{24})/rescind$`));
+  if (shareRescind) return `/v1/guilds/${shareRescind[1]}/corporations/${shareRescind[2]}/share-offers/${shareRescind[3]}/rescind`;
   const publication = pathname.match(new RegExp(`^/api/guilds/(${GUILD})/corporations/(${COMPANY})/publication$`));
   if (publication) return `/v1/guilds/${publication[1]}/corporations/${publication[2]}/publication`;
   return null;
@@ -120,7 +140,7 @@ function notificationListPath(guildId: string, search: URLSearchParams): string 
 function searchParam(search: URLSearchParams, key: string): string {
   const value = (search.get(key) ?? "").trim();
   if (!value || value.length > 40) return "";
-  if (!/^[\p{L}\p{N} .'-]+$/u.test(value)) return "";
+  if (!/^[\p{L}\p{N} ._'-]+$/u.test(value)) return "";
   return value;
 }
 
@@ -153,6 +173,51 @@ export function wagePatch(input: unknown): { wage: number } | null {
   const wage = (input as { wage?: unknown }).wage;
   if (typeof wage !== "number" || !Number.isSafeInteger(wage) || wage < 0) return null;
   return { wage };
+}
+
+export function governanceAction(input: unknown): Record<string, unknown> | null {
+  if (input === null || typeof input !== "object" || Array.isArray(input)) return null;
+  const source = input as Record<string, unknown>;
+  if ("attestation" in source) return null;
+  if (typeof source.requestId !== "string" || source.requestId.length < 8 || source.requestId.length > 80) return null;
+  const body: Record<string, unknown> = { requestId: source.requestId };
+  if (source.recipientUserId !== undefined) {
+    if (typeof source.recipientUserId !== "string" || !/^[0-9]{17,20}$/.test(source.recipientUserId)) return null;
+    body.recipientUserId = source.recipientUserId;
+  }
+  if (source.shares !== undefined) {
+    if (typeof source.shares !== "number" || !Number.isSafeInteger(source.shares) || source.shares < 1) return null;
+    body.shares = source.shares;
+  }
+  if (source.price !== undefined) {
+    if (typeof source.price !== "number" || !Number.isSafeInteger(source.price) || source.price < 0) return null;
+    body.price = source.price;
+  }
+  if (source.basisProcessId !== undefined) {
+    if (source.basisProcessId !== null && typeof source.basisProcessId !== "string") return null;
+    body.basisProcessId = source.basisProcessId;
+  }
+  if (source.processId !== undefined) {
+    if (typeof source.processId !== "string" || source.processId.length < 1) return null;
+    body.processId = source.processId;
+  }
+  if (source.roundId !== undefined) {
+    if (typeof source.roundId !== "string" || source.roundId.length < 1) return null;
+    body.roundId = source.roundId;
+  }
+  if (source.candidateUserId !== undefined) {
+    if (typeof source.candidateUserId !== "string" || !/^[0-9]{17,20}$/.test(source.candidateUserId)) return null;
+    body.candidateUserId = source.candidateUserId;
+  }
+  if (source.clear !== undefined) {
+    if (typeof source.clear !== "boolean") return null;
+    body.clear = source.clear;
+  }
+  if (source.leadershipVersion !== undefined) {
+    if (typeof source.leadershipVersion !== "number" || !Number.isSafeInteger(source.leadershipVersion) || source.leadershipVersion < 0) return null;
+    body.leadershipVersion = source.leadershipVersion;
+  }
+  return body;
 }
 
 export function notificationResponse(input: unknown): { action: "accept" | "decline" } | null {
