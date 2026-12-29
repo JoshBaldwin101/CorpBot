@@ -13,7 +13,7 @@ import { newId, nowIso, payloadHash } from "../ids.js";
 import type { GovernanceGate } from "../governance/gate.js";
 import { classifyAttestation, requireMember, type Attestation } from "../governance/attestation.js";
 import { postBalanced, readReceiptReplay, writeReceipt } from "./ledger.js";
-import { walletId, type UniverseDomain } from "./universe.js";
+import { displayUser, walletId, type UniverseDomain } from "./universe.js";
 import type { KindContext, KindHandler, NotificationPayload } from "../notifications/kinds.js";
 import type { CreateNotification } from "../notifications/service.js";
 
@@ -77,6 +77,10 @@ export function createGovernance(
 ) {
   function txNow(): string {
     return nowIso(clock());
+  }
+
+  function labelUser(guildId: string, userId: string): string {
+    return displayUser(sqlite, userId, { guildId });
   }
 
   function assertGuild(guildId: string): void {
@@ -945,10 +949,30 @@ export function createGovernance(
           initiationThreshold: initiationThreshold(books.issued),
           viewerShares: shares,
           committed: mine?.weight ?? 0,
-          candidates: [...totals.entries()].map(([userId, weight]) => ({ userId, weight })),
-          ballots: shareholder ? ballots.map((ballot) => ({ voterUserId: ballot.voter_user_id, candidateUserId: ballot.candidate_user_id, weight: ballot.weight })) : null,
-          pendingOffer: offer ? { id: offer.id, recipientUserId: offer.recipient_user_id, expiresAt: offer.expires_at } : null,
-          history: history.map((item) => ({ roundId: item.id, closeReason: item.close_reason, winnerUserId: item.winner_user_id })),
+          candidates: [...totals.entries()].map(([userId, weight]) => ({ userId, name: labelUser(guildId, userId), weight })),
+          ballots: shareholder
+            ? ballots.map((ballot) => ({
+                voterUserId: ballot.voter_user_id,
+                voterName: labelUser(guildId, ballot.voter_user_id),
+                candidateUserId: ballot.candidate_user_id,
+                candidateName: labelUser(guildId, ballot.candidate_user_id),
+                weight: ballot.weight,
+              }))
+            : null,
+          pendingOffer: offer
+            ? {
+                id: offer.id,
+                recipientUserId: offer.recipient_user_id,
+                recipientName: labelUser(guildId, offer.recipient_user_id),
+                expiresAt: offer.expires_at,
+              }
+            : null,
+          history: history.map((item) => ({
+            roundId: item.id,
+            closeReason: item.close_reason,
+            winnerUserId: item.winner_user_id,
+            winnerName: item.winner_user_id ? labelUser(guildId, item.winner_user_id) : null,
+          })),
         },
       };
     });
@@ -971,7 +995,20 @@ export function createGovernance(
       recipient_user_id: string;
       seller_user_id: string;
     }[];
-    return { offers: rows.map((row) => ({ id: row.id, shares: row.shares, price: row.price, status: row.status, expiresAt: row.expires_at, recipientUserId: row.recipient_user_id, sellerUserId: row.seller_user_id, outbound: row.seller_user_id === userId })) };
+    return {
+      offers: rows.map((row) => ({
+        id: row.id,
+        shares: row.shares,
+        price: row.price,
+        status: row.status,
+        expiresAt: row.expires_at,
+        recipientUserId: row.recipient_user_id,
+        recipientName: labelUser(guildId, row.recipient_user_id),
+        sellerUserId: row.seller_user_id,
+        sellerName: labelUser(guildId, row.seller_user_id),
+        outbound: row.seller_user_id === userId,
+      })),
+    };
   }
 
   function remind(now = clock()): number {

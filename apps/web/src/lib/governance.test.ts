@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { parseMemberQuery, staleGovernanceResponse, uncommittedShares, votePercent } from "./governance.js";
+import { displayPerson, parseMemberQuery, staleGovernanceResponse, uncommittedShares, votePercent } from "./governance.js";
 
 describe("governance display", () => {
+  it("prefers a readable name over a blank label", () => {
+    expect(displayPerson("Ada Lovelace")).toBe("Ada Lovelace");
+    expect(displayPerson("  ")).toBe("Member");
+    expect(displayPerson(null)).toBe("Member");
+  });
+
   it("reads a Discord mention or user id and searches known names", () => {
     expect(parseMemberQuery("<@200000000000000002>")).toEqual({ userId: "200000000000000002", search: null });
     expect(parseMemberQuery("<@!200000000000000002>")).toEqual({ userId: "200000000000000002", search: null });

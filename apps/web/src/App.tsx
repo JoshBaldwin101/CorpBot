@@ -4,6 +4,7 @@ import { DevOverview } from "./routes/dev-overview";
 import { Companies } from "./routes/corporations";
 import { AddServer, CompanyPage, GuildIndex, Overview, Settings } from "./routes/pages";
 import { NotificationsPage } from "./routes/notifications";
+import { NotFound } from "./routes/not-found";
 import { Preferences } from "./routes/preferences";
 import { AppShell } from "./routes/shell";
 
@@ -34,7 +35,9 @@ export function App() {
         <Route path=":guildId/notifications" element={<NotificationsPage />} />
         <Route path=":guildId/notifications/:notificationId" element={<NotificationsPage />} />
         <Route path=":guildId/settings" element={<Settings />} />
+        <Route path="*" element={<NotFound inApp />} />
       </Route>
+      <Route path="*" element={<NotFound />} />
     </Routes>
   );
 }

@@ -1,6 +1,7 @@
+import * as AlertDialog from "@radix-ui/react-alert-dialog";
 import { useState } from "react";
 import { ApiError, apiGet, apiSend, useGet } from "../lib/api.js";
-import { parseMemberQuery, staleGovernanceResponse, uncommittedShares, votePercent } from "../lib/governance.js";
+import { displayPerson, parseMemberQuery, staleGovernanceResponse, uncommittedShares, votePercent } from "../lib/governance.js";
 
 type GovernanceResponse = {
   state: "dark" | "active" | "paused";
@@ -20,10 +21,10 @@ type GovernanceResponse = {
     initiationThreshold: number;
     viewerShares: number;
     committed: number;
-    candidates: { userId: string; weight: number }[];
-    ballots: { voterUserId: string; candidateUserId: string; weight: number }[] | null;
-    pendingOffer: { id: string; recipientUserId: string; expiresAt: string } | null;
-    history: { roundId: string; closeReason: string | null; winnerUserId: string | null }[];
+    candidates: { userId: string; name?: string; weight: number }[];
+    ballots: { voterUserId: string; voterName?: string; candidateUserId: string; candidateName?: string; weight: number }[] | null;
+    pendingOffer: { id: string; recipientUserId: string; recipientName?: string; expiresAt: string } | null;
+    history: { roundId: string; closeReason: string | null; winnerUserId: string | null; winnerName?: string | null }[];
   };
 };
 
@@ -34,11 +35,16 @@ type ShareOffer = {
   status: string;
   expiresAt: string;
   recipientUserId: string;
+  recipientName?: string;
   sellerUserId: string;
   outbound: boolean;
 };
 
 type MemberHit = { userId: string; username: string | null; globalName: string | null };
+
+function hitLabel(hit: MemberHit): string {
+  return displayPerson(hit.globalName || hit.username);
+}
 
 export function GovernancePanel(props: { guildId: string; companyId: string; viewerUserId: string; paused: boolean }) {
   const path = `/api/guilds/${props.guildId}/corporations/${props.companyId}/governance`;
@@ -47,12 +53,15 @@ export function GovernancePanel(props: { guildId: string; companyId: string; vie
   const offers = useGet<{ offers: ShareOffer[] }>(offersPath, 15_000);
   const [message, setMessage] = useState<string | null>(null);
   const [candidate, setCandidate] = useState("");
+  const [candidateId, setCandidateId] = useState<string | null>(null);
   const [recipient, setRecipient] = useState("");
+  const [recipientId, setRecipientId] = useState<string | null>(null);
   const [shares, setShares] = useState("1");
   const [price, setPrice] = useState("0");
   const [hits, setHits] = useState<MemberHit[]>([]);
   const [pick, setPick] = useState<"candidate" | "recipient">("candidate");
   const [confirmResign, setConfirmResign] = useState(false);
+  const [confirmStart, setConfirmStart] = useState(false);
   const view = state.data;
   if (!view || view.state === "dark") return null;
   const restricted = view.restricted;
@@ -76,12 +85,17 @@ export function GovernancePanel(props: { guildId: string; companyId: string; vie
     }
   }
 
-  async function search(raw: string, target: "candidate" | "recipient", assign: (userId: string) => void) {
+  async function search(raw: string, target: "candidate" | "recipient") {
     setPick(target);
-    assign(raw);
     const parsed = parseMemberQuery(raw);
+    if (target === "candidate") {
+      setCandidate(raw);
+      setCandidateId(parsed.userId);
+    } else {
+      setRecipient(raw);
+      setRecipientId(parsed.userId);
+    }
     if (parsed.userId) {
-      assign(parsed.userId);
       setHits([]);
       return;
     }
@@ -99,7 +113,12 @@ export function GovernancePanel(props: { guildId: string; companyId: string; vie
     }
   }
 
+  function chosenUser(id: string | null, raw: string): string {
+    return id ?? parseMemberQuery(raw).userId ?? raw.trim();
+  }
+
   const pending = (offers.data?.offers ?? []).filter((offer) => offer.outbound && offer.status === "pending");
+  const offerPrice = price.trim() === "" ? null : Number(price);
   return (
     <section className="governance-panel">
       <h2 className="section">Governance</h2>
@@ -119,31 +138,39 @@ export function GovernancePanel(props: { guildId: string; companyId: string; vie
           {restricted.deadlineAt ? <p>Voting deadline: {restricted.deadlineAt}.</p> : null}
           {restricted.phase === "offer" && restricted.pendingOffer ? (
             <p>
-              A CEO offer is pending for {restricted.pendingOffer.recipientUserId} until {restricted.pendingOffer.expiresAt}. Voting is paused until it
-              is resolved.
+              A CEO offer is pending for {displayPerson(restricted.pendingOffer.recipientName)} until {restricted.pendingOffer.expiresAt}. Voting is
+              paused until it is resolved.
             </p>
           ) : null}
-          {restricted.candidates.map((item) => (
-            <div className="vote-row" key={item.userId}>
-              <span>
-                {item.userId}: {item.weight.toLocaleString("en-US")} ({votePercent(item.weight, restricted.outstanding)}%)
-              </span>
-              <div className="vote-track">
-                <span className="vote-fill" style={{ width: `${votePercent(item.weight, restricted.outstanding)}%` }} />
-                <span className="vote-mark" style={{ left: `${votePercent(restricted.winningWeight, restricted.outstanding)}%` }} />
+          {restricted.candidates.length > 0 ? (
+            restricted.candidates.map((item) => (
+              <div className="vote-row" key={item.userId}>
+                <span>
+                  {displayPerson(item.name)}: {item.weight.toLocaleString("en-US")} ({votePercent(item.weight, restricted.outstanding)}%)
+                </span>
+                <div className="vote-track">
+                  <span className="vote-fill" style={{ width: `${votePercent(item.weight, restricted.outstanding)}%` }} />
+                  <span className="vote-mark" style={{ left: `${votePercent(restricted.winningWeight, restricted.outstanding)}%` }} />
+                </div>
               </div>
-            </div>
-          ))}
+            ))
+          ) : restricted.phase === "voting" ? (
+            <p>No candidates have votes yet.</p>
+          ) : null}
           {restricted.ballots ? (
             <>
               <h3>Ballots</h3>
-              <ul>
-                {restricted.ballots.map((ballot) => (
-                  <li key={ballot.voterUserId}>
-                    {ballot.voterUserId} committed {ballot.weight.toLocaleString("en-US")} to {ballot.candidateUserId}
-                  </li>
-                ))}
-              </ul>
+              {restricted.ballots.length > 0 ? (
+                <ul>
+                  {restricted.ballots.map((ballot) => (
+                    <li key={ballot.voterUserId}>
+                      {displayPerson(ballot.voterName)} committed {ballot.weight.toLocaleString("en-US")} to {displayPerson(ballot.candidateName)}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p>No ballots have been cast yet.</p>
+              )}
             </>
           ) : null}
           {restricted.history.length > 0 ? (
@@ -153,7 +180,7 @@ export function GovernancePanel(props: { guildId: string; companyId: string; vie
                 {restricted.history.map((round) => (
                   <li key={round.roundId}>
                     {round.closeReason ?? "closed"}
-                    {round.winnerUserId ? ` · ${round.winnerUserId}` : ""}
+                    {round.winnerUserId ? ` · ${displayPerson(round.winnerName)}` : ""}
                   </li>
                 ))}
               </ul>
@@ -164,17 +191,16 @@ export function GovernancePanel(props: { guildId: string; companyId: string; vie
               className="field"
               onSubmit={(event) => {
                 event.preventDefault();
-                const chosen = parseMemberQuery(candidate).userId ?? candidate.trim();
                 void send(`/api/guilds/${props.guildId}/corporations/${props.companyId}/succession/vote`, {
                   processId: restricted.processId,
                   roundId: restricted.roundId,
-                  candidateUserId: chosen,
+                  candidateUserId: chosenUser(candidateId, candidate),
                 });
               }}
             >
               <input
                 value={candidate}
-                onChange={(event) => void search(event.target.value, "candidate", setCandidate)}
+                onChange={(event) => void search(event.target.value, "candidate")}
                 placeholder="Candidate name, user ID, or mention"
               />
               <div className="governance-actions">
@@ -201,15 +227,7 @@ export function GovernancePanel(props: { guildId: string; companyId: string; vie
           ) : null}
           <div className="governance-actions">
             {canMutate && shareholder && !view.inProgress && restricted.viewerShares >= restricted.initiationThreshold ? (
-              <button
-                className="pill"
-                type="button"
-                onClick={() =>
-                  void send(`/api/guilds/${props.guildId}/corporations/${props.companyId}/succession/start`, {
-                    basisProcessId: restricted.basisProcessId,
-                  })
-                }
-              >
+              <button className="pill" type="button" onClick={() => setConfirmStart(true)}>
                 Start succession
               </button>
             ) : null}
@@ -239,6 +257,32 @@ export function GovernancePanel(props: { guildId: string; companyId: string; vie
               </button>
             </div>
           ) : null}
+          <AlertDialog.Root open={confirmStart} onOpenChange={setConfirmStart}>
+            <AlertDialog.Portal>
+              <AlertDialog.Overlay className="modal-overlay" />
+              <AlertDialog.Content className="modal">
+                <AlertDialog.Title>Start a succession election?</AlertDialog.Title>
+                <AlertDialog.Description>
+                  Shareholders can vote for a candidate. The current chief executive stays in office until a successor accepts.
+                </AlertDialog.Description>
+                <div className="modal-actions">
+                  <button
+                    className="pill"
+                    type="button"
+                    onClick={() => {
+                      setConfirmStart(false);
+                      void send(`/api/guilds/${props.guildId}/corporations/${props.companyId}/succession/start`, {
+                        basisProcessId: restricted.basisProcessId,
+                      });
+                    }}
+                  >
+                    Start succession
+                  </button>
+                  <AlertDialog.Cancel className="pill ghost">Cancel</AlertDialog.Cancel>
+                </div>
+              </AlertDialog.Content>
+            </AlertDialog.Portal>
+          </AlertDialog.Root>
         </>
       ) : null}
       {canMutate && shareholder ? (
@@ -246,11 +290,20 @@ export function GovernancePanel(props: { guildId: string; companyId: string; vie
           className="field"
           onSubmit={(event) => {
             event.preventDefault();
-            const chosen = parseMemberQuery(recipient).userId ?? recipient.trim();
+            const nextShares = shares.trim();
+            const nextPrice = price.trim();
+            if (!/^\d+$/.test(nextShares) || Number(nextShares) < 1) {
+              setMessage("Enter a whole number of shares.");
+              return;
+            }
+            if (!/^\d+$/.test(nextPrice)) {
+              setMessage("Enter a whole total price. Zero is a gift.");
+              return;
+            }
             void send(`/api/guilds/${props.guildId}/corporations/${props.companyId}/share-offers`, {
-              recipientUserId: chosen,
-              shares: Number(shares),
-              price: Number(price),
+              recipientUserId: chosenUser(recipientId, recipient),
+              shares: Number(nextShares),
+              price: Number(nextPrice),
             });
           }}
         >
@@ -258,13 +311,13 @@ export function GovernancePanel(props: { guildId: string; companyId: string; vie
           <p className="governance-note">Pending offers do not reserve shares. Only a settlement backed by your current holding can succeed.</p>
           <input
             value={recipient}
-            onChange={(event) => void search(event.target.value, "recipient", setRecipient)}
+            onChange={(event) => void search(event.target.value, "recipient")}
             placeholder="Recipient name, user ID, or mention"
           />
           <input value={shares} onChange={(event) => setShares(event.target.value)} inputMode="numeric" aria-label="Shares" />
           <input value={price} onChange={(event) => setPrice(event.target.value)} inputMode="numeric" aria-label="Total price" />
           <button className="pill" type="submit">
-            {Number(price) === 0 ? "Offer as a gift" : "Offer shares"}
+            {offerPrice === 0 ? "Offer as a gift" : "Offer shares"}
           </button>
         </form>
       ) : null}
@@ -276,12 +329,18 @@ export function GovernancePanel(props: { guildId: string; companyId: string; vie
               type="button"
               key={hit.userId}
               onClick={() => {
-                if (pick === "candidate") setCandidate(hit.userId);
-                else setRecipient(hit.userId);
+                const label = hitLabel(hit);
+                if (pick === "candidate") {
+                  setCandidate(label);
+                  setCandidateId(hit.userId);
+                } else {
+                  setRecipient(label);
+                  setRecipientId(hit.userId);
+                }
                 setHits([]);
               }}
             >
-              {hit.globalName || hit.username || hit.userId}
+              {hitLabel(hit)}
             </button>
           ))}
         </div>
@@ -292,8 +351,8 @@ export function GovernancePanel(props: { guildId: string; companyId: string; vie
           <ul>
             {pending.map((offer) => (
               <li key={offer.id}>
-                {offer.shares.toLocaleString("en-US")} shares to {offer.recipientUserId} for {offer.price === 0 ? "a gift" : offer.price.toLocaleString("en-US")}{" "}
-                until {offer.expiresAt}.{" "}
+                {offer.shares.toLocaleString("en-US")} shares to {displayPerson(offer.recipientName)} for{" "}
+                {offer.price === 0 ? "a gift" : offer.price.toLocaleString("en-US")} until {offer.expiresAt}.{" "}
                 {canMutate ? (
                   <button className="pill ghost" type="button" onClick={() => void send(`${offersPath}/${offer.id}/rescind`, {})}>
                     Rescind

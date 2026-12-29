@@ -6,10 +6,12 @@ import {
   formatChartTime,
   formatCorporateEfficiency,
   formatMoney,
+  formatOwnership,
   formatSignedMoney,
   publicationListSchema,
   overviewHistorySchema,
   overviewSchema,
+  ownershipPercent,
   parseGuildSettings,
   settingsResponseSchema,
   showAvailableCash,
@@ -31,7 +33,9 @@ import { CorporationList } from "../components/CorporationList";
 import { RangeTabs } from "../components/RangeTabs";
 import { Avatar, MemberMenu, OfferMenu, StateMessage } from "../components/ui";
 import { apiSend, useGet } from "../lib/api";
+import { companyLoadFailure } from "../lib/company-load";
 import { formatTimeRemaining } from "../lib/offers";
+import { parsePercentSetting, parseWholeSetting } from "../lib/settings-form";
 import { forgetGuild, manageableUninstalled, rememberGuild, selectGuild } from "../lib/guilds";
 import { resolveOverviewAccent, type Accent } from "../lib/trend";
 import { GovernancePanel } from "./governance";
@@ -257,7 +261,21 @@ export function CompanyPage() {
   const parsedCompany = state.data ? companyDetailSchema.safeParse(state.data) : null;
   if (state.loading && !state.data) return <div className="skeleton" />;
   if (state.error || !parsedCompany?.success) {
-    return <StateMessage title="That corporation is not in this server.">{state.error}</StateMessage>;
+    const failure = companyLoadFailure(state.status);
+    return (
+      <StateMessage title={failure.title}>
+        {failure.missing ? (
+          <Link to={`/app/${guildId}/corporations`}>Back to the registry</Link>
+        ) : (
+          <>
+            {state.error ?? "The corporation could not be read."} Nothing was changed.{" "}
+            <button type="button" className="linkish" onClick={() => state.reload()}>
+              Retry
+            </button>
+          </>
+        )}
+      </StateMessage>
+    );
   }
   const company = parsedCompany.data;
   const pendingOffers = company.isCeo ? company.pendingOffers.filter((offer) => Date.parse(offer.expiresAt) > now) : [];
@@ -376,7 +394,35 @@ export function CompanyPage() {
             );
           })}
         </ul>
-      ) : null}
+      ) : (
+        <p className="muted">No members.</p>
+      )}
+      <h2 className="section">Shareholders</h2>
+      {company.holdings.length > 0 ? (
+        <ul className="member-list">
+          {company.holdings.map((holding) => {
+            const percent = ownershipPercent(holding.shares, company.issuedShares);
+            return (
+              <li className="member-row" key={`${holding.holderType}:${holding.holderId}`}>
+                <div className="member-main">
+                  <div className="member-copy">
+                    <strong className="member-name">{holding.holderName}</strong>
+                    <div className="member-sub">
+                      <span>{holding.holderType === "company" ? "Corporation" : "Shareholder"}</span>
+                    </div>
+                  </div>
+                </div>
+                <span className="member-shares">
+                  {shareCountLabel(holding.shares)}
+                  {percent !== null ? ` · ${formatOwnership(percent)}` : ""}
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      ) : (
+        <p className="muted">No shareholders.</p>
+      )}
       {pendingOffers.length > 0 ? (
         <>
           <h2 className="section">Pending job offers</h2>
@@ -603,16 +649,40 @@ function MemberWage({
   );
 }
 
+type NumericDrafts = {
+  workMin: string;
+  workMax: string;
+  workCooldownSeconds: string;
+  filingFee: string;
+  minStartingCapital: string;
+  corporationCap: string;
+  memberCap: string;
+};
+
+function numericDraftsFrom(settings: GuildSettings): NumericDrafts {
+  return {
+    workMin: String(settings.workMin),
+    workMax: String(settings.workMax),
+    workCooldownSeconds: String(settings.workCooldownSeconds),
+    filingFee: String(settings.filingFee),
+    minStartingCapital: String(settings.minStartingCapital),
+    corporationCap: String(settings.corporationCap),
+    memberCap: String(settings.memberCap),
+  };
+}
+
 export function Settings() {
   const { guildId = "" } = useParams();
   const state = useGet<SettingsResponse>(`/api/guilds/${guildId}/settings`);
   const [form, setForm] = useState<GuildSettings | null>(null);
+  const [numbers, setNumbers] = useState<NumericDrafts | null>(null);
   const [rateText, setRateText] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   useEffect(() => {
     if (!state.data) return;
     setForm(state.data.settings);
+    setNumbers(numericDraftsFrom(state.data.settings));
     setRateText(String(state.data.settings.corporateRevenueRateBps / 100));
   }, [state.data]);
   if (state.status === 403) return <StateMessage title="An admin has to change the wage.">Manage Server is the office that edits this.</StateMessage>;
@@ -620,7 +690,7 @@ export function Settings() {
   if (state.error || !state.data || !settingsResponseSchema.safeParse(state.data).success) {
     return <StateMessage title="Settings are unavailable.">{state.error}</StateMessage>;
   }
-  if (!form) return <div className="skeleton" />;
+  if (!form || !numbers) return <div className="skeleton" />;
   return (
     <section className="narrow">
       <h1>Settings</h1>
@@ -628,7 +698,41 @@ export function Settings() {
       <form
         onSubmit={(event) => {
           event.preventDefault();
-          const parsed = parseGuildSettings(form);
+          const workMin = parseWholeSetting(numbers.workMin);
+          const workMax = parseWholeSetting(numbers.workMax);
+          const workCooldownSeconds = parseWholeSetting(numbers.workCooldownSeconds);
+          const filingFee = parseWholeSetting(numbers.filingFee);
+          const minStartingCapital = parseWholeSetting(numbers.minStartingCapital);
+          const corporationCap = parseWholeSetting(numbers.corporationCap);
+          const memberCap = parseWholeSetting(numbers.memberCap);
+          const corporateRevenueRateBps = parsePercentSetting(rateText);
+          if (
+            workMin === null ||
+            workMax === null ||
+            workCooldownSeconds === null ||
+            filingFee === null ||
+            minStartingCapital === null ||
+            corporationCap === null ||
+            memberCap === null
+          ) {
+            setMessage("Enter a whole number for each numeric setting.");
+            return;
+          }
+          if (corporateRevenueRateBps === null) {
+            setMessage("Enter a corporate revenue rate.");
+            return;
+          }
+          const parsed = parseGuildSettings({
+            ...form,
+            workMin,
+            workMax,
+            workCooldownSeconds,
+            filingFee,
+            minStartingCapital,
+            corporationCap,
+            memberCap,
+            corporateRevenueRateBps,
+          });
           if (!parsed.ok) {
             setMessage(parsed.message);
             return;
@@ -643,19 +747,19 @@ export function Settings() {
       >
         <label className="field">
           <span>Minimum</span>
-          <input type="number" value={form.workMin} min={0} onChange={(event) => setForm({ ...form, workMin: Number(event.target.value) })} />
+          <input type="number" value={numbers.workMin} min={0} onChange={(event) => setNumbers({ ...numbers, workMin: event.target.value })} />
         </label>
         <label className="field">
           <span>Maximum</span>
-          <input type="number" value={form.workMax} min={0} onChange={(event) => setForm({ ...form, workMax: Number(event.target.value) })} />
+          <input type="number" value={numbers.workMax} min={0} onChange={(event) => setNumbers({ ...numbers, workMax: event.target.value })} />
         </label>
         <label className="field">
           <span>Cooldown seconds</span>
           <input
             type="number"
-            value={form.workCooldownSeconds}
+            value={numbers.workCooldownSeconds}
             min={0}
-            onChange={(event) => setForm({ ...form, workCooldownSeconds: Number(event.target.value) })}
+            onChange={(event) => setNumbers({ ...numbers, workCooldownSeconds: event.target.value })}
           />
         </label>
         <label className="field">
@@ -670,25 +774,25 @@ export function Settings() {
         <p className="lede">Filing fee and opening capital are whole units of this server's currency. Zero is allowed. A new corporation is not posted to Discord until a forum is set.</p>
         <label className="field">
           <span>Filing fee</span>
-          <input type="number" value={form.filingFee} min={0} onChange={(event) => setForm({ ...form, filingFee: Number(event.target.value) })} />
+          <input type="number" value={numbers.filingFee} min={0} onChange={(event) => setNumbers({ ...numbers, filingFee: event.target.value })} />
         </label>
         <label className="field">
           <span>Minimum starting capital</span>
           <input
             type="number"
-            value={form.minStartingCapital}
+            value={numbers.minStartingCapital}
             min={0}
-            onChange={(event) => setForm({ ...form, minStartingCapital: Number(event.target.value) })}
+            onChange={(event) => setNumbers({ ...numbers, minStartingCapital: event.target.value })}
           />
         </label>
         <label className="field">
           <span>Corporation cap</span>
           <input
             type="number"
-            value={form.corporationCap}
+            value={numbers.corporationCap}
             min={0}
             max={1_000_000}
-            onChange={(event) => setForm({ ...form, corporationCap: Number(event.target.value) })}
+            onChange={(event) => setNumbers({ ...numbers, corporationCap: event.target.value })}
           />
           <span>New corporations stop once this many exist. Lowering the cap leaves the ones already open until the total falls under it.</span>
         </label>
@@ -696,10 +800,10 @@ export function Settings() {
           <span>Member cap</span>
           <input
             type="number"
-            value={form.memberCap}
+            value={numbers.memberCap}
             min={1}
             max={1_000_000}
-            onChange={(event) => setForm({ ...form, memberCap: Number(event.target.value) })}
+            onChange={(event) => setNumbers({ ...numbers, memberCap: event.target.value })}
           />
           <span>The chief executive counts. Lowering the cap leaves current members until the roster falls under it.</span>
         </label>
@@ -711,14 +815,7 @@ export function Settings() {
             min={0}
             max={100}
             step={0.01}
-            onChange={(event) => {
-              const text = event.target.value;
-              setRateText(text);
-              const percent = Number(text);
-              const corporateRevenueRateBps =
-                text.trim() === "" ? 0 : Number.isFinite(percent) ? Math.round(percent * 100) : form.corporateRevenueRateBps;
-              setForm({ ...form, corporateRevenueRateBps });
-            }}
+            onChange={(event) => setRateText(event.target.value)}
           />
           <span>
             Percent of a member's wage the corporation earns when that member works for it. 10 is 10%. The member keeps their full wage. Corporate
@@ -821,6 +918,7 @@ function ForumField({ guildId, value, onChange }: { guildId: string; value: stri
       {parsed?.forums.find((forum) => forum.id === value && !forum.suitable)?.reason ? (
         <span>{parsed.forums.find((forum) => forum.id === value)?.reason}</span>
       ) : null}
+      {parsed && parsed.forums.length === 0 ? <span>No Discord forums are available.</span> : null}
       {forums.error ? <p className="loss">{forums.error}</p> : null}
     </div>
   );
@@ -838,6 +936,7 @@ function Publications({ guildId }: { guildId: string }) {
     <div>
       <h2 className="section">Forum listings</h2>
       <p className="muted">Changing the forum applies to future posts. A deleted or locked thread has to be retried or linked.</p>
+      {parsed.publications.length === 0 ? <p className="muted">No forum listings.</p> : null}
       {parsed.publications.map((item) => (
         <div className="row" key={item.companyId}>
           <div>

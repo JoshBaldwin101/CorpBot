@@ -2,7 +2,7 @@ import type { NotificationFilter, NotificationList, NotificationView } from "@co
 import { NOTIFICATION_FILTERS } from "@corpbot/shared";
 import { Bell, Briefcase, Check, Info, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router";
+import { Link, useParams } from "react-router";
 import { StateMessage } from "../components/ui";
 import { ApiError, apiGet, apiSend } from "../lib/api";
 import { corporationHref, notificationHref, notifyNotificationsChanged, outcomeLine, relativeTime } from "../lib/notifications";
@@ -16,7 +16,6 @@ const FILTER_LABEL: Record<NotificationFilter, string> = {
 
 export function NotificationsPage() {
   const { guildId = "", notificationId } = useParams();
-  const navigate = useNavigate();
   const wide = useMinWidth(860);
   const [filter, setFilter] = useState<NotificationFilter>("all");
   const [items, setItems] = useState<NotificationView[]>([]);
@@ -75,11 +74,6 @@ export function NotificationsPage() {
     observer.observe(node);
     return () => observer.disconnect();
   }, [cursor, filter, load, loading, loadingMore]);
-
-  useEffect(() => {
-    if (!wide || notificationId || items.length === 0) return;
-    navigate(notificationHref(guildId, items[0]?.id ?? ""), { replace: true });
-  }, [guildId, items, navigate, notificationId, wide]);
 
   useEffect(() => {
     if (!notificationId) {

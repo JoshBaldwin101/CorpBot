@@ -122,7 +122,7 @@ a { color: inherit; }
 .corp-stat dd { margin: 0; font-size: clamp(1.35rem, 2.4vw, 1.75rem); line-height: 1.15; letter-spacing: -0.04em; font-weight: 520; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .member-list { list-style: none; margin: 0; padding: 0; min-width: 0; }
 .member-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; min-width: 0; padding: 14px 0; border-top: 1px solid #292c2e; }
-.member-main { display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1; }
+.member-main { display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1 1 12rem; }
 .member-copy { min-width: 0; flex: 1; }
 .member-name { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 540; }
 .member-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-width: 0; margin-top: 2px; color: #a6acaf; font-size: 0.92rem; }
@@ -214,6 +214,9 @@ a { color: inherit; }
   .corp-summary { grid-template-columns: minmax(0, 1fr); }
   .corp-stat + .corp-stat { border-left: 0; padding-left: 0; border-top: 1px solid #292c2e; }
   .pref-cards { grid-template-columns: minmax(0, 1fr); }
+  .member-main { flex: 1 1 100%; }
+  .member-wage-edit { flex: 1 1 100%; }
+  .member-name { white-space: normal; overflow: visible; text-overflow: unset; }
 }
 @media (max-width: 800px) {
   .overview { grid-template-columns: minmax(0, 1fr); }
@@ -398,6 +401,23 @@ a { color: inherit; }
     -webkit-mask-image: linear-gradient(90deg, transparent 0%, transparent 10%, #000 58%);
   }
 }
+@media (max-height: 740px) {
+  .landing {
+    height: auto;
+    min-height: 100dvh;
+    overflow: auto;
+  }
+  .landing .hero {
+    justify-content: flex-start;
+    padding-top: 8px;
+    padding-bottom: 76px;
+  }
+  .landing .hero h1 { font-size: clamp(2.2rem, 10vw, 3.4rem); margin-bottom: 0.8rem; }
+  .landing .tagline { margin-bottom: 1.2rem; }
+  .landing .topbar { padding-top: 16px; padding-bottom: 12px; }
+}
+.not-found-main { padding: 48px 28px; }
+.not-found .topbar a { text-decoration: none; }
 
 .registry h1 { margin: 0; font-size: clamp(1.8rem, 4vw, 2.4rem); line-height: 1.05; letter-spacing: -0.045em; font-weight: 520; }
 .registry-count { margin: 6px 0 22px; color: #a6acaf; font-size: 1.05rem; }

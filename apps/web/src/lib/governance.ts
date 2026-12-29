@@ -1,3 +1,8 @@
+export function displayPerson(name: string | null | undefined, fallback = "Member"): string {
+  const trimmed = name?.trim() ?? "";
+  return trimmed || fallback;
+}
+
 export function parseMemberQuery(raw: string): { userId: string | null; search: string | null } {
   const trimmed = raw.trim();
   const mention = /^<@!?(\d{17,20})>$/.exec(trimmed);

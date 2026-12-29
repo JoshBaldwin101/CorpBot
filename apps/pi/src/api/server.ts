@@ -434,13 +434,24 @@ function registerGovernanceRoutes(app: FastifyInstance, deps: ServerDeps): void 
     const session = requireSession(deps, request.headers["x-session-hash"]);
     const guildId = guildParam(request.params);
     deps.services.overview(session, guildId);
-    return deps.services.governance.view(guildId, companyParam(request.params), session.userId);
+    const companyId = companyParam(request.params);
+    let view = deps.services.governance.view(guildId, companyId, session.userId);
+    if (await refreshNicknames(deps, guildId, governanceUserIds(view))) {
+      view = deps.services.governance.view(guildId, companyId, session.userId);
+    }
+    return view;
   });
   app.get(`${base}/share-offers`, async (request) => {
     const session = requireSession(deps, request.headers["x-session-hash"]);
     const guildId = guildParam(request.params);
     deps.services.overview(session, guildId);
-    return deps.services.governance.listShareOffers(guildId, companyParam(request.params), session.userId);
+    const companyId = companyParam(request.params);
+    let offers = deps.services.governance.listShareOffers(guildId, companyId, session.userId);
+    const userIds = offers.offers.flatMap((offer) => [offer.recipientUserId, offer.sellerUserId]);
+    if (await refreshNicknames(deps, guildId, userIds)) {
+      offers = deps.services.governance.listShareOffers(guildId, companyId, session.userId);
+    }
+    return offers;
   });
   app.post(`${base}/share-offers`, async (request) => {
     const session = requireSession(deps, request.headers["x-session-hash"]);
@@ -565,6 +576,29 @@ function registerGovernanceRoutes(app: FastifyInstance, deps: ServerDeps): void 
 async function attest(deps: ServerDeps, guildId: string, userId: string, purpose: AttestationPurpose) {
   if (!deps.lookupMember) throw new AppError("UNAVAILABLE", "Discord could not confirm that member. Try again.", 503);
   return createAttestation({ guildId, subjectUserId: userId, purpose, lookup: await deps.lookupMember(guildId, userId) });
+}
+
+function governanceUserIds(view: {
+  ceoUserId: string | null;
+  restricted: null | {
+    candidates: { userId: string }[];
+    ballots: { voterUserId: string; candidateUserId: string }[] | null;
+    pendingOffer: { recipientUserId: string } | null;
+    history: { winnerUserId: string | null }[];
+  };
+}): string[] {
+  const ids = [view.ceoUserId ?? ""];
+  const restricted = view.restricted;
+  if (!restricted) return ids;
+  ids.push(...restricted.candidates.map((candidate) => candidate.userId));
+  if (restricted.ballots) {
+    for (const ballot of restricted.ballots) ids.push(ballot.voterUserId, ballot.candidateUserId);
+  }
+  if (restricted.pendingOffer) ids.push(restricted.pendingOffer.recipientUserId);
+  for (const round of restricted.history) {
+    if (round.winnerUserId) ids.push(round.winnerUserId);
+  }
+  return ids;
 }
 
 function namedUserIds(detail: {
