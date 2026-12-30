@@ -819,7 +819,13 @@ a { color: inherit; }
 .bell-empty, .notification-empty { margin: 0; padding: 16px 10px; color: #a6acaf; }
 .bell-item { align-items: flex-start; }
 .bell-icon { position: relative; display: inline-flex; flex: none; margin-top: 2px; color: #ffffff; }
+.bell-icon[data-tone="gain"] { color: #a8f07a; }
+.bell-icon[data-tone="loss"] { color: #ff8665; }
+.bell-icon[data-tone="muted"] { color: #a6acaf; }
 .bell-icon.large { width: 2.4rem; height: 2.4rem; align-items: center; justify-content: center; border: 1px solid #292c2e; border-radius: 12px; background: #1b1d1f; }
+.bell-icon.large[data-tone="gain"] { border-color: #a8f07a; }
+.bell-icon.large[data-tone="loss"] { border-color: #ff8665; }
+.bell-icon.large[data-tone="muted"] { border-color: #a6acaf; }
 .bell-dot { position: absolute; top: -2px; right: -4px; width: 8px; height: 8px; border-radius: 999px; background: #a8f07a; }
 .bell-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
 .bell-title { font-weight: 560; }

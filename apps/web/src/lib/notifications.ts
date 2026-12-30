@@ -50,3 +50,29 @@ export function notifyNotificationsChanged(): void {
   if (typeof window === "undefined") return;
   window.dispatchEvent(new Event("corpbot-notifications"));
 }
+
+export function notificationIconTone(icon: string): "gain" | "loss" | "muted" | undefined {
+  if (icon === "check") return "gain";
+  if (icon === "x" || icon === "undo") return "loss";
+  if (icon === "clock") return "muted";
+  return undefined;
+}
+
+export function receivedAmountDisplay(
+  view: Pick<NotificationView, "kind">,
+  detail: Pick<NotificationView["details"][number], "label" | "value" | "display">,
+): string {
+  if (view.kind !== "share_offer_outcome" || detail.label !== "Amount received") return detail.display;
+  const amount = Number(detail.value);
+  if (!Number.isSafeInteger(amount) || amount <= 0) return detail.display;
+  return detail.display.startsWith("+") ? detail.display : `+${detail.display}`;
+}
+
+export function isReceivedAmount(
+  view: Pick<NotificationView, "kind">,
+  detail: Pick<NotificationView["details"][number], "label" | "value">,
+): boolean {
+  if (view.kind !== "share_offer_outcome" || detail.label !== "Amount received") return false;
+  const amount = Number(detail.value);
+  return Number.isSafeInteger(amount) && amount > 0;
+}

@@ -5,6 +5,7 @@ import {
   formatMoney,
   isNotificationFilter,
   moneyUnitFor,
+  shareCountLabel,
   snowflakeSchema,
   type NotificationFilter,
   type NotificationView,
@@ -16,6 +17,7 @@ import { displayUser } from "../domains/universe.js";
 import { AppError } from "../errors.js";
 import { newId, nowIso } from "../ids.js";
 import type { KindContext, KindHandler, NotificationPayload, ResolvedVia } from "./kinds.js";
+import { formatShareDetailDisplay, overlayShareOfferOutcome } from "./share-offer-outcome.js";
 
 const SUMMARY_LIMIT = 5;
 const DEFAULT_PAGE = 20;
@@ -88,15 +90,29 @@ export function createNotifications(sqlite: SqliteDatabase, universe: UniverseDo
   function present(row: NotificationRow): NotificationView {
     const settings = universe.getSettings(row.guild_id);
     const unit = moneyUnitFor(settings.currencyName, settings.currencySymbol);
-    const payload = parsePayload(row.payload_json);
+    const stored = parsePayload(row.payload_json);
+    const overlay =
+      row.kind === "share_offer_outcome"
+        ? overlayShareOfferOutcome(sqlite, {
+            guildId: row.guild_id,
+            title: row.title,
+            summary: row.summary,
+            payload: stored,
+            subjectType: row.subject_type,
+            subjectId: row.subject_id,
+            dedupeKey: row.dedupe_key,
+          })
+        : null;
+    const payload = overlay?.payload ?? stored;
     const handler = kinds.get(row.kind);
     const details = (payload.details ?? []).map((detail) => {
       const linked = linkedCorporation(sqlite, row, detail);
+      const display = displayDetail(sqlite, row.guild_id, detail, unit, settings.currencySymbol);
       return {
         label: detail.label,
         type: detail.type,
         value: detail.value,
-        display: displayDetail(sqlite, row.guild_id, detail, unit, settings.currencySymbol),
+        display: row.kind === "share_offer" || row.kind === "share_offer_outcome" ? formatShareDetailDisplay(detail, display) : display,
         companyId: linked.companyId,
         channelId: linked.channelId,
       };
@@ -115,11 +131,11 @@ export function createNotifications(sqlite: SqliteDatabase, universe: UniverseDo
       guildId: row.guild_id,
       kind: row.kind,
       interactive: row.interactive === 1,
-      title: row.title,
-      summary: row.summary,
-      icon: row.icon,
+      title: overlay?.title ?? row.title,
+      summary: overlay?.summary ?? pendingShareSummary(row, details, payload) ?? row.summary,
+      icon: overlay?.icon ?? row.icon,
       source: payload.source ?? null,
-      body: pausedGovernanceNote(row, actionVisible(row.kind), payload.body ?? null),
+      body: pausedGovernanceNote(row, actionVisible(row.kind), overlay?.payload.body ?? pendingShareBody(row, details, payload) ?? payload.body ?? null),
       details,
       actions: row.resolution || !actionVisible(row.kind) ? [] : (handler?.actions(row.resolution) ?? []),
       outcome,
@@ -470,7 +486,37 @@ function companyFromSubject(sqlite: SqliteDatabase, guildId: string, subjectType
       | undefined;
     return membership?.company_id ?? null;
   }
+  if (subjectType === "share_offer") {
+    const offer = sqlite.prepare("SELECT company_id FROM share_offers WHERE guild_id = ? AND id = ?").get(guildId, subjectId) as
+      | { company_id: string }
+      | undefined;
+    return offer?.company_id ?? null;
+  }
   return null;
+}
+
+function pendingShareSummary(
+  row: { kind: string },
+  details: { label: string; value: string; display: string }[],
+  payload: NotificationPayload,
+): string | null {
+  if (row.kind !== "share_offer") return null;
+  const company = details.find((detail) => detail.label === "Corporation")?.display ?? payload.source ?? null;
+  const sharesValue = details.find((detail) => detail.label === "Shares")?.value;
+  const shares = sharesValue ? Number(sharesValue) : Number.NaN;
+  const price = details.find((detail) => detail.label === "Price");
+  if (!company || !Number.isSafeInteger(shares) || shares <= 0 || !price) return null;
+  const sharesLabel = shareCountLabel(shares);
+  if (price.value === "0" || price.display === "Gift") return `Gift of ${sharesLabel} of ${company}.`;
+  return `${sharesLabel} of ${company} for ${price.display}.`;
+}
+
+function pendingShareBody(
+  row: { kind: string },
+  details: { label: string; value: string; display: string }[],
+  payload: NotificationPayload,
+): string | null {
+  return pendingShareSummary(row, details, payload);
 }
 
 function displayDetail(

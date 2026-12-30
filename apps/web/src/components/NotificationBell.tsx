@@ -1,10 +1,10 @@
 import type { NotificationSummary } from "@corpbot/shared";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import { Bell, Briefcase, Info } from "lucide-react";
+import { Bell, Briefcase, Check, Clock, Info, Undo2, X } from "lucide-react";
 import { useEffect } from "react";
 import { Link, useNavigate } from "react-router";
 import { useGet } from "../lib/api";
-import { bellActionLabel, notificationHref, relativeTime, unreadBadge } from "../lib/notifications";
+import { bellActionLabel, notificationHref, notificationIconTone, relativeTime, unreadBadge } from "../lib/notifications";
 
 export function NotificationBell({ guildId }: { guildId: string }) {
   const navigate = useNavigate();
@@ -37,7 +37,7 @@ export function NotificationBell({ guildId }: { guildId: string }) {
             const action = bellActionLabel(item);
             return (
               <DropdownMenu.Item key={item.id} className="bell-item" onSelect={() => navigate(href)}>
-                <span className="bell-icon" aria-hidden="true">
+                <span className="bell-icon" data-tone={notificationIconTone(item.icon)} aria-hidden="true">
                   <NotificationGlyph name={item.icon} />
                   {item.readAt ? null : <span className="bell-dot" />}
                 </span>
@@ -76,5 +76,9 @@ export function NotificationBell({ guildId }: { guildId: string }) {
 function NotificationGlyph({ name }: { name: string }) {
   if (name === "briefcase") return <Briefcase size={18} />;
   if (name === "info") return <Info size={18} />;
+  if (name === "check") return <Check size={18} />;
+  if (name === "x") return <X size={18} />;
+  if (name === "clock") return <Clock size={18} />;
+  if (name === "undo") return <Undo2 size={18} />;
   return <Bell size={18} />;
 }

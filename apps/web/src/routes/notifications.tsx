@@ -1,12 +1,12 @@
 import type { NotificationFilter, NotificationList, NotificationView } from "@corpbot/shared";
 import { NOTIFICATION_FILTERS } from "@corpbot/shared";
-import { Bell, Briefcase, Check, Info, X } from "lucide-react";
+import { Bell, Briefcase, Check, Clock, Info, Undo2, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
 import { StateMessage } from "../components/ui";
 import { ApiError, apiGet, apiSend } from "../lib/api";
 import { isGuildId, isNotificationId } from "../lib/app-route";
-import { corporationHref, notificationHref, notifyNotificationsChanged, outcomeLine, relativeTime } from "../lib/notifications";
+import { corporationHref, isReceivedAmount, notificationHref, notificationIconTone, notifyNotificationsChanged, outcomeLine, receivedAmountDisplay, relativeTime } from "../lib/notifications";
 import { usePageFault } from "./shell";
 
 const FILTER_LABEL: Record<NotificationFilter, string> = {
@@ -173,7 +173,7 @@ export function NotificationsPage() {
               data-selected={item.id === notificationId}
               aria-current={item.id === notificationId ? "true" : undefined}
             >
-              <span className="bell-icon" aria-hidden="true">
+              <span className="bell-icon" data-tone={notificationIconTone(item.icon)} aria-hidden="true">
                 <Glyph name={item.icon} />
                 {item.readAt ? null : <span className="bell-dot" />}
               </span>
@@ -223,7 +223,7 @@ function Detail({
   return (
     <article>
       <header className="detail-head">
-        <span className="bell-icon large" aria-hidden="true">
+        <span className="bell-icon large" data-tone={notificationIconTone(view.icon)} aria-hidden="true">
           <Glyph name={view.icon} />
         </span>
         <div>
@@ -242,8 +242,8 @@ function Detail({
           {view.details.map((detail) => (
             <div key={detail.label}>
               <dt>{detail.label}</dt>
-              <dd>
-                <DetailValue guildId={guildId} detail={detail} />
+              <dd className={isReceivedAmount(view, detail) ? "gain" : undefined}>
+                <DetailValue guildId={guildId} view={view} detail={detail} />
               </dd>
             </div>
           ))}
@@ -273,12 +273,13 @@ function Detail({
   );
 }
 
-function DetailValue({ guildId, detail }: { guildId: string; detail: NotificationView["details"][number] }) {
+function DetailValue({ guildId, view, detail }: { guildId: string; view: NotificationView; detail: NotificationView["details"][number] }) {
   const href = corporationHref(guildId, detail.companyId);
-  if (!href) return detail.display;
+  const display = receivedAmountDisplay(view, detail);
+  if (!href) return display;
   return (
     <Link className="detail-link" to={href}>
-      {detail.display}
+      {display}
     </Link>
   );
 }
@@ -286,6 +287,10 @@ function DetailValue({ guildId, detail }: { guildId: string; detail: Notificatio
 function Glyph({ name }: { name: string }) {
   if (name === "briefcase") return <Briefcase size={18} />;
   if (name === "info") return <Info size={18} />;
+  if (name === "check") return <Check size={18} />;
+  if (name === "x") return <X size={18} />;
+  if (name === "clock") return <Clock size={18} />;
+  if (name === "undo") return <Undo2 size={18} />;
   return <Bell size={18} />;
 }
 

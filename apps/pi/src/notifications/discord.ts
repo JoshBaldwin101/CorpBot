@@ -17,7 +17,12 @@ export function notificationPageUrl(origin: string, guildId: string, notificatio
   return `${base}/app/${guildId}/notifications/${notificationId}`;
 }
 
+const SHARE_OFFER_GREEN = 0xa8f07a;
+const SHARE_OFFER_ORANGE_RED = 0xff8665;
+const SHARE_OFFER_MUTED = 0xa6acaf;
+
 export function renderNotificationDm(view: NotificationView, input: { origin: string; guildName: string }): OutboundDm {
+  if (view.kind === "share_offer_outcome") return renderShareOfferOutcomeDm(view, input);
   const description = view.outcome ? `${view.outcome.label}. ${view.body ?? ""}`.trim() : (view.body ?? view.summary);
   const embed = new EmbedBuilder()
     .setTitle(view.title)
@@ -40,6 +45,45 @@ export function renderNotificationDm(view: NotificationView, input: { origin: st
   }
   row.addComponents(new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel("View on website").setURL(notificationPageUrl(input.origin, view.guildId, view.id)));
   return { embeds: [embed.toJSON()], components: [row.toJSON()] };
+}
+
+function renderShareOfferOutcomeDm(view: NotificationView, input: { origin: string; guildName: string }): OutboundDm {
+  const accepted = view.title === "Share offer accepted";
+  const declined = view.title === "Share offer declined";
+  const shares = view.details.find((detail) => detail.label === "Shares");
+  const price = view.details.find((detail) => detail.label === "Amount received" || detail.label === "Total price" || detail.label === "Price");
+  const embed = new EmbedBuilder()
+    .setTitle(view.title)
+    .setColor(accepted ? SHARE_OFFER_GREEN : declined ? SHARE_OFFER_ORANGE_RED : view.title === "Share offer rescinded" ? SHARE_OFFER_ORANGE_RED : SHARE_OFFER_MUTED)
+    .setFooter({ text: input.guildName });
+  const description = shareOfferOutcomeDescription(view);
+  if (description) embed.setDescription(description);
+  if (shares) embed.addFields({ name: accepted ? "Shares sold" : "Shares offered", value: shares.display, inline: true });
+  if (price) embed.addFields({ name: accepted ? "Total received" : "Total price", value: price.display, inline: true });
+  const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel("View on website").setURL(notificationPageUrl(input.origin, view.guildId, view.id)),
+  );
+  return { embeds: [embed.toJSON()], components: [row.toJSON()] };
+}
+
+function shareOfferOutcomeDescription(view: NotificationView): string {
+  const recipient = view.details.find((detail) => detail.label === "Recipient")?.display;
+  const seller = view.details.find((detail) => detail.label === "From")?.display;
+  const company = view.details.find((detail) => detail.label === "Corporation")?.display ?? view.source;
+  const gift = view.details.some((detail) => (detail.label === "Amount received" || detail.label === "Total price" || detail.label === "Price") && detail.display === "Gift");
+  if (view.title === "Share offer accepted" && recipient && company) {
+    return gift ? `${recipient} accepted your gift of shares in ${company}.` : `${recipient} accepted your share offer for ${company}.`;
+  }
+  if (view.title === "Share offer declined" && recipient && company) {
+    return gift ? `${recipient} declined your gift of shares in ${company}.` : `${recipient} declined your share offer for ${company}.`;
+  }
+  if (view.title === "Share offer expired" && recipient && company) {
+    return gift ? `Your gift of shares in ${company} to ${recipient} expired.` : `Your share offer to ${recipient} for ${company} expired.`;
+  }
+  if (view.title === "Share offer rescinded" && seller && company) {
+    return gift ? `${seller} rescinded the gift of shares in ${company}.` : `${seller} rescinded the share offer for ${company}.`;
+  }
+  return (view.body ?? view.summary).trim();
 }
 
 export function refersToNotification(body: { embeds?: APIEmbed[]; components?: OutboundDm["components"] }, notificationId: string): boolean {

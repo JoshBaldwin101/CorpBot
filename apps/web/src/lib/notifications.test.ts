@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bellActionLabel, corporationHref, outcomeLine, relativeTime, unreadBadge, viaLabel } from "./notifications.js";
+import { bellActionLabel, corporationHref, isReceivedAmount, notificationIconTone, outcomeLine, receivedAmountDisplay, relativeTime, unreadBadge, viaLabel } from "./notifications.js";
 
 describe("notification presentation", () => {
   it("shows Review only for interactive rows", () => {
@@ -38,5 +38,18 @@ describe("notification presentation", () => {
     expect(outcomeLine({ resolution: "rescinded", label: "Rescinded", via: "web", resolvedAt }, now)).toBe("Withdrawn by the corporation · 10m ago");
     expect(outcomeLine({ resolution: "accepted", label: "Accepted", via: "discord", resolvedAt }, now)).toBe("Accepted in Discord · 10m ago");
     expect(outcomeLine({ resolution: "declined", label: "Declined", via: "web", resolvedAt }, now)).toBe("Declined · 10m ago");
+  });
+
+  it("colors share offer outcomes and marks completed receipts", () => {
+    expect(notificationIconTone("check")).toBe("gain");
+    expect(notificationIconTone("x")).toBe("loss");
+    expect(notificationIconTone("undo")).toBe("loss");
+    expect(notificationIconTone("clock")).toBe("muted");
+    expect(notificationIconTone("info")).toBeUndefined();
+    const accepted = { kind: "share_offer_outcome" };
+    expect(receivedAmountDisplay(accepted, { label: "Amount received", value: "20", display: "20 CR" })).toBe("+20 CR");
+    expect(isReceivedAmount(accepted, { label: "Amount received", value: "20" })).toBe(true);
+    expect(receivedAmountDisplay(accepted, { label: "Amount received", value: "Gift", display: "Gift" })).toBe("Gift");
+    expect(isReceivedAmount(accepted, { label: "Total price", value: "20" })).toBe(false);
   });
 });

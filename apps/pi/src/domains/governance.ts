@@ -2,7 +2,10 @@ import {
   DEFAULT_GOVERNANCE_POLICY,
   assertNonNegative,
   assertPositiveShares,
+  formatMoney,
   initiationThreshold,
+  moneyUnitFor,
+  shareCountLabel,
   winningWeight,
   type GovernancePolicy,
 } from "@corpbot/shared";
@@ -15,6 +18,7 @@ import { classifyAttestation, requireMember, type Attestation } from "../governa
 import { postBalanced, readReceiptReplay, writeReceipt } from "./ledger.js";
 import { displayUser, walletId, type UniverseDomain } from "./universe.js";
 import type { KindContext, KindHandler, NotificationPayload } from "../notifications/kinds.js";
+import { shareOfferOutcomePayload, shareOfferOutcomeTitle, type ShareOfferOutcome } from "../notifications/share-offer-outcome.js";
 import type { CreateNotification } from "../notifications/service.js";
 
 export type Clock = () => Date;
@@ -290,21 +294,24 @@ export function createGovernance(
       }
       const offerId = newId("so");
       const expiresAt = new Date(Date.parse(now) + policy.shareOfferMs).toISOString();
-      const priceLabel = input.price === 0 ? "Gift" : String(input.price);
+      const settings = universe.getSettings(input.guildId);
+      const unit = moneyUnitFor(settings.currencyName, settings.currencySymbol);
+      const sharesLabel = shareCountLabel(input.shares);
+      const priceLabel = input.price === 0 ? "a gift" : formatMoney(input.price, unit, settings.currencySymbol);
       const notification = notices.create({
         guildId: input.guildId,
         recipientUserId: input.recipient.subjectUserId,
         kind: "share_offer",
         interactive: true,
         title: "Share offer",
-        summary: `${input.shares} shares of ${company.name} for ${priceLabel}.`,
+        summary: input.price === 0 ? `Gift of ${sharesLabel} of ${company.name}.` : `${sharesLabel} of ${company.name} for ${priceLabel}.`,
         icon: "info",
         subjectType: "share_offer",
         subjectId: offerId,
         dedupeKey: `share_offer:${offerId}`,
         createdAt: now,
         expiresAt,
-        payload: sharePayload(company.name, company.id, input.shares, input.price, expiresAt, input.sellerUserId),
+        payload: sharePayload(company.name, company.id, input.shares, input.price, expiresAt, input.sellerUserId, priceLabel),
       });
       sqlite
         .prepare(
@@ -332,19 +339,15 @@ export function createGovernance(
       }
       sqlite.prepare("UPDATE share_offers SET status = 'rescinded', resolved_at = ? WHERE guild_id = ? AND id = ? AND status = 'pending'").run(now, input.guildId, offer.id);
       if (offer.notification_id) {
-        notices.resolve({ guildId: input.guildId, id: offer.notification_id, resolution: "rescinded", via: "system", summary: "The seller withdrew this offer.", now });
+        notices.resolve({ guildId: input.guildId, id: offer.notification_id, resolution: "rescinded", via: "system", summary: "The seller rescinded this offer.", now });
       }
-      notices.create({
+      notifyShareOutcome({
         guildId: input.guildId,
         recipientUserId: offer.recipient_user_id,
-        kind: "share_offer_outcome",
-        interactive: false,
-        title: "Offer withdrawn",
-        summary: "The share offer was withdrawn.",
-        icon: "info",
+        offer,
+        outcome: "rescinded",
+        now,
         dedupeKey: `share_offer_withdrawn:${offer.id}`,
-        createdAt: now,
-        payload: { body: "The seller withdrew the share offer." },
       });
       return { offerId: offer.id };
     });
@@ -359,17 +362,13 @@ export function createGovernance(
     const offer = loadShare(guildId, id);
     if (!offer || offer.status !== "pending") return;
     sqlite.prepare("UPDATE share_offers SET status = 'expired', resolved_at = ? WHERE guild_id = ? AND id = ? AND status = 'pending'").run(now, guildId, id);
-    notices.create({
+    notifyShareOutcome({
       guildId,
       recipientUserId: offer.seller_user_id,
-      kind: "share_offer_outcome",
-      interactive: false,
-      title: "Offer expired",
-      summary: "Your share offer expired.",
-      icon: "info",
+      offer,
+      outcome: "expired",
+      now,
       dedupeKey: `share_offer_outcome:${id}:expired`,
-      createdAt: now,
-      payload: { body: "The share offer expired after 7 days." },
     });
     if (reconcile && offer.notification_id) {
       notices.resolve({ guildId, id: offer.notification_id, resolution: "expired", via: "system", now });
@@ -431,17 +430,14 @@ export function createGovernance(
       .prepare("UPDATE share_offers SET status = 'accepted', resolved_at = ?, ledger_transaction_id = ? WHERE guild_id = ? AND id = ? AND status = 'pending'")
       .run(ctx.now, ledgerTransactionId, ctx.guildId, offer.id);
     outstanding(ctx.guildId, company.id);
-    notices.create({
+    notifyShareOutcome({
       guildId: ctx.guildId,
       recipientUserId: offer.seller_user_id,
-      kind: "share_offer_outcome",
-      interactive: false,
-      title: "Offer accepted",
-      summary: `Your share offer for ${company.name} was accepted.`,
-      icon: "info",
+      offer,
+      outcome: "accepted",
+      now: ctx.now,
       dedupeKey: `share_offer_outcome:${offer.id}:accepted`,
-      createdAt: ctx.now,
-      payload: { source: company.name, body: `The offer of ${offer.shares} shares was accepted.` },
+      companyName: company.name,
     });
     return { resolution: "accepted" };
   }
@@ -473,17 +469,13 @@ export function createGovernance(
       }
       if (ctx.action === "decline") {
         sqlite.prepare("UPDATE share_offers SET status = 'declined', resolved_at = ? WHERE guild_id = ? AND id = ?").run(ctx.now, ctx.guildId, offer.id);
-        notices.create({
+        notifyShareOutcome({
           guildId: ctx.guildId,
           recipientUserId: offer.seller_user_id,
-          kind: "share_offer_outcome",
-          interactive: false,
-          title: "Offer declined",
-          summary: "Your share offer was declined.",
-          icon: "info",
+          offer,
+          outcome: "declined",
+          now: ctx.now,
           dedupeKey: `share_offer_outcome:${offer.id}:declined`,
-          createdAt: ctx.now,
-          payload: { body: "The recipient declined the share offer." },
         });
         return { resolution: "declined" };
       }
@@ -1080,13 +1072,61 @@ export function createGovernance(
     }
   }
 
+  function companyNameOf(guildId: string, companyId: string): string {
+    const row = sqlite.prepare("SELECT name FROM companies WHERE guild_id = ? AND id = ?").get(guildId, companyId) as { name: string } | undefined;
+    return row?.name ?? "that corporation";
+  }
+
+  function notifyShareOutcome(input: {
+    guildId: string;
+    recipientUserId: string;
+    offer: OfferRow;
+    outcome: ShareOfferOutcome;
+    now: string;
+    dedupeKey: string;
+    companyName?: string;
+  }): void {
+    const companyName = input.companyName ?? companyNameOf(input.guildId, input.offer.company_id);
+    notices.create({
+      guildId: input.guildId,
+      recipientUserId: input.recipientUserId,
+      kind: "share_offer_outcome",
+      interactive: false,
+      title: shareOfferOutcomeTitle(input.outcome),
+      summary: shareOfferOutcomeTitle(input.outcome),
+      icon: "info",
+      subjectType: "share_offer",
+      subjectId: input.offer.id,
+      dedupeKey: input.dedupeKey,
+      createdAt: input.now,
+      payload: shareOfferOutcomePayload({
+        outcome: input.outcome,
+        companyId: input.offer.company_id,
+        companyName,
+        shares: input.offer.shares,
+        price: input.offer.price,
+        recipientUserId: input.offer.recipient_user_id,
+        sellerUserId: input.offer.seller_user_id,
+      }),
+    });
+  }
+
   return { createShareOffer, rescindShareOffer, start, vote, clearBallot, resign, view, listShareOffers, settleCompany, sweep, remind, shareKind, ceoKind, outcomeKind: shareKind };
 }
 
-function sharePayload(name: string, companyId: string, shares: number, price: number, expiresAt: string, sellerUserId: string): NotificationPayload {
+function sharePayload(
+  name: string,
+  companyId: string,
+  shares: number,
+  price: number,
+  expiresAt: string,
+  sellerUserId: string,
+  priceLabel: string,
+): NotificationPayload {
+  const sharesLabel = shareCountLabel(shares);
   return {
     source: name,
-    body: price === 0 ? `Gift of ${shares} shares of ${name}.` : `${shares} shares of ${name} for ${price}.`,
+    body: price === 0 ? `Gift of ${sharesLabel} of ${name}.` : `${sharesLabel} of ${name} for ${priceLabel}.`,
     details: [
       { label: "Corporation", type: "text", value: name, companyId },
       { label: "Shares", type: "text", value: String(shares) },

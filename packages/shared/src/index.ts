@@ -101,6 +101,7 @@ export {
 export type { MoneyUnit } from "./money.js";
 export { describeWageChange, formatSignedWagePercent, wageChangePercent } from "./wage-change.js";
 export type { WageChangeDisplay, WageChangeTone } from "./wage-change.js";
+export { shareCountLabel } from "./shares.js";
 export {
   DEFAULT_GOVERNANCE_POLICY,
   assertNonNegative,
