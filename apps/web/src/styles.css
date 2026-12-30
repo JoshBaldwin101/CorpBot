@@ -146,8 +146,9 @@ a { color: inherit; }
 .member-shares { flex: none; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .member-wage, .member-wage-edit { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: none; }
 .member-wage-label { color: #a6acaf; font-size: 0.85rem; }
-.member-wage-edit input { width: 6rem; border: 0; border-bottom: 1px solid #292c2e; padding: 4px 0; font-variant-numeric: tabular-nums; }
+.member-wage-edit input { width: 6rem; max-width: 100%; flex: none; border: 0; border-bottom: 1px solid #292c2e; padding: 4px 0; font-variant-numeric: tabular-nums; }
 .member-wage-edit .pill { padding: 0.35rem 0.7rem; font-size: 0.85rem; }
+.member-row:has(.member-wage-edit) { flex-wrap: wrap; }
 .member-title-edit { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-width: 0; }
 .member-title-edit input { flex: 1 1 8rem; width: 8rem; min-width: 0; border: 0; border-bottom: 1px solid #292c2e; padding: 4px 0; }
 .member-title-edit .pill { padding: 0.35rem 0.7rem; font-size: 0.85rem; }
@@ -228,7 +229,21 @@ a { color: inherit; }
 .modal p { margin: 0; color: #a6acaf; }
 .modal .loss { color: var(--color-loss); }
 .modal-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.modal-title { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.modal-title .icon-button { margin-left: -6px; color: #ffffff; }
 .modal-head .icon-button { font-size: 1.4rem; line-height: 1; }
+.modal-head .icon-button:disabled { opacity: 0.4; cursor: default; }
+.wage-confirm { display: grid; gap: 16px; }
+.wage-confirm-compare { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 12px; align-items: center; }
+.modal .wage-confirm-label { margin: 0 0 4px; color: #a6acaf; font-size: 0.85rem; }
+.modal .wage-confirm-amount { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; margin: 0; color: #ffffff; font-size: 1.15rem; font-weight: 560; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.modal .wage-confirm-amount .gain, .modal .wage-confirm-amount .loss { font-size: 0.95rem; font-weight: 560; }
+.modal .wage-confirm-amount .gain { color: var(--color-gain); }
+.modal .wage-confirm-amount .loss { color: var(--color-loss); }
+.wage-confirm-arrow { color: #a6acaf; flex: none; }
+.wage-confirm-note { display: flex; align-items: flex-start; gap: 8px; margin: 0; color: #a6acaf; }
+.wage-confirm-note svg { flex: none; margin-top: 2px; }
+.wage-confirm-actions { justify-content: flex-end; }
 .modal-form { display: grid; gap: 12px; }
 .modal-form textarea, .modal-form input { width: 100%; border: 0; border-bottom: 1px solid #292c2e; border-radius: 0; padding: 10px 0; background: transparent; resize: vertical; }
 .modal-form textarea { min-height: 4.5rem; }
@@ -297,6 +312,7 @@ a { color: inherit; }
 @media (max-width: 720px) {
   .pref-cards { grid-template-columns: minmax(0, 1fr); }
   .member-row { flex-wrap: nowrap; }
+  .member-row:has(.member-wage-edit) { flex-wrap: wrap; }
   .member-main { flex: 1 1 auto; }
   .member-wage-edit { flex: 1 1 100%; }
   .member-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -977,4 +993,8 @@ a { color: inherit; }
   .offer-fields { gap: 10px; }
   .offer-modal .modal-actions { width: 100%; }
   .offer-modal .modal-actions .pill { flex: 1 1 auto; justify-content: center; }
+  .wage-confirm-compare { gap: 8px; }
+  .modal .wage-confirm-amount { font-size: 1.05rem; }
+  .wage-confirm-actions { width: 100%; }
+  .wage-confirm-actions .pill { flex: 1 1 auto; justify-content: center; }
 }

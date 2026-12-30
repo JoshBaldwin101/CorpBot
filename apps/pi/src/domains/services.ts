@@ -46,6 +46,14 @@ export function createServices(sqlite: SqliteDatabase, options: { governanceEnab
       return resolution;
     },
   });
+  notifications.register("wage_changed", {
+    actions() {
+      return [];
+    },
+    outcomeLabel(resolution) {
+      return resolution;
+    },
+  });
 
   function requireKnownGuild(session: SessionView, guildId: string) {
     const known = session.guilds.find((guild) => guild.id === guildId);

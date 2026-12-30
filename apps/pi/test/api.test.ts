@@ -270,6 +270,11 @@ describe("pi api", () => {
     expect(saved.statusCode).toBe(200);
     expect(saved.json()).toEqual({ companyId: created.companyId, userId: USER_B, wage: 25 });
     expect((await server.inject({ method: "GET", url, headers: ceo })).json().members.find((person: { userId: string }) => person.userId === USER_B).wage).toBe(25);
+    const wageNotice = app.services.notifications.list({ guildId: GUILD_A, userId: USER_B }).notifications[0];
+    expect(wageNotice?.kind).toBe("wage_changed");
+    expect(wageNotice?.interactive).toBe(false);
+    expect(wageNotice?.summary).toBe("Your daily wage at Payroll Co changed from 0 CR to 25 CR (+25 CR).");
+    expect(wageNotice?.details.map((detail) => detail.label)).toEqual(["Corporation", "Previous daily wage", "New daily wage", "Change"]);
     expect((await server.inject({ method: "PATCH", url: `${url}/members/${USER_B}/wage`, headers: ceo, payload: { wage: 1.5 } })).statusCode).toBe(422);
     expect((await server.inject({ method: "PATCH", url: `${url}/members/200000000000000009/wage`, headers: ceo, payload: { wage: 1 } })).statusCode).toBe(404);
     const deniedFire = await server.inject({ method: "POST", url: `${url}/members/${USER_B}/fire`, headers: member, payload: {} });

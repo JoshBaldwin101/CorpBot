@@ -1,5 +1,6 @@
 import {
   companyDetailSchema,
+  describeWageChange,
   discordAvatarUrl,
   formatMoney,
   formatOwnership,
@@ -8,7 +9,7 @@ import {
 } from "@corpbot/shared";
 import * as AlertDialog from "@radix-ui/react-alert-dialog";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import { Briefcase, ChevronDown, LogOut, Pencil, Wallet } from "lucide-react";
+import { ArrowRight, Bell, Briefcase, ChevronDown, LogOut, Pencil, Wallet } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router";
 import { Avatar, MemberMenu, Modal, OfferMenu, StateMessage } from "../components/ui";
@@ -284,6 +285,7 @@ export function CompanyView({
             open={manage === "payroll"}
             guildId={guildId}
             company={company}
+            viewer={viewer}
             money={money}
             onClose={() => setManage(null)}
             onSaved={reloadAll}
@@ -623,10 +625,22 @@ function JobOffersModal({
   );
 }
 
+type WageConfirm = {
+  userId: string;
+  name: string;
+  avatar: string | null;
+  role: string;
+  previous: number;
+  next: number;
+  draft: string;
+  notify: boolean;
+};
+
 function PayrollModal({
   open,
   guildId,
   company,
+  viewer,
   money,
   onClose,
   onSaved,
@@ -634,51 +648,209 @@ function PayrollModal({
   open: boolean;
   guildId: string;
   company: CompanyDetail;
+  viewer: { id: string; avatar: string | null };
   money: (amount: number) => string;
   onClose: () => void;
   onSaved: () => void;
 }) {
   const payroll = company.members.reduce((sum, member) => sum + (member.wage ?? 0), 0);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [draft, setDraft] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState<WageConfirm | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (open) return;
+    setEditingId(null);
+    setDraft("");
+    setError(null);
+    setConfirm(null);
+    setSaving(false);
+  }, [open]);
+
+  function close() {
+    if (saving) return;
+    onClose();
+  }
+
+  function startEdit(member: CompanyDetail["members"][number]) {
+    if (member.wage === null) return;
+    setEditingId(member.userId);
+    setDraft(String(member.wage));
+    setError(null);
+    setConfirm(null);
+  }
+
+  function cancelEdit() {
+    setEditingId(null);
+    setDraft("");
+    setError(null);
+  }
+
+  function requestConfirm(member: CompanyDetail["members"][number]) {
+    if (member.wage === null) return;
+    const trimmed = draft.trim();
+    if (!/^\d+$/.test(trimmed)) {
+      setError("Enter a whole amount.");
+      return;
+    }
+    const next = Number(trimmed);
+    if (!Number.isSafeInteger(next)) {
+      setError("Enter a whole amount.");
+      return;
+    }
+    if (next === member.wage) return;
+    setError(null);
+    setConfirm({
+      userId: member.userId,
+      name: member.name,
+      avatar: member.avatar ?? (member.userId === viewer.id ? viewer.avatar : null),
+      role: memberRoleLabel({ userId: member.userId, ceoUserId: company.ceoUserId, founderUserId: company.founderUserId }),
+      previous: member.wage,
+      next,
+      draft: trimmed,
+      notify: member.userId !== company.ceoUserId,
+    });
+  }
+
+  function confirmChange() {
+    if (!confirm) return;
+    setSaving(true);
+    setError(null);
+    void apiSend(`/api/guilds/${guildId}/corporations/${company.id}/members/${confirm.userId}/wage`, "PATCH", { wage: confirm.next })
+      .then(() => {
+        setConfirm(null);
+        setEditingId(null);
+        setDraft("");
+        onSaved();
+      })
+      .catch((caught: unknown) => setError(caught instanceof Error ? caught.message : "Not saved."))
+      .finally(() => setSaving(false));
+  }
+
+  const change = confirm ? describeWageChange(confirm.previous, confirm.next, money) : null;
+
   return (
-    <Modal open={open} title="Payroll" onClose={onClose} wide>
-      <dl className="gov-stats">
-        <div>
-          <dt>Treasury</dt>
-          <dd>{money(company.treasury)}</dd>
-        </div>
-        <div>
-          <dt>Daily wages</dt>
-          <dd>{money(payroll)}</dd>
-        </div>
-      </dl>
-      <p className="muted">Wages are paid from the treasury at 00:00 UTC. If the treasury is short, the cash on hand is split in proportion to wages.</p>
-      <ul className="member-list">
-        {company.members.map((member) =>
-          member.wage === null ? null : (
-            <li className="member-row" key={member.userId}>
-              <div className="member-main">
-                <Avatar className="avatar" src={discordAvatarUrl(member.userId, member.avatar)} label={member.name} />
-                <div className="member-copy">
-                  <strong className="member-name">{member.name}</strong>
-                  <div className="member-sub">
-                    <span>{memberRoleLabel({ userId: member.userId, ceoUserId: company.ceoUserId, founderUserId: company.founderUserId })}</span>
-                  </div>
-                </div>
+    <Modal
+      open={open}
+      title={confirm ? "Confirm wage change" : "Payroll"}
+      onClose={close}
+      onBack={
+        confirm
+          ? () => {
+              if (saving) return;
+              setEditingId(confirm.userId);
+              setDraft(confirm.draft);
+              setConfirm(null);
+              setError(null);
+            }
+          : undefined
+      }
+      closeDisabled={saving}
+      wide={!confirm}
+    >
+      {confirm ? (
+        <div className="wage-confirm">
+          <div className="member-main">
+            <Avatar className="avatar" src={discordAvatarUrl(confirm.userId, confirm.avatar)} label={confirm.name} />
+            <div className="member-copy">
+              <strong className="member-name">{confirm.name}</strong>
+              <div className="member-sub">
+                <span>{confirm.role}</span>
               </div>
-              <MemberWage
-                guildId={guildId}
-                companyId={company.id}
-                userId={member.userId}
-                name={member.name}
-                wage={member.wage}
-                moneyUnit={company.moneyUnit}
-                currencySymbol={company.currencySymbol}
-                onSaved={onSaved}
-              />
-            </li>
-          ),
-        )}
-      </ul>
+            </div>
+          </div>
+          <div className="wage-confirm-compare">
+            <div>
+              <p className="wage-confirm-label">Current daily wage</p>
+              <p className="wage-confirm-amount">{money(confirm.previous)}</p>
+            </div>
+            <ArrowRight className="wage-confirm-arrow" size={18} aria-hidden="true" />
+            <div>
+              <p className="wage-confirm-label">New daily wage</p>
+              <p className="wage-confirm-amount">
+                {money(confirm.next)}
+                {change ? <span className={change.tone}>{change.label}</span> : null}
+              </p>
+            </div>
+          </div>
+          {confirm.notify ? (
+            <p className="wage-confirm-note">
+              <Bell size={16} aria-hidden="true" />
+              <span>{confirm.name} will be notified of this wage change.</span>
+            </p>
+          ) : null}
+          {error ? <p className="loss">{error}</p> : null}
+          <div className="modal-actions wage-confirm-actions">
+            <button
+              className="pill ghost"
+              type="button"
+              disabled={saving}
+              onClick={() => {
+                setEditingId(confirm.userId);
+                setDraft(confirm.draft);
+                setConfirm(null);
+                setError(null);
+              }}
+            >
+              Back
+            </button>
+            <button className="pill" type="button" disabled={saving} onClick={confirmChange} autoFocus>
+              {saving ? "Saving" : "Confirm change"}
+            </button>
+          </div>
+        </div>
+      ) : (
+        <>
+          <dl className="gov-stats">
+            <div>
+              <dt>Treasury</dt>
+              <dd>{money(company.treasury)}</dd>
+            </div>
+            <div>
+              <dt>Daily wages</dt>
+              <dd>{money(payroll)}</dd>
+            </div>
+          </dl>
+          <p className="muted">Wages are paid from the treasury at 00:00 UTC. If the treasury is short, the cash on hand is split in proportion to wages.</p>
+          <ul className="member-list">
+            {company.members.map((member) =>
+              member.wage === null ? null : (
+                <li className="member-row" key={member.userId}>
+                  <div className="member-main">
+                    <Avatar
+                      className="avatar"
+                      src={discordAvatarUrl(member.userId, member.avatar ?? (member.userId === viewer.id ? viewer.avatar : null))}
+                      label={member.name}
+                    />
+                    <div className="member-copy">
+                      <strong className="member-name">{member.name}</strong>
+                      <div className="member-sub">
+                        <span>{memberRoleLabel({ userId: member.userId, ceoUserId: company.ceoUserId, founderUserId: company.founderUserId })}</span>
+                      </div>
+                    </div>
+                  </div>
+                  <MemberWage
+                    userId={member.userId}
+                    name={member.name}
+                    wage={member.wage}
+                    moneyUnit={company.moneyUnit}
+                    currencySymbol={company.currencySymbol}
+                    editing={editingId === member.userId}
+                    draft={editingId === member.userId ? draft : String(member.wage)}
+                    error={editingId === member.userId ? error : null}
+                    onEdit={() => startEdit(member)}
+                    onDraft={setDraft}
+                    onCancel={cancelEdit}
+                    onSave={() => requestConfirm(member)}
+                  />
+                </li>
+              ),
+            )}
+          </ul>
+        </>
+      )}
     </Modal>
   );
 }
@@ -756,43 +928,41 @@ function ResignDialog({
 }
 
 function MemberWage({
-  guildId,
-  companyId,
   userId,
   name,
   wage,
   moneyUnit,
   currencySymbol,
-  onSaved,
+  editing,
+  draft,
+  error,
+  onEdit,
+  onDraft,
+  onCancel,
+  onSave,
 }: {
-  guildId: string;
-  companyId: string;
   userId: string;
   name: string;
   wage: number;
   moneyUnit: CompanyDetail["moneyUnit"];
   currencySymbol: string;
-  onSaved: () => void;
+  editing: boolean;
+  draft: string;
+  error: string | null;
+  onEdit: () => void;
+  onDraft: (value: string) => void;
+  onCancel: () => void;
+  onSave: () => void;
 }) {
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState(String(wage));
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const amount = formatMoney(wage, moneyUnit, currencySymbol);
+  const trimmed = draft.trim();
+  const parsed = /^\d+$/.test(trimmed) ? Number(trimmed) : null;
+  const unchanged = parsed !== null && Number.isSafeInteger(parsed) && parsed === wage;
   if (!editing) {
     return (
       <div className="member-wage">
         <span className="member-shares">{amount}</span>
-        <button
-          type="button"
-          className="icon-button"
-          aria-label={`Edit wage for ${name}`}
-          onClick={() => {
-            setDraft(String(wage));
-            setError(null);
-            setEditing(true);
-          }}
-        >
+        <button type="button" className="icon-button" aria-label={`Edit wage for ${name}`} onClick={onEdit}>
           <Pencil size={14} aria-hidden="true" />
         </button>
       </div>
@@ -803,25 +973,8 @@ function MemberWage({
       className="member-wage-edit"
       onSubmit={(event) => {
         event.preventDefault();
-        const trimmed = draft.trim();
-        if (!/^\d+$/.test(trimmed)) {
-          setError("Enter a whole amount.");
-          return;
-        }
-        const next = Number(trimmed);
-        if (!Number.isSafeInteger(next)) {
-          setError("Enter a whole amount.");
-          return;
-        }
-        setSaving(true);
-        setError(null);
-        void apiSend(`/api/guilds/${guildId}/corporations/${companyId}/members/${userId}/wage`, "PATCH", { wage: next })
-          .then(() => {
-            setEditing(false);
-            onSaved();
-          })
-          .catch((caught: unknown) => setError(caught instanceof Error ? caught.message : "Not saved."))
-          .finally(() => setSaving(false));
+        if (unchanged) return;
+        onSave();
       }}
     >
       <label className="sr-only" htmlFor={`wage-${userId}`}>
@@ -833,21 +986,12 @@ function MemberWage({
         inputMode="numeric"
         value={draft}
         autoFocus
-        onChange={(event) => setDraft(event.target.value)}
+        onChange={(event) => onDraft(event.target.value)}
       />
-      <button className="pill" type="submit" disabled={saving}>
-        {saving ? "Saving" : "Save"}
+      <button className="pill" type="submit" disabled={unchanged}>
+        Save
       </button>
-      <button
-        className="pill ghost"
-        type="button"
-        disabled={saving}
-        onClick={() => {
-          setDraft(String(wage));
-          setError(null);
-          setEditing(false);
-        }}
-      >
+      <button className="pill ghost" type="button" onClick={onCancel}>
         Cancel
       </button>
       {error ? <span className="loss">{error}</span> : null}

@@ -1,4 +1,4 @@
-import { FOUNDING_SHARES, MAX_MONEY, corporateEfficiency, discordAvatarHash, formatMoney, moneyUnitFor, ownershipPercent } from "@corpbot/shared";
+import { FOUNDING_SHARES, MAX_MONEY, corporateEfficiency, describeWageChange, discordAvatarHash, formatMoney, moneyUnitFor, ownershipPercent } from "@corpbot/shared";
 import { createHash } from "node:crypto";
 import type { SqliteDatabase } from "../db/connection.js";
 import { withImmediate } from "../db/tx.js";
@@ -991,14 +991,75 @@ export function createCompanies(sqlite: SqliteDatabase, universe: UniverseDomain
         | undefined;
       if (!company || company.status !== "active") throw new AppError("NOT_FOUND", "That corporation is not in this server.", 404);
       assertCeo(company, input.actorUserId);
+      const membership = sqlite
+        .prepare(
+          `SELECT id, wage FROM company_memberships
+           WHERE guild_id = ? AND company_id = ? AND user_id = ? AND status = 'active'`,
+        )
+        .get(input.guildId, company.id, input.userId) as { id: string; wage: number } | undefined;
+      if (!membership) throw new AppError("NOT_FOUND", "That member is not in this corporation.", 404);
+      const previous = membership.wage;
       const updated = sqlite
         .prepare(
           `UPDATE company_memberships SET wage = ?
-           WHERE guild_id = ? AND company_id = ? AND user_id = ? AND status = 'active'`,
+           WHERE guild_id = ? AND id = ? AND status = 'active'`,
         )
-        .run(input.wage, input.guildId, company.id, input.userId);
+        .run(input.wage, input.guildId, membership.id);
       if (updated.changes !== 1) throw new AppError("NOT_FOUND", "That member is not in this corporation.", 404);
+      if (previous !== input.wage && input.userId !== input.actorUserId) {
+        notifyWageChange({
+          guildId: input.guildId,
+          companyId: company.id,
+          companyName: company.name,
+          membershipId: membership.id,
+          userId: input.userId,
+          previous,
+          next: input.wage,
+        });
+      }
       return { companyId: company.id, userId: input.userId, wage: input.wage };
+    });
+  }
+
+  function notifyWageChange(input: {
+    guildId: string;
+    companyId: string;
+    companyName: string;
+    membershipId: string;
+    userId: string;
+    previous: number;
+    next: number;
+  }): void {
+    const settings = universe.getSettingsUnlocked(input.guildId);
+    const unit = moneyUnitFor(settings.currencyName, settings.currencySymbol);
+    const money = (amount: number) => formatMoney(amount, unit, settings.currencySymbol);
+    const previousLabel = money(input.previous);
+    const nextLabel = money(input.next);
+    const change = describeWageChange(input.previous, input.next, money);
+    const changeClause = change ? ` (${change.label})` : "";
+    const timestamp = nowIso();
+    notices.create({
+      guildId: input.guildId,
+      recipientUserId: input.userId,
+      kind: "wage_changed",
+      interactive: false,
+      title: "Wage changed",
+      summary: `Your daily wage at ${input.companyName} changed from ${previousLabel} to ${nextLabel}${changeClause}.`,
+      icon: "info",
+      subjectType: "company_membership",
+      subjectId: input.membershipId,
+      dedupeKey: `wage_changed:${input.membershipId}:${timestamp}:${input.previous}:${input.next}`,
+      createdAt: timestamp,
+      payload: {
+        source: input.companyName,
+        body: `The chief executive changed your daily wage at ${input.companyName}.`,
+        details: [
+          { label: "Corporation", type: "text", value: input.companyName, companyId: input.companyId },
+          { label: "Previous daily wage", type: "money", value: String(input.previous) },
+          { label: "New daily wage", type: "money", value: String(input.next) },
+          ...(change ? [{ label: "Change", type: "text" as const, value: change.label }] : []),
+        ],
+      },
     });
   }
 

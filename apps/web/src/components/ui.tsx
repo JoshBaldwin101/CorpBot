@@ -2,7 +2,7 @@ import type { GuildSummary, LedgerTransactionView, MoneyUnit } from "@corpbot/sh
 import { discordGuildIconUrl, formatMoney, formatSignedMoney } from "@corpbot/shared";
 import * as AlertDialog from "@radix-ui/react-alert-dialog";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import { ArrowDownRight, ArrowUpRight, ChevronDown, MoreHorizontal, Settings } from "lucide-react";
+import { ArrowDownRight, ArrowUpRight, ChevronDown, ChevronLeft, MoreHorizontal, Settings } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router";
 import { installedGuilds } from "../lib/guilds";
@@ -380,26 +380,33 @@ export function Modal({
   open,
   title,
   onClose,
+  onBack,
+  closeDisabled = false,
   children,
   wide = false,
 }: {
   open: boolean;
   title: string;
   onClose: () => void;
+  onBack?: () => void;
+  closeDisabled?: boolean;
   children: ReactNode;
   wide?: boolean;
 }) {
   useEffect(() => {
     if (!open) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape" && !closeDisabled) onClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open, onClose]);
+  }, [closeDisabled, open, onClose]);
   if (!open) return null;
+  const close = () => {
+    if (!closeDisabled) onClose();
+  };
   return (
-    <div className="modal-overlay" onClick={onClose}>
+    <div className="modal-overlay" onClick={close}>
       <div
         className={wide ? "modal wide" : "modal"}
         role="dialog"
@@ -408,8 +415,15 @@ export function Modal({
         onClick={(event) => event.stopPropagation()}
       >
         <div className="modal-head">
-          <h2 id="corp-modal-title">{title}</h2>
-          <button type="button" className="icon-button" aria-label="Close" onClick={onClose}>
+          <div className="modal-title">
+            {onBack ? (
+              <button type="button" className="icon-button" aria-label="Back" onClick={onBack} disabled={closeDisabled}>
+                <ChevronLeft size={20} aria-hidden="true" />
+              </button>
+            ) : null}
+            <h2 id="corp-modal-title">{title}</h2>
+          </div>
+          <button type="button" className="icon-button" aria-label="Close" onClick={close} disabled={closeDisabled}>
             ×
           </button>
         </div>
