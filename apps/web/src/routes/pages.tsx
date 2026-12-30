@@ -33,13 +33,14 @@ import { CorporationList } from "../components/CorporationList";
 import { RangeTabs } from "../components/RangeTabs";
 import { Avatar, MemberMenu, OfferMenu, StateMessage } from "../components/ui";
 import { apiSend, useGet } from "../lib/api";
+import { isCompanyId, isGuildId } from "../lib/app-route";
 import { companyLoadFailure } from "../lib/company-load";
 import { formatTimeRemaining } from "../lib/offers";
 import { parsePercentSetting, parseWholeSetting } from "../lib/settings-form";
 import { forgetGuild, manageableUninstalled, rememberGuild, selectGuild } from "../lib/guilds";
 import { resolveOverviewAccent, type Accent } from "../lib/trend";
 import { GovernancePanel } from "./governance";
-import { useShell } from "./shell";
+import { usePageFault, useShell } from "./shell";
 
 export function GuildIndex() {
   const { guilds, inviteUrl, me, preferences } = useShell();
@@ -127,8 +128,9 @@ export function Overview() {
   });
   if (rangeState.guildId !== guildId) setRangeState({ guildId, range: preferences.defaultRange });
   const range = rangeState.guildId === guildId ? rangeState.range : preferences.defaultRange;
-  const overview = useGet<Overview>(guild?.botInstalled ? `/api/guilds/${guildId}/overview` : null, 15000);
-  const history = useGet<OverviewHistory>(guild?.botInstalled ? `/api/guilds/${guildId}/overview/history?range=${range}` : null, 15000);
+  const guildReady = Boolean(guild?.botInstalled && isGuildId(guildId));
+  const overview = useGet<Overview>(guildReady ? `/api/guilds/${guildId}/overview` : null, 15000);
+  const history = useGet<OverviewHistory>(guildReady ? `/api/guilds/${guildId}/overview/history?range=${range}` : null, 15000);
   const syncedBalance = useRef<number | null>(null);
 
   const syncedGuild = useRef(guildId);
@@ -168,26 +170,15 @@ export function Overview() {
     history.reload();
   }, [history, historyReady, overview.data?.balance]);
 
-  if (!guild) {
-    return (
-      <StateMessage title="That server isn't on this account.">
-        <Link to="/app">Choose a server</Link>
-      </StateMessage>
-    );
-  }
+  const parsed = overview.data && overviewSchema.safeParse(overview.data).success ? overview.data : null;
+  const overviewFailed = Boolean(guild?.botInstalled && overview.status !== 403 && !parsed && !overview.loading);
+  usePageFault(overviewFailed, overview.reload);
+  if (!guild) return null;
   if (!guild.botInstalled) return <Install name={guild.name} inviteUrl={inviteUrl} />;
   if (overview.status === 403) return <div className="skeleton" />;
-  const parsed = overview.data && overviewSchema.safeParse(overview.data).success ? overview.data : null;
   if (!parsed) {
     if (overview.loading) return <div className="skeleton" />;
-    return (
-      <StateMessage title="Balance unavailable">
-        {overview.error ?? "The balance could not be read."} Nothing was changed.{" "}
-        <button type="button" className="linkish" onClick={() => overview.reload()}>
-          Retry
-        </button>
-      </StateMessage>
-    );
+    return null;
   }
   if (parsed.balance === null) return <Install name={parsed.guildName} inviteUrl={inviteUrl} />;
 
@@ -257,26 +248,22 @@ export function CompanyPage() {
   const { guildId = "", companyId = "" } = useParams();
   const { me } = useShell();
   const now = useNow();
-  const state = useGet<CompanyDetail>(`/api/guilds/${guildId}/corporations/${companyId}`, 15_000);
+  const idsReady = isGuildId(guildId) && isCompanyId(companyId);
+  const state = useGet<CompanyDetail>(idsReady ? `/api/guilds/${guildId}/corporations/${companyId}` : null, 15_000);
   const parsedCompany = state.data ? companyDetailSchema.safeParse(state.data) : null;
+  const failure = state.error || !parsedCompany?.success ? companyLoadFailure(state.status) : null;
+  const companyFailed = Boolean(idsReady && !state.loading && failure && !failure.missing);
+  usePageFault(companyFailed, state.reload);
+  if (!idsReady) return null;
   if (state.loading && !state.data) return <div className="skeleton" />;
-  if (state.error || !parsedCompany?.success) {
-    const failure = companyLoadFailure(state.status);
+  if (failure?.missing) {
     return (
       <StateMessage title={failure.title}>
-        {failure.missing ? (
-          <Link to={`/app/${guildId}/corporations`}>Back to the registry</Link>
-        ) : (
-          <>
-            {state.error ?? "The corporation could not be read."} Nothing was changed.{" "}
-            <button type="button" className="linkish" onClick={() => state.reload()}>
-              Retry
-            </button>
-          </>
-        )}
+        <Link to={`/app/${guildId}/corporations`}>Back to the registry</Link>
       </StateMessage>
     );
   }
+  if (failure || !parsedCompany?.success) return null;
   const company = parsedCompany.data;
   const pendingOffers = company.isCeo ? company.pendingOffers.filter((offer) => Date.parse(offer.expiresAt) > now) : [];
   const slogan = company.intro.trim();
@@ -673,7 +660,7 @@ function numericDraftsFrom(settings: GuildSettings): NumericDrafts {
 
 export function Settings() {
   const { guildId = "" } = useParams();
-  const state = useGet<SettingsResponse>(`/api/guilds/${guildId}/settings`);
+  const state = useGet<SettingsResponse>(isGuildId(guildId) ? `/api/guilds/${guildId}/settings` : null);
   const [form, setForm] = useState<GuildSettings | null>(null);
   const [numbers, setNumbers] = useState<NumericDrafts | null>(null);
   const [rateText, setRateText] = useState("");
@@ -685,10 +672,15 @@ export function Settings() {
     setNumbers(numericDraftsFrom(state.data.settings));
     setRateText(String(state.data.settings.corporateRevenueRateBps / 100));
   }, [state.data]);
+  const settingsFailed = Boolean(
+    isGuildId(guildId) && state.status !== 403 && !state.loading && (state.error || !state.data || !settingsResponseSchema.safeParse(state.data).success),
+  );
+  usePageFault(settingsFailed, state.reload);
+  if (!isGuildId(guildId)) return null;
   if (state.status === 403) return <StateMessage title="An admin has to change the wage.">Manage Server is the office that edits this.</StateMessage>;
   if (state.loading && !state.data) return <div className="skeleton" />;
   if (state.error || !state.data || !settingsResponseSchema.safeParse(state.data).success) {
-    return <StateMessage title="Settings are unavailable.">{state.error}</StateMessage>;
+    return null;
   }
   if (!form || !numbers) return <div className="skeleton" />;
   return (
@@ -880,7 +872,9 @@ function memberNameHint(style: GuildSettings["memberName"]): string {
 }
 
 function ForumField({ guildId, value, onChange }: { guildId: string; value: string | null; onChange: (value: string | null) => void }) {
-  const forums = useGet<{ forums: { id: string; name: string; suitable: boolean; reason: string | null }[] }>(`/api/guilds/${guildId}/forums`);
+  const forums = useGet<{ forums: { id: string; name: string; suitable: boolean; reason: string | null }[] }>(
+    isGuildId(guildId) ? `/api/guilds/${guildId}/forums` : null,
+  );
   const [awaiting, setAwaiting] = useState<number | null>(null);
   const refreshing = forums.loading || (awaiting !== null && forums.revision <= awaiting);
   const parsed = forums.data && forumListSchema.safeParse(forums.data).success ? forums.data : null;
@@ -926,7 +920,7 @@ function ForumField({ guildId, value, onChange }: { guildId: string; value: stri
 
 function Publications({ guildId }: { guildId: string }) {
   const state = useGet<{ publications: { companyId: string; name: string; state: string; threadUrl: string | null; errorMessage: string | null }[] }>(
-    `/api/guilds/${guildId}/publications`,
+    isGuildId(guildId) ? `/api/guilds/${guildId}/publications` : null,
   );
   const [note, setNote] = useState<string | null>(null);
   const [link, setLink] = useState<{ companyId: string; threadId: string; messageId: string } | null>(null);

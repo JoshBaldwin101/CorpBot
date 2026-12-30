@@ -416,8 +416,96 @@ a { color: inherit; }
   .landing .tagline { margin-bottom: 1.2rem; }
   .landing .topbar { padding-top: 16px; padding-bottom: 12px; }
 }
-.not-found-main { padding: 48px 28px; }
-.not-found .topbar a { text-decoration: none; }
+.error-page {
+  position: relative;
+  min-height: 100vh;
+  min-height: 100dvh;
+  overflow: hidden;
+  background: #000000;
+  color: #ffffff;
+}
+.error-backdrop {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.055) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.055) 1px, transparent 1px);
+  background-size: 72px 72px;
+  background-position: center center;
+}
+.error-graph {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.error-brand {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 2;
+  padding: 22px 28px;
+}
+.error-brand .brand { text-decoration: none; }
+.error-main {
+  position: relative;
+  z-index: 1;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 96px 24px 48px;
+  text-align: center;
+}
+.error-code {
+  margin: 0;
+  max-width: 100%;
+  color: var(--color-loss);
+  font-size: clamp(5.5rem, 18vw, 9.25rem);
+  line-height: 0.82;
+  letter-spacing: -0.07em;
+  font-weight: 680;
+}
+.error-main h1 {
+  margin: 18px 0 0;
+  max-width: 100%;
+  font-size: clamp(1.7rem, 4.4vw, 2.55rem);
+  line-height: 1.05;
+  letter-spacing: -0.045em;
+  font-weight: 620;
+}
+.error-detail {
+  margin: 12px 0 0;
+  width: min(28rem, 100%);
+  color: #a6acaf;
+  font-size: 1.05rem;
+  line-height: 1.45;
+  overflow-wrap: break-word;
+}
+.error-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+  margin: 28px 0 0;
+}
+.error-page .pill.ghost { box-shadow: inset 0 0 0 1px #292c2e; }
+@media (max-width: 859px) {
+  .error-brand { padding: 18px; }
+  .error-backdrop { background-size: 56px 56px; }
+  .error-code { font-size: clamp(4.4rem, 24vw, 6.4rem); }
+  .error-main { padding: 88px 20px 40px; }
+}
+@media (max-height: 640px) {
+  .error-page { overflow: auto; }
+  .error-main { justify-content: flex-start; padding-top: 108px; }
+}
 
 .registry h1 { margin: 0; font-size: clamp(1.8rem, 4vw, 2.4rem); line-height: 1.05; letter-spacing: -0.045em; font-weight: 520; }
 .registry-count { margin: 6px 0 22px; color: #a6acaf; font-size: 1.05rem; }

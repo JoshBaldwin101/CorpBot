@@ -5,7 +5,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
 import { StateMessage } from "../components/ui";
 import { ApiError, apiGet, apiSend } from "../lib/api";
+import { isGuildId, isNotificationId } from "../lib/app-route";
 import { corporationHref, notificationHref, notifyNotificationsChanged, outcomeLine, relativeTime } from "../lib/notifications";
+import { usePageFault } from "./shell";
 
 const FILTER_LABEL: Record<NotificationFilter, string> = {
   all: "All",
@@ -32,6 +34,11 @@ export function NotificationsPage() {
 
   const load = useCallback(
     async (nextFilter: NotificationFilter, nextCursor: string | null, append: boolean) => {
+      if (!isGuildId(guildId)) {
+        setLoading(false);
+        setError(null);
+        return;
+      }
       const generation = request.current + 1;
       request.current = generation;
       if (append) setLoadingMore(true);
@@ -78,6 +85,11 @@ export function NotificationsPage() {
   useEffect(() => {
     if (!notificationId) {
       setDetail(null);
+      return;
+    }
+    if (!isGuildId(guildId) || !isNotificationId(notificationId)) {
+      setDetail(null);
+      setDetailError(null);
       return;
     }
     let cancel = false;
@@ -130,6 +142,10 @@ export function NotificationsPage() {
   }
 
   const selected = detail?.id === notificationId ? detail : (items.find((item) => item.id === notificationId) ?? detail);
+  const retryList = useCallback(() => {
+    void load(filter, null, false);
+  }, [filter, load]);
+  usePageFault(Boolean(error), retryList);
 
   return (
     <section className="notifications-page" data-pane={notificationId ? "detail" : "list"}>
@@ -148,7 +164,6 @@ export function NotificationsPage() {
         </div>
         <div className="notification-list">
           {loading && items.length === 0 ? <p className="notification-empty">Loading notifications.</p> : null}
-          {error ? <StateMessage title="The ledger is unreachable.">{error}</StateMessage> : null}
           {!loading && !error && items.length === 0 ? <p className="notification-empty">No notifications.</p> : null}
           {items.map((item) => (
             <Link

@@ -1,12 +1,16 @@
 import { discordAvatarUrl, type GuildSummary, type Me, type PublicConfig } from "@corpbot/shared";
 import { createContext, useContext, useEffect, useState } from "react";
 import { NavLink, Navigate, Outlet, useLocation, useNavigate, useParams } from "react-router";
+import { ErrorPage } from "../components/ErrorPage";
 import { NotificationBell } from "../components/NotificationBell";
-import { Brand, ProfileMenu, ServerMenu, StateMessage } from "../components/ui";
+import { Brand, ProfileMenu, ServerMenu } from "../components/ui";
 import { apiSend, useGet } from "../lib/api";
+import { classifyAppPath } from "../lib/app-route";
 import { forgetGuild, rememberGuild } from "../lib/guilds";
 import { DEFAULT_PREFERENCES, loadPreferences, savePreferences, type Preferences } from "../lib/preferences";
 import type { Accent } from "../lib/trend";
+
+export type PageFault = { retry?: () => void };
 
 type ShellValue = {
   me: Me;
@@ -15,6 +19,7 @@ type ShellValue = {
   preferences: Preferences;
   setPreferences: (next: Preferences) => void;
   setOverviewAccent: (accent: Accent) => void;
+  setFault: (fault: PageFault | null) => void;
 };
 
 const ShellContext = createContext<ShellValue | null>(null);
@@ -25,11 +30,21 @@ export function useShell(): ShellValue {
   return value;
 }
 
+export function usePageFault(active: boolean, retry?: () => void) {
+  const { setFault } = useShell();
+  useEffect(() => {
+    if (!active) return;
+    setFault({ retry });
+    return () => setFault(null);
+  }, [active, retry, setFault]);
+}
+
 export function AppShell() {
   const me = useGet<Me>("/api/me");
   const guilds = useGet<{ guilds: GuildSummary[] }>("/api/guilds");
   const config = useGet<PublicConfig>("/api/config");
   const [overviewAccent, setOverviewAccent] = useState<Accent>("gain");
+  const [fault, setFault] = useState<PageFault | null>(null);
   const navigate = useNavigate();
   const location = useLocation();
   const { guildId } = useParams();
@@ -45,13 +60,18 @@ export function AppShell() {
   if (userId && preferenceState?.userId !== userId) {
     setPreferenceState({ userId, preferences });
   }
-  const current = knownGuilds?.find((guild) => guild.id === guildId);
+  const route = classifyAppPath(location.pathname);
+  const current = route.kind === "guild" ? knownGuilds?.find((guild) => guild.id === route.guildId) : undefined;
 
   function setPreferences(next: Preferences) {
     if (!userId) return;
     savePreferences(userId, next, localStorage);
     setPreferenceState({ userId, preferences: loadPreferences(userId, localStorage) });
   }
+
+  useEffect(() => {
+    setFault(null);
+  }, [location.pathname]);
 
   useEffect(() => {
     if (!guildId || !userId || !knownGuilds) return;
@@ -80,15 +100,21 @@ export function AppShell() {
   }
   if (me.error || guilds.error) {
     return (
-      <div className="app">
-        <div className="app-bar">
-          <Brand to="/app" />
-        </div>
-        <main className="app-main">
-          <StateMessage title="The ledger is unreachable.">{me.error ?? guilds.error} Nothing was changed.</StateMessage>
-        </main>
-      </div>
+      <ErrorPage
+        kind="failed"
+        home="/"
+        onRetry={() => {
+          me.reload();
+          guilds.reload();
+        }}
+      />
     );
+  }
+  if (route.kind === "not-found") {
+    return <ErrorPage kind="not-found" home="/app" />;
+  }
+  if (route.kind === "guild" && !current) {
+    return <ErrorPage kind="unavailable" home="/app" />;
   }
 
   const value: ShellValue = {
@@ -98,18 +124,26 @@ export function AppShell() {
     preferences,
     setPreferences,
     setOverviewAccent,
+    setFault,
   };
   const signedInId = me.data.user.id;
   const displayName = me.data.user.globalName?.trim() || me.data.user.username;
+  const guildKnown = Boolean(guildId && current);
 
   return (
     <ShellContext.Provider value={value}>
-      <div className="app" data-section={location.pathname.includes("/notifications") ? "notifications" : undefined}>
+      {fault ? <ErrorPage kind="failed" home="/app" onRetry={fault.retry} /> : null}
+      <div
+        className="app"
+        data-section={location.pathname.includes("/notifications") ? "notifications" : undefined}
+        hidden={Boolean(fault)}
+        inert={fault ? true : undefined}
+      >
         <header className="app-bar">
           <div className="nav-cluster">
             <Brand to="/app" />
             <nav className="nav-row desktop-nav" aria-label="Sections">
-              {guildId ? (
+              {guildKnown ? (
                 <>
                   <NavLink to={`/app/${guildId}`} end data-accent={overviewAccent} className={({ isActive }) => (isActive ? "active" : "")}>
                     Overview
@@ -126,9 +160,9 @@ export function AppShell() {
           </div>
           <div className="nav-row">
             {location.pathname === "/app/preferences" ? null : (
-              <ServerMenu guilds={value.guilds} currentId={guildId} canAdd={Boolean(value.inviteUrl)} />
+              <ServerMenu guilds={value.guilds} currentId={guildKnown ? guildId : undefined} canAdd={Boolean(value.inviteUrl)} />
             )}
-            {guildId && current?.botInstalled ? <NotificationBell guildId={guildId} /> : null}
+            {guildKnown && current?.botInstalled && guildId ? <NotificationBell guildId={guildId} /> : null}
             <ProfileMenu
               name={displayName}
               username={me.data.user.username}
@@ -144,7 +178,7 @@ export function AppShell() {
         <main className="app-main">
           <Outlet />
         </main>
-        {guildId ? (
+        {guildKnown ? (
           <nav className="tabs" aria-label="Sections">
             <NavLink to={`/app/${guildId}`} end data-accent={overviewAccent} className={({ isActive }) => (isActive ? "active" : "")}>
               Overview

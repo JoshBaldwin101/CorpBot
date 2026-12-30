@@ -16,6 +16,7 @@ vi.mock("./shell", () => ({
     ],
     preferences: DEFAULT_PREFERENCES,
     setPreferences: () => undefined,
+    setFault: () => undefined,
   }),
 }));
 

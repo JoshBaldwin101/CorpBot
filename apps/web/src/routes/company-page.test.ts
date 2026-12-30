@@ -59,7 +59,9 @@ vi.mock("react-router", () => ({
 vi.mock("./shell", () => ({
   useShell: () => ({
     me: { user: { id: "200000000000000001", username: "ada", globalName: "Ada", avatar: null } },
+    setFault: () => undefined,
   }),
+  usePageFault: () => undefined,
 }));
 
 vi.mock("../lib/api", () => ({
@@ -97,8 +99,7 @@ describe("corporation page", () => {
     getState.error = "The ledger is unreachable.";
     getState.status = 503;
     const failed = renderToStaticMarkup(createElement(CompanyPage));
-    expect(failed).toContain("This corporation could not be loaded.");
-    expect(failed).toContain("Retry");
     expect(failed).not.toContain("That corporation is not in this server.");
+    expect(failed).not.toContain("This corporation could not be loaded.");
   });
 });

@@ -6,6 +6,7 @@ import { CorporationCard } from "../components/CorporationCard";
 import { Pagination } from "../components/Pagination";
 import { StateMessage } from "../components/ui";
 import { useGet } from "../lib/api";
+import { isGuildId } from "../lib/app-route";
 import {
   corporationCountLabel,
   filterCorporations,
@@ -17,7 +18,7 @@ import {
   type CorporationSort,
   type OwnershipFilter,
 } from "../lib/corporations";
-import { useShell } from "./shell";
+import { usePageFault, useShell } from "./shell";
 
 function Chevron() {
   return <span className="registry-chevron" aria-hidden="true" />;
@@ -43,7 +44,7 @@ export function Companies() {
   const requestedPage = parsePage(params.get("page"));
   const listRef = useRef<HTMLDivElement>(null);
   const state = useGet<{ companies: CompanyListItem[]; moneyUnit: "usd" | "custom"; currencySymbol: string }>(
-    guild?.botInstalled ? `/api/guilds/${guildId}/corporations` : null,
+    guild?.botInstalled && isGuildId(guildId) ? `/api/guilds/${guildId}/corporations` : null,
   );
 
   function writeParams(next: { q?: string; ownership?: OwnershipFilter; sort?: CorporationSort; page?: number }, resetPage = false) {
@@ -65,10 +66,13 @@ export function Companies() {
     setParams(registryParams({ q: query, ownership, sort, page: paged.page }), { replace: true });
   }, [ownership, paged.page, query, requestedPage, result.success, setParams, sort]);
 
-  if (!guild?.botInstalled) {
+  const corporationsFailed = Boolean(guild?.botInstalled && !state.loading && (state.error || !parsed));
+  usePageFault(corporationsFailed, state.reload);
+  if (!guild) return null;
+  if (!guild.botInstalled) {
     return (
       <section className="narrow">
-        <StateMessage title={`${guild?.name ?? "This server"} does not have CorpBot yet.`}>
+        <StateMessage title={`${guild.name} does not have CorpBot yet.`}>
           Install it, then refresh this page. Existing records are kept if it was here before.
         </StateMessage>
       </section>
@@ -83,12 +87,7 @@ export function Companies() {
     );
   }
   if (state.error || !parsed) {
-    return (
-      <section className="registry">
-        <h1>Corporation registry</h1>
-        <StateMessage title="Corporations are unavailable.">{state.error}</StateMessage>
-      </section>
-    );
+    return null;
   }
 
   const listed = parsed;

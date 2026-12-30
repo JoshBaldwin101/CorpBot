@@ -35,9 +35,9 @@ export function App() {
         <Route path=":guildId/notifications" element={<NotificationsPage />} />
         <Route path=":guildId/notifications/:notificationId" element={<NotificationsPage />} />
         <Route path=":guildId/settings" element={<Settings />} />
-        <Route path="*" element={<NotFound inApp />} />
+        <Route path="*" element={<NotFound home="/app" />} />
       </Route>
-      <Route path="*" element={<NotFound />} />
+      <Route path="*" element={<NotFound home="/" />} />
     </Routes>
   );
 }
