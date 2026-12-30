@@ -1,0 +1,906 @@
+import {
+  companyDetailSchema,
+  discordAvatarUrl,
+  formatMoney,
+  formatOwnership,
+  ownershipPercent,
+  type CompanyDetail,
+} from "@corpbot/shared";
+import * as AlertDialog from "@radix-ui/react-alert-dialog";
+import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
+import { Briefcase, ChevronDown, LogOut, Pencil, Wallet } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Link, useParams } from "react-router";
+import { Avatar, MemberMenu, Modal, OfferMenu, StateMessage } from "../components/ui";
+import { apiGet, apiSend, useGet } from "../lib/api";
+import { isCompanyId, isGuildId } from "../lib/app-route";
+import { formatEfficiencyStat, memberRoleLabel, shareCountLabel } from "../lib/company-format";
+import { companyLoadFailure } from "../lib/company-load";
+import { displayPerson, parseMemberQuery } from "../lib/governance";
+import { formatTimeRemaining } from "../lib/offers";
+import { GovernanceTab, ShareOffersPanel, type GovernanceResponse, type ShareOffer } from "./governance";
+import { usePageFault, useShell } from "./shell";
+
+type TabId = "members" | "shareholders" | "governance";
+type ManageView = "profile" | "offers" | "payroll" | "resign" | null;
+type MemberHit = { userId: string; username: string | null; globalName: string | null };
+
+export function CompanyPage() {
+  const { guildId = "", companyId = "" } = useParams();
+  const { me } = useShell();
+  const now = useNow();
+  const idsReady = isGuildId(guildId) && isCompanyId(companyId);
+  const state = useGet<CompanyDetail>(idsReady ? `/api/guilds/${guildId}/corporations/${companyId}` : null, 15_000);
+  const parsedCompany = state.data ? companyDetailSchema.safeParse(state.data) : null;
+  const failure = state.error || !parsedCompany?.success ? companyLoadFailure(state.status) : null;
+  const companyFailed = Boolean(idsReady && !state.loading && failure && !failure.missing);
+  usePageFault(companyFailed, state.reload);
+  if (!idsReady) return null;
+  if (state.loading && !state.data) return <div className="skeleton" />;
+  if (failure?.missing) {
+    return (
+      <StateMessage title={failure.title}>
+        <Link to={`/app/${guildId}/corporations`}>Back to the registry</Link>
+      </StateMessage>
+    );
+  }
+  if (failure || !parsedCompany?.success) return null;
+  return <CompanyView guildId={guildId} company={parsedCompany.data} viewer={me.user} now={now} onReload={state.reload} />;
+}
+
+export function CompanyView({
+  guildId,
+  company,
+  viewer,
+  now,
+  onReload,
+  previewGovernance,
+  previewOffers,
+}: {
+  guildId: string;
+  company: CompanyDetail;
+  viewer: { id: string; avatar: string | null };
+  now: number;
+  onReload: () => void;
+  previewGovernance?: GovernanceResponse;
+  previewOffers?: ShareOffer[];
+}) {
+  const [tab, setTab] = useState<TabId>("members");
+  const [manage, setManage] = useState<ManageView>(null);
+  const governanceOpen = Boolean(company.capabilities && company.capabilities.governance.state !== "dark");
+  const governance = useGet<GovernanceResponse>(
+    governanceOpen && !previewGovernance ? `/api/guilds/${guildId}/corporations/${company.id}/governance` : null,
+    15_000,
+  );
+  const offers = useGet<{ offers: ShareOffer[] }>(
+    governanceOpen && !previewOffers ? `/api/guilds/${guildId}/corporations/${company.id}/share-offers` : null,
+    15_000,
+  );
+  const governanceView = previewGovernance ?? governance.data ?? null;
+  const offerRows = previewOffers ?? offers.data?.offers ?? [];
+  const slogan = company.intro.trim();
+  const status = company.listingStatus === "public" ? "Publicly listed" : "Privately held";
+  const memberTotal = company.members.length > 0 ? company.members.length : company.memberCount;
+  const pendingOffers = company.isCeo ? company.pendingOffers.filter((offer) => Date.parse(offer.expiresAt) > now) : [];
+  const successionActive = Boolean(company.succession?.inProgress || governanceView?.inProgress);
+  const viewerShares = company.holdings.find((holding) => holding.holderType === "user" && holding.holderId === viewer.id)?.shares ?? 0;
+  const canMutate = Boolean((governanceView?.canMutate ?? false) && company.capabilities?.governance.canMutate);
+  const money = (amount: number) => formatMoney(amount, company.moneyUnit, company.currencySymbol);
+
+  function reloadAll() {
+    onReload();
+    governance.reload();
+    offers.reload();
+  }
+
+  return (
+    <section className="corp-page">
+      <header className="corp-header">
+        <div className="corp-identity">
+          <Logo guildId={guildId} companyId={company.id} name={company.name} version={company.logoVersion} large />
+          <div className="corp-identity-text">
+            <div className="corp-name-row">
+              <h1>{company.name}</h1>
+              <span className="corp-status">{status}</span>
+            </div>
+            {slogan ? <p className="corp-slogan">{slogan}</p> : null}
+          </div>
+        </div>
+        <div className="corp-header-actions">
+          {company.threadUrl ? (
+            <a className="pill ghost corp-discord" href={company.threadUrl} target="_blank" rel="noopener noreferrer">
+              View on Discord
+            </a>
+          ) : null}
+          {company.isCeo ? <ManageMenu onChoose={setManage} /> : null}
+        </div>
+      </header>
+      <dl className="corp-summary">
+        <div className="corp-stat">
+          <dt>Treasury</dt>
+          <dd>{money(company.treasury)}</dd>
+        </div>
+        <div className="corp-stat">
+          <dt>Shares outstanding</dt>
+          <dd>{company.issuedShares.toLocaleString("en-US")}</dd>
+        </div>
+        <div className="corp-stat">
+          <dt>Efficiency</dt>
+          <dd>{formatEfficiencyStat(company.corporateEfficiency)}</dd>
+        </div>
+        <div className="corp-stat">
+          <dt>CEO</dt>
+          <dd>{company.ceoUserId ? company.ceoName : "Vacant"}</dd>
+        </div>
+      </dl>
+      <div className="corp-tabs" role="tablist" aria-label="Corporation">
+        <TabButton id="members" current={tab} count={memberTotal} onSelect={setTab}>
+          Members
+        </TabButton>
+        <TabButton id="shareholders" current={tab} count={company.holdings.length} onSelect={setTab}>
+          Shareholders
+        </TabButton>
+        <TabButton id="governance" current={tab} activeMark={successionActive} onSelect={setTab}>
+          Governance
+        </TabButton>
+      </div>
+      <div role="tabpanel" hidden={tab !== "members"} id="corp-panel-members">
+        {company.members.length > 0 ? (
+          <ul className="member-list">
+            {company.members.map((member) => (
+              <li className="member-row" key={member.userId}>
+                <div className="member-main">
+                  <Avatar
+                    className="avatar"
+                    src={discordAvatarUrl(member.userId, member.avatar ?? (member.userId === viewer.id ? viewer.avatar : null))}
+                    label={member.name}
+                  />
+                  <div className="member-copy">
+                    <strong className="member-name">{member.name}</strong>
+                    <div className="member-sub">
+                      <span>{memberRoleLabel({ userId: member.userId, ceoUserId: company.ceoUserId, founderUserId: company.founderUserId })}</span>
+                    </div>
+                  </div>
+                </div>
+                <MemberMenu
+                  userId={member.userId}
+                  name={member.name}
+                  onFire={
+                    company.isCeo && member.userId !== company.ceoUserId
+                      ? () =>
+                          apiSend(`/api/guilds/${guildId}/corporations/${company.id}/members/${member.userId}/fire`, "POST", {}).then(() => {
+                            reloadAll();
+                          })
+                      : undefined
+                  }
+                  onLeave={
+                    !company.isCeo && member.userId === viewer.id
+                      ? () =>
+                          apiSend(`/api/guilds/${guildId}/corporations/${company.id}/members/${member.userId}/leave`, "POST", {}).then(() => {
+                            reloadAll();
+                          })
+                      : undefined
+                  }
+                />
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="muted corp-tab-empty">No members.</p>
+        )}
+      </div>
+      <div role="tabpanel" hidden={tab !== "shareholders"} id="corp-panel-shareholders">
+        {company.holdings.length > 0 ? (
+          <ul className="member-list">
+            {company.holdings.map((holding) => {
+              const percent = ownershipPercent(holding.shares, company.issuedShares);
+              const member = holding.holderType === "user" ? company.members.find((item) => item.userId === holding.holderId) : undefined;
+              return (
+                <li className="member-row" key={`${holding.holderType}:${holding.holderId}`}>
+                  <div className="member-main">
+                    {holding.holderType === "user" ? (
+                      <Avatar
+                        className="avatar"
+                        src={discordAvatarUrl(
+                          holding.holderId,
+                          member?.avatar ?? (holding.holderId === viewer.id ? viewer.avatar : null),
+                        )}
+                        label={holding.holderName}
+                      />
+                    ) : (
+                      <span className="corp-logo" aria-hidden="true">
+                        {holding.holderName.trim().slice(0, 1).toUpperCase() || "C"}
+                      </span>
+                    )}
+                    <div className="member-copy">
+                      <strong className="member-name">{holding.holderName}</strong>
+                      <div className="member-sub">
+                        <span>{holding.holderType === "company" ? "Corporation" : "Shareholder"}</span>
+                      </div>
+                    </div>
+                  </div>
+                  <span className="member-shares">
+                    {shareCountLabel(holding.shares)}
+                    {percent !== null ? ` · ${formatOwnership(percent)}` : ""}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        ) : (
+          <p className="muted corp-tab-empty">No shareholders.</p>
+        )}
+        {governanceOpen ? (
+          <ShareOffersPanel
+            guildId={guildId}
+            companyId={company.id}
+            canOffer={canMutate && viewerShares > 0}
+            canMutate={canMutate}
+            offers={offerRows}
+            money={money}
+            onReload={reloadAll}
+          />
+        ) : null}
+      </div>
+      <div role="tabpanel" hidden={tab !== "governance"} id="corp-panel-governance">
+        {governanceOpen ? (
+          <GovernanceTab
+            guildId={guildId}
+            companyId={company.id}
+            paused={!company.capabilities?.governance.canMutate}
+            view={governanceView}
+            loading={previewGovernance ? false : governance.loading}
+            error={previewGovernance ? undefined : governance.error}
+            onReload={reloadAll}
+          />
+        ) : (
+          <p className="muted corp-tab-empty">Governance is not available for this corporation.</p>
+        )}
+      </div>
+      {company.isCeo ? (
+        <>
+          <ProfileModal
+            open={manage === "profile"}
+            guildId={guildId}
+            company={company}
+            onClose={() => setManage(null)}
+            onSaved={() => {
+              setManage(null);
+              reloadAll();
+            }}
+          />
+          <JobOffersModal
+            open={manage === "offers"}
+            guildId={guildId}
+            company={company}
+            offers={pendingOffers}
+            now={now}
+            money={money}
+            onClose={() => setManage(null)}
+            onChanged={reloadAll}
+          />
+          <PayrollModal
+            open={manage === "payroll"}
+            guildId={guildId}
+            company={company}
+            money={money}
+            onClose={() => setManage(null)}
+            onSaved={reloadAll}
+          />
+          <ResignDialog
+            open={manage === "resign"}
+            guildId={guildId}
+            companyId={company.id}
+            leadershipVersion={governanceView?.restricted?.leadershipVersion}
+            canResign={governanceOpen && canMutate}
+            onClose={() => setManage(null)}
+            onResigned={() => {
+              setManage(null);
+              reloadAll();
+            }}
+          />
+        </>
+      ) : null}
+    </section>
+  );
+}
+
+function TabButton({
+  id,
+  current,
+  count,
+  activeMark,
+  onSelect,
+  children,
+}: {
+  id: TabId;
+  current: TabId;
+  count?: number;
+  activeMark?: boolean;
+  onSelect: (tab: TabId) => void;
+  children: string;
+}) {
+  const selected = current === id;
+  return (
+    <button
+      type="button"
+      role="tab"
+      id={`corp-tab-${id}`}
+      aria-selected={selected}
+      aria-controls={`corp-panel-${id}`}
+      className={selected ? "corp-tab active" : "corp-tab"}
+      onClick={() => onSelect(id)}
+    >
+      {children}
+      {count !== undefined ? <span className="corp-tab-count">{count.toLocaleString("en-US")}</span> : null}
+      {activeMark ? <span className="corp-tab-dot" aria-label="Succession in progress" /> : null}
+    </button>
+  );
+}
+
+function ManageMenu({ onChoose }: { onChoose: (view: ManageView) => void }) {
+  return (
+    <DropdownMenu.Root>
+      <DropdownMenu.Trigger className="pill corp-manage">
+        Manage
+        <ChevronDown size={16} aria-hidden="true" />
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.Content className="menu corp-manage-menu" align="end" sideOffset={8} collisionPadding={12}>
+          <DropdownMenu.Item onSelect={() => onChoose("profile")}>
+            <Pencil size={16} aria-hidden="true" />
+            Edit profile
+          </DropdownMenu.Item>
+          <DropdownMenu.Item onSelect={() => onChoose("offers")}>
+            <Briefcase size={16} aria-hidden="true" />
+            Job offers
+          </DropdownMenu.Item>
+          <DropdownMenu.Item onSelect={() => onChoose("payroll")}>
+            <Wallet size={16} aria-hidden="true" />
+            Payroll
+          </DropdownMenu.Item>
+          <DropdownMenu.Separator className="menu-separator" />
+          <DropdownMenu.Item className="menu-danger" onSelect={() => onChoose("resign")}>
+            <LogOut size={16} aria-hidden="true" />
+            Resign as CEO
+          </DropdownMenu.Item>
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
+  );
+}
+
+function ProfileModal({
+  open,
+  guildId,
+  company,
+  onClose,
+  onSaved,
+}: {
+  open: boolean;
+  guildId: string;
+  company: CompanyDetail;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [intro, setIntro] = useState(company.intro);
+  const [logo, setLogo] = useState<string | null>(null);
+  const [removeLogo, setRemoveLogo] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    setIntro(company.intro);
+    setLogo(null);
+    setRemoveLogo(false);
+    setError(null);
+  }, [company.intro, open]);
+  return (
+    <Modal open={open} title="Edit profile" onClose={onClose}>
+      <form
+        className="modal-form"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const nextIntro = intro.trim();
+          const introChanged = nextIntro !== company.intro.trim();
+          if (!introChanged && !logo && !removeLogo) {
+            setError("Change the introduction or the logo.");
+            return;
+          }
+          setSaving(true);
+          setError(null);
+          void apiSend(`/api/guilds/${guildId}/corporations/${company.id}/profile`, "PATCH", {
+            ...(introChanged ? { intro: nextIntro } : {}),
+            ...(logo ? { logo } : {}),
+            ...(removeLogo ? { removeLogo: true } : {}),
+          })
+            .then(onSaved)
+            .catch((caught: unknown) => setError(caught instanceof Error ? caught.message : "Not saved."))
+            .finally(() => setSaving(false));
+        }}
+      >
+        <label className="field">
+          <span>Introduction</span>
+          <textarea value={intro} maxLength={300} rows={3} onChange={(event) => setIntro(event.target.value)} />
+        </label>
+        <div className="profile-logo-row">
+          <Logo guildId={guildId} companyId={company.id} name={company.name} version={removeLogo ? null : company.logoVersion} />
+          <div className="profile-logo-actions">
+            <label className="pill ghost">
+              Upload logo
+              <input
+                className="sr-only"
+                type="file"
+                accept="image/png,image/jpeg,image/webp,image/gif,image/tiff,image/heic"
+                onChange={(event) => {
+                  const file = event.target.files?.[0];
+                  event.target.value = "";
+                  if (!file) return;
+                  if (file.size > 25 * 1024 * 1024) {
+                    setError("Keep the logo under 25 MB.");
+                    return;
+                  }
+                  void fileToBase64(file)
+                    .then((value) => {
+                      setLogo(value);
+                      setRemoveLogo(false);
+                      setError(null);
+                    })
+                    .catch(() => setError("That logo could not be read."));
+                }}
+              />
+            </label>
+            {company.logoVersion || logo ? (
+              <button
+                type="button"
+                className="pill ghost"
+                onClick={() => {
+                  setLogo(null);
+                  setRemoveLogo(true);
+                }}
+              >
+                Remove logo
+              </button>
+            ) : null}
+          </div>
+        </div>
+        {logo ? <p className="muted">A new logo is ready to save.</p> : null}
+        {error ? <p className="loss">{error}</p> : null}
+        <div className="modal-actions">
+          <button className="pill" type="submit" disabled={saving}>
+            {saving ? "Saving" : "Save"}
+          </button>
+          <button className="pill ghost" type="button" onClick={onClose} disabled={saving}>
+            Cancel
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function JobOffersModal({
+  open,
+  guildId,
+  company,
+  offers,
+  now,
+  money,
+  onClose,
+  onChanged,
+}: {
+  open: boolean;
+  guildId: string;
+  company: CompanyDetail;
+  offers: CompanyDetail["pendingOffers"];
+  now: number;
+  money: (amount: number) => string;
+  onClose: () => void;
+  onChanged: () => void;
+}) {
+  const [recipient, setRecipient] = useState("");
+  const [recipientId, setRecipientId] = useState<string | null>(null);
+  const [wage, setWage] = useState("0");
+  const [hits, setHits] = useState<MemberHit[]>([]);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function search(raw: string) {
+    const parsed = parseMemberQuery(raw);
+    setRecipient(raw);
+    setRecipientId(parsed.userId);
+    if (parsed.userId || !parsed.search) {
+      setHits([]);
+      return;
+    }
+    try {
+      const found = await apiGet<{ members: MemberHit[] }>(
+        `/api/guilds/${guildId}/corporations/${company.id}/people-search?q=${encodeURIComponent(parsed.search)}`,
+      );
+      setHits(found.members);
+    } catch {
+      setHits([]);
+    }
+  }
+
+  return (
+    <Modal open={open} title="Job offers" onClose={onClose} wide>
+      <form
+        className="modal-form"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const userId = recipientId ?? parseMemberQuery(recipient).userId;
+          if (!userId) {
+            setError("Choose a person in this server.");
+            return;
+          }
+          if (!/^\d+$/.test(wage.trim())) {
+            setError("Enter a whole daily wage.");
+            return;
+          }
+          setSaving(true);
+          setError(null);
+          void apiSend(`/api/guilds/${guildId}/corporations/${company.id}/offers`, "POST", {
+            recipientUserId: userId,
+            wage: Number(wage.trim()),
+            requestId: crypto.randomUUID(),
+          })
+            .then(() => {
+              setRecipient("");
+              setRecipientId(null);
+              setWage("0");
+              onChanged();
+            })
+            .catch((caught: unknown) => setError(caught instanceof Error ? caught.message : "Not sent."))
+            .finally(() => setSaving(false));
+        }}
+      >
+        <label className="field">
+          <span>Recipient</span>
+          <input value={recipient} onChange={(event) => void search(event.target.value)} placeholder="Name, user ID, or mention" />
+        </label>
+        {hits.length > 0 ? (
+          <div className="member-results">
+            {hits.map((hit) => (
+              <button
+                className="pill ghost"
+                type="button"
+                key={hit.userId}
+                onClick={() => {
+                  setRecipient(displayPerson(hit.globalName || hit.username));
+                  setRecipientId(hit.userId);
+                  setHits([]);
+                }}
+              >
+                {displayPerson(hit.globalName || hit.username)}
+              </button>
+            ))}
+          </div>
+        ) : null}
+        <label className="field">
+          <span>Daily wage</span>
+          <input value={wage} onChange={(event) => setWage(event.target.value)} inputMode="numeric" />
+        </label>
+        {error ? <p className="loss">{error}</p> : null}
+        <div className="modal-actions">
+          <button className="pill" type="submit" disabled={saving}>
+            {saving ? "Sending" : "Send offer"}
+          </button>
+        </div>
+      </form>
+      {offers.length > 0 ? (
+        <ul className="member-list">
+          {offers.map((offer) => (
+            <li className="member-row" key={offer.id}>
+              <div className="member-main">
+                <Avatar className="avatar" src={discordAvatarUrl(offer.recipientUserId, offer.avatar)} label={offer.name} />
+                <div className="member-copy">
+                  <strong className="member-name">{offer.name}</strong>
+                  <div className="member-sub">
+                    <span>
+                      {money(offer.wage)} · {formatTimeRemaining(offer.expiresAt, now)}
+                    </span>
+                  </div>
+                </div>
+              </div>
+              <OfferMenu
+                userId={offer.recipientUserId}
+                name={offer.name}
+                onRescind={() =>
+                  apiSend(`/api/guilds/${guildId}/corporations/${company.id}/offers/${offer.id}/rescind`, "POST", {}).then(() => {
+                    onChanged();
+                  })
+                }
+              />
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="muted">No outstanding offers.</p>
+      )}
+    </Modal>
+  );
+}
+
+function PayrollModal({
+  open,
+  guildId,
+  company,
+  money,
+  onClose,
+  onSaved,
+}: {
+  open: boolean;
+  guildId: string;
+  company: CompanyDetail;
+  money: (amount: number) => string;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const payroll = company.members.reduce((sum, member) => sum + (member.wage ?? 0), 0);
+  return (
+    <Modal open={open} title="Payroll" onClose={onClose} wide>
+      <dl className="gov-stats">
+        <div>
+          <dt>Treasury</dt>
+          <dd>{money(company.treasury)}</dd>
+        </div>
+        <div>
+          <dt>Daily wages</dt>
+          <dd>{money(payroll)}</dd>
+        </div>
+      </dl>
+      <p className="muted">Wages are paid from the treasury at 00:00 UTC. If the treasury is short, the cash on hand is split in proportion to wages.</p>
+      <ul className="member-list">
+        {company.members.map((member) =>
+          member.wage === null ? null : (
+            <li className="member-row" key={member.userId}>
+              <div className="member-main">
+                <Avatar className="avatar" src={discordAvatarUrl(member.userId, member.avatar)} label={member.name} />
+                <div className="member-copy">
+                  <strong className="member-name">{member.name}</strong>
+                  <div className="member-sub">
+                    <span>{memberRoleLabel({ userId: member.userId, ceoUserId: company.ceoUserId, founderUserId: company.founderUserId })}</span>
+                  </div>
+                </div>
+              </div>
+              <MemberWage
+                guildId={guildId}
+                companyId={company.id}
+                userId={member.userId}
+                name={member.name}
+                wage={member.wage}
+                moneyUnit={company.moneyUnit}
+                currencySymbol={company.currencySymbol}
+                onSaved={onSaved}
+              />
+            </li>
+          ),
+        )}
+      </ul>
+    </Modal>
+  );
+}
+
+function ResignDialog({
+  open,
+  guildId,
+  companyId,
+  leadershipVersion,
+  canResign,
+  onClose,
+  onResigned,
+}: {
+  open: boolean;
+  guildId: string;
+  companyId: string;
+  leadershipVersion: number | undefined;
+  canResign: boolean;
+  onClose: () => void;
+  onResigned: () => void;
+}) {
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <AlertDialog.Root
+      open={open}
+      onOpenChange={(next) => {
+        if (pending) return;
+        if (!next) {
+          setError(null);
+          onClose();
+        }
+      }}
+    >
+      <AlertDialog.Portal>
+        <AlertDialog.Overlay className="modal-overlay" />
+        <AlertDialog.Content className="modal">
+          <AlertDialog.Title>Resign as CEO?</AlertDialog.Title>
+          <AlertDialog.Description>
+            This removes executive authority immediately and sets your wage to zero. Shareholders keep their shares. A succession process starts if
+            the office is left vacant.
+          </AlertDialog.Description>
+          {!canResign || leadershipVersion === undefined ? (
+            <p className="loss">Resignation is unavailable until governance can be updated.</p>
+          ) : null}
+          {error ? <p className="loss">{error}</p> : null}
+          <div className="modal-actions">
+            <button
+              className="pill decline"
+              type="button"
+              disabled={pending || !canResign || leadershipVersion === undefined}
+              onClick={() => {
+                if (leadershipVersion === undefined) return;
+                setPending(true);
+                setError(null);
+                void apiSend(`/api/guilds/${guildId}/corporations/${companyId}/resign`, "POST", {
+                  requestId: crypto.randomUUID(),
+                  leadershipVersion,
+                })
+                  .then(onResigned)
+                  .catch((caught: unknown) => setError(caught instanceof Error ? caught.message : "Not resigned."))
+                  .finally(() => setPending(false));
+              }}
+            >
+              {pending ? "Resigning" : "Resign as CEO"}
+            </button>
+            <AlertDialog.Cancel className="pill ghost" disabled={pending}>
+              Cancel
+            </AlertDialog.Cancel>
+          </div>
+        </AlertDialog.Content>
+      </AlertDialog.Portal>
+    </AlertDialog.Root>
+  );
+}
+
+function MemberWage({
+  guildId,
+  companyId,
+  userId,
+  name,
+  wage,
+  moneyUnit,
+  currencySymbol,
+  onSaved,
+}: {
+  guildId: string;
+  companyId: string;
+  userId: string;
+  name: string;
+  wage: number;
+  moneyUnit: CompanyDetail["moneyUnit"];
+  currencySymbol: string;
+  onSaved: () => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(String(wage));
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const amount = formatMoney(wage, moneyUnit, currencySymbol);
+  if (!editing) {
+    return (
+      <div className="member-wage">
+        <span className="member-shares">{amount}</span>
+        <button
+          type="button"
+          className="icon-button"
+          aria-label={`Edit wage for ${name}`}
+          onClick={() => {
+            setDraft(String(wage));
+            setError(null);
+            setEditing(true);
+          }}
+        >
+          <Pencil size={14} aria-hidden="true" />
+        </button>
+      </div>
+    );
+  }
+  return (
+    <form
+      className="member-wage-edit"
+      onSubmit={(event) => {
+        event.preventDefault();
+        const trimmed = draft.trim();
+        if (!/^\d+$/.test(trimmed)) {
+          setError("Enter a whole amount.");
+          return;
+        }
+        const next = Number(trimmed);
+        if (!Number.isSafeInteger(next)) {
+          setError("Enter a whole amount.");
+          return;
+        }
+        setSaving(true);
+        setError(null);
+        void apiSend(`/api/guilds/${guildId}/corporations/${companyId}/members/${userId}/wage`, "PATCH", { wage: next })
+          .then(() => {
+            setEditing(false);
+            onSaved();
+          })
+          .catch((caught: unknown) => setError(caught instanceof Error ? caught.message : "Not saved."))
+          .finally(() => setSaving(false));
+      }}
+    >
+      <label className="sr-only" htmlFor={`wage-${userId}`}>
+        Wage for {name}
+      </label>
+      <input
+        id={`wage-${userId}`}
+        aria-label={`Wage for ${name}`}
+        inputMode="numeric"
+        value={draft}
+        autoFocus
+        onChange={(event) => setDraft(event.target.value)}
+      />
+      <button className="pill" type="submit" disabled={saving}>
+        {saving ? "Saving" : "Save"}
+      </button>
+      <button
+        className="pill ghost"
+        type="button"
+        disabled={saving}
+        onClick={() => {
+          setDraft(String(wage));
+          setError(null);
+          setEditing(false);
+        }}
+      >
+        Cancel
+      </button>
+      {error ? <span className="loss">{error}</span> : null}
+    </form>
+  );
+}
+
+function Logo({
+  guildId,
+  companyId,
+  name,
+  version,
+  large = false,
+}: {
+  guildId: string;
+  companyId: string;
+  name: string;
+  version: string | null;
+  large?: boolean;
+}) {
+  if (!version) {
+    return (
+      <span className={large ? "corp-logo large" : "corp-logo"} aria-hidden="true">
+        {initials(name)}
+      </span>
+    );
+  }
+  return <img className={large ? "corp-logo large" : "corp-logo"} src={`/api/guilds/${guildId}/corporations/${companyId}/logo?v=${version}`} alt="" />;
+}
+
+function initials(name: string): string {
+  const parts = name.trim().split(/\s+/).slice(0, 2);
+  const letters = parts.map((part) => part[0] ?? "").join("");
+  return letters.toUpperCase() || "C";
+}
+
+function useNow(intervalMs = 30_000) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), intervalMs);
+    return () => window.clearInterval(timer);
+  }, [intervalMs]);
+  return now;
+}
+
+function fileToBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = typeof reader.result === "string" ? reader.result : "";
+      const comma = result.indexOf(",");
+      resolve(comma >= 0 ? result.slice(comma + 1) : result);
+    };
+    reader.onerror = () => reject(reader.error ?? new Error("unreadable"));
+    reader.readAsDataURL(file);
+  });
+}

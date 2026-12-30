@@ -66,10 +66,11 @@ vi.mock("./shell", () => ({
 
 vi.mock("../lib/api", () => ({
   apiSend: async () => undefined,
+  apiGet: async () => ({ members: [] }),
   useGet: () => getState,
 }));
 
-import { CompanyPage } from "./pages.js";
+import { CompanyPage } from "./company.js";
 
 describe("corporation page", () => {
   it("lists employee, outside, and corporate shareholders", () => {
@@ -86,6 +87,36 @@ describe("corporation page", () => {
     expect(html).toContain("700 shares");
     expect(html).toContain("200 shares");
     expect(html).toContain("100 shares");
+  });
+
+  it("shows the profile layout for the chief executive", () => {
+    getState.loading = false;
+    getState.data = company;
+    getState.error = undefined;
+    getState.status = undefined;
+    const html = renderToStaticMarkup(createElement(CompanyPage));
+    expect(html).toContain("Manage");
+    expect(html).toContain("Treasury");
+    expect(html).toContain("Shares outstanding");
+    expect(html).toContain("Efficiency");
+    expect(html).toContain("100%");
+    expect(html).toContain("CEO");
+    expect(html).toContain("Members");
+    expect(html).toContain("Governance");
+    expect(html).toContain("CEO · Founder");
+    expect(html).not.toContain("12 CR");
+    expect(html).not.toContain(">Members</dt>");
+  });
+
+  it("hides management controls from a visitor", () => {
+    getState.loading = false;
+    getState.data = { ...company, isCeo: false, members: [{ ...company.members[0], wage: null }] };
+    getState.error = undefined;
+    getState.status = undefined;
+    const html = renderToStaticMarkup(createElement(CompanyPage));
+    expect(html).not.toContain("Manage");
+    expect(html).not.toContain("Resign as CEO");
+    expect(html).toContain("Shareholders");
   });
 
   it("keeps a missing corporation distinct from other load failures", () => {

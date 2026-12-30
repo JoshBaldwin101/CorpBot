@@ -1,22 +1,16 @@
 import {
-  companyDetailSchema,
-  discordAvatarUrl,
   forumListSchema,
   formatChangePercent,
   formatChartTime,
-  formatCorporateEfficiency,
   formatMoney,
-  formatOwnership,
   formatSignedMoney,
   publicationListSchema,
   overviewHistorySchema,
   overviewSchema,
-  ownershipPercent,
   parseGuildSettings,
   settingsResponseSchema,
   showAvailableCash,
   withGuildInvite,
-  type CompanyDetail,
   type GuildSettings,
   type GuildSummary,
   type Overview,
@@ -24,22 +18,18 @@ import {
   type OverviewRange,
   type SettingsResponse,
 } from "@corpbot/shared";
-import { Pencil } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link, Navigate, useNavigate, useParams } from "react-router";
 import { BalanceChart } from "../components/BalanceChart";
 import { ChangeBreakdown } from "../components/ChangeBreakdown";
 import { CorporationList } from "../components/CorporationList";
 import { RangeTabs } from "../components/RangeTabs";
-import { Avatar, MemberMenu, OfferMenu, StateMessage } from "../components/ui";
+import { StateMessage } from "../components/ui";
 import { apiSend, useGet } from "../lib/api";
-import { isCompanyId, isGuildId } from "../lib/app-route";
-import { companyLoadFailure } from "../lib/company-load";
-import { formatTimeRemaining } from "../lib/offers";
+import { isGuildId } from "../lib/app-route";
 import { parsePercentSetting, parseWholeSetting } from "../lib/settings-form";
 import { forgetGuild, manageableUninstalled, rememberGuild, selectGuild } from "../lib/guilds";
 import { resolveOverviewAccent, type Accent } from "../lib/trend";
-import { GovernancePanel } from "./governance";
 import { usePageFault, useShell } from "./shell";
 
 export function GuildIndex() {
@@ -244,397 +234,6 @@ export function Overview() {
   );
 }
 
-export function CompanyPage() {
-  const { guildId = "", companyId = "" } = useParams();
-  const { me } = useShell();
-  const now = useNow();
-  const idsReady = isGuildId(guildId) && isCompanyId(companyId);
-  const state = useGet<CompanyDetail>(idsReady ? `/api/guilds/${guildId}/corporations/${companyId}` : null, 15_000);
-  const parsedCompany = state.data ? companyDetailSchema.safeParse(state.data) : null;
-  const failure = state.error || !parsedCompany?.success ? companyLoadFailure(state.status) : null;
-  const companyFailed = Boolean(idsReady && !state.loading && failure && !failure.missing);
-  usePageFault(companyFailed, state.reload);
-  if (!idsReady) return null;
-  if (state.loading && !state.data) return <div className="skeleton" />;
-  if (failure?.missing) {
-    return (
-      <StateMessage title={failure.title}>
-        <Link to={`/app/${guildId}/corporations`}>Back to the registry</Link>
-      </StateMessage>
-    );
-  }
-  if (failure || !parsedCompany?.success) return null;
-  const company = parsedCompany.data;
-  const pendingOffers = company.isCeo ? company.pendingOffers.filter((offer) => Date.parse(offer.expiresAt) > now) : [];
-  const slogan = company.intro.trim();
-  const status = company.listingStatus === "public" ? "Publicly listed" : "Privately held";
-  const memberTotal = company.members.length > 0 ? company.members.length : company.memberCount;
-  const sharesByUser = new Map<string, number>();
-  for (const holding of company.holdings) {
-    if (holding.holderType === "user") sharesByUser.set(holding.holderId, holding.shares);
-  }
-  return (
-    <section className="narrow corp-page">
-      <header className="corp-header">
-        <div className="corp-identity">
-          <Logo guildId={guildId} companyId={company.id} name={company.name} version={company.logoVersion} large />
-          <div className="corp-identity-text">
-            <div className="corp-name-row">
-              <h1>{company.name}</h1>
-              <span className="corp-status">{status}</span>
-            </div>
-            {slogan ? <p className="corp-slogan">{slogan}</p> : null}
-          </div>
-        </div>
-        {company.threadUrl ? (
-          <a className="pill ghost corp-discord" href={company.threadUrl} target="_blank" rel="noopener noreferrer">
-            View on Discord
-          </a>
-        ) : null}
-      </header>
-      <dl className="corp-summary">
-        <div className="corp-stat">
-          <dt>Treasury</dt>
-          <dd>{formatMoney(company.treasury, company.moneyUnit, company.currencySymbol)}</dd>
-        </div>
-        <div className="corp-stat">
-          <dt>Shares outstanding</dt>
-          <dd>{company.issuedShares.toLocaleString("en-US")}</dd>
-        </div>
-        <div className="corp-stat">
-          <dt>Members</dt>
-          <dd>{memberTotal.toLocaleString("en-US")}</dd>
-        </div>
-        <div className="corp-stat">
-          <dt>Corporate efficiency</dt>
-          <dd>{formatCorporateEfficiency(company.corporateEfficiency)}</dd>
-        </div>
-        <div className="corp-stat">
-          <dt>Chief executive</dt>
-          <dd>{company.ceoUserId ? company.ceoName : "Vacant"}</dd>
-        </div>
-      </dl>
-      {company.capabilities && company.capabilities.governance.state !== "dark" ? (
-        <GovernancePanel
-          guildId={guildId}
-          companyId={company.id}
-          viewerUserId={me.user.id}
-          paused={!company.capabilities.governance.canMutate}
-        />
-      ) : null}
-      <h2 className="section">Members</h2>
-      {company.members.length > 0 ? (
-        <ul className="member-list">
-          {company.members.map((member) => {
-            const labels = [
-              member.userId === company.ceoUserId ? "Chief executive" : null,
-              member.userId === company.founderUserId ? "Founder" : null,
-            ].filter((label): label is string => label !== null);
-            const shares = sharesByUser.get(member.userId);
-            return (
-              <li className="member-row" key={member.userId}>
-                <div className="member-main">
-                  <Avatar
-                    className="avatar"
-                    src={discordAvatarUrl(member.userId, member.avatar ?? (member.userId === me.user.id ? me.user.avatar : null))}
-                    label={member.name}
-                  />
-                  <div className="member-copy">
-                    <strong className="member-name">{member.name}</strong>
-                    <MemberSubtitle name={member.name} title={null} labels={labels} />
-                  </div>
-                </div>
-                {shares !== undefined ? <span className="member-shares">{shareCountLabel(shares)}</span> : null}
-                {company.isCeo && member.wage !== null ? (
-                  <MemberWage
-                    guildId={guildId}
-                    companyId={company.id}
-                    userId={member.userId}
-                    name={member.name}
-                    wage={member.wage}
-                    moneyUnit={company.moneyUnit}
-                    currencySymbol={company.currencySymbol}
-                    onSaved={state.reload}
-                  />
-                ) : null}
-                <MemberMenu
-                  userId={member.userId}
-                  name={member.name}
-                  onFire={
-                    company.isCeo && member.userId !== company.ceoUserId
-                      ? () =>
-                          apiSend(`/api/guilds/${guildId}/corporations/${company.id}/members/${member.userId}/fire`, "POST", {}).then(() => {
-                            state.reload();
-                          })
-                      : undefined
-                  }
-                  onLeave={
-                    !company.isCeo && member.userId === me.user.id
-                      ? () =>
-                          apiSend(`/api/guilds/${guildId}/corporations/${company.id}/members/${member.userId}/leave`, "POST", {}).then(() => {
-                            state.reload();
-                          })
-                      : undefined
-                  }
-                />
-              </li>
-            );
-          })}
-        </ul>
-      ) : (
-        <p className="muted">No members.</p>
-      )}
-      <h2 className="section">Shareholders</h2>
-      {company.holdings.length > 0 ? (
-        <ul className="member-list">
-          {company.holdings.map((holding) => {
-            const percent = ownershipPercent(holding.shares, company.issuedShares);
-            return (
-              <li className="member-row" key={`${holding.holderType}:${holding.holderId}`}>
-                <div className="member-main">
-                  <div className="member-copy">
-                    <strong className="member-name">{holding.holderName}</strong>
-                    <div className="member-sub">
-                      <span>{holding.holderType === "company" ? "Corporation" : "Shareholder"}</span>
-                    </div>
-                  </div>
-                </div>
-                <span className="member-shares">
-                  {shareCountLabel(holding.shares)}
-                  {percent !== null ? ` · ${formatOwnership(percent)}` : ""}
-                </span>
-              </li>
-            );
-          })}
-        </ul>
-      ) : (
-        <p className="muted">No shareholders.</p>
-      )}
-      {pendingOffers.length > 0 ? (
-        <>
-          <h2 className="section">Pending job offers</h2>
-          <ul className="member-list">
-            {pendingOffers.map((offer) => (
-              <li className="member-row" key={offer.id}>
-                <div className="member-main">
-                  <Avatar
-                    className="avatar"
-                    src={discordAvatarUrl(offer.recipientUserId, offer.avatar ?? (offer.recipientUserId === me.user.id ? me.user.avatar : null))}
-                    label={offer.name}
-                  />
-                  <div className="member-copy">
-                    <strong className="member-name">{offer.name}</strong>
-                    <div className="member-sub">
-                      <span>{formatTimeRemaining(offer.expiresAt, now)}</span>
-                    </div>
-                  </div>
-                </div>
-                <div className="member-wage">
-                  <span className="member-wage-label">Daily wage</span>
-                  <span className="member-shares">{formatMoney(offer.wage, company.moneyUnit, company.currencySymbol)}</span>
-                </div>
-                <OfferMenu
-                  userId={offer.recipientUserId}
-                  name={offer.name}
-                  onRescind={() =>
-                    apiSend(`/api/guilds/${guildId}/corporations/${company.id}/offers/${offer.id}/rescind`, "POST", {}).then(() => {
-                      state.reload();
-                    })
-                  }
-                />
-              </li>
-            ))}
-          </ul>
-        </>
-      ) : null}
-    </section>
-  );
-}
-
-function useNow(intervalMs = 30_000) {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), intervalMs);
-    return () => window.clearInterval(timer);
-  }, [intervalMs]);
-  return now;
-}
-
-function MemberSubtitle({
-  name,
-  title,
-  labels,
-  canEditTitle = false,
-}: {
-  name: string;
-  title: string | null;
-  labels: string[];
-  canEditTitle?: boolean;
-}) {
-  const [editing, setEditing] = useState(false);
-  const [current, setCurrent] = useState(title ?? "");
-  const [draft, setDraft] = useState(title ?? "");
-  const shown = current.trim();
-  if (!canEditTitle && !shown && labels.length === 0) return null;
-  return (
-    <div className="member-sub">
-      {editing ? (
-        <form
-          className="member-title-edit"
-          onSubmit={(event) => {
-            event.preventDefault();
-            setCurrent(draft.trim());
-            setEditing(false);
-          }}
-        >
-          <input
-            aria-label={`Company title for ${name}`}
-            value={draft}
-            maxLength={80}
-            autoFocus
-            onChange={(event) => setDraft(event.target.value)}
-          />
-          <button className="pill" type="submit">
-            Save
-          </button>
-          <button
-            className="pill ghost"
-            type="button"
-            onClick={() => {
-              setDraft(current);
-              setEditing(false);
-            }}
-          >
-            Cancel
-          </button>
-        </form>
-      ) : (
-        <>
-          {shown ? <span className="member-title">{shown}</span> : null}
-          {canEditTitle ? (
-            <button
-              type="button"
-              className="icon-button"
-              aria-label={`Edit title for ${name}`}
-              onClick={() => {
-                setDraft(current);
-                setEditing(true);
-              }}
-            >
-              <Pencil size={14} aria-hidden="true" />
-            </button>
-          ) : null}
-        </>
-      )}
-      {labels.length > 0 ? <span>{labels.join(" · ")}</span> : null}
-    </div>
-  );
-}
-
-function shareCountLabel(shares: number): string {
-  return `${shares.toLocaleString("en-US")} ${shares === 1 ? "share" : "shares"}`;
-}
-
-function MemberWage({
-  guildId,
-  companyId,
-  userId,
-  name,
-  wage,
-  moneyUnit,
-  currencySymbol,
-  onSaved,
-}: {
-  guildId: string;
-  companyId: string;
-  userId: string;
-  name: string;
-  wage: number;
-  moneyUnit: CompanyDetail["moneyUnit"];
-  currencySymbol: string;
-  onSaved: () => void;
-}) {
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState(String(wage));
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const amount = formatMoney(wage, moneyUnit, currencySymbol);
-  if (!editing) {
-    return (
-      <div className="member-wage">
-        <span className="member-wage-label">Wage</span>
-        <span className="member-shares">{amount}</span>
-        <button
-          type="button"
-          className="icon-button"
-          aria-label={`Edit wage for ${name}`}
-          onClick={() => {
-            setDraft(String(wage));
-            setError(null);
-            setEditing(true);
-          }}
-        >
-          <Pencil size={14} aria-hidden="true" />
-        </button>
-      </div>
-    );
-  }
-  return (
-    <form
-      className="member-wage-edit"
-      onSubmit={(event) => {
-        event.preventDefault();
-        const trimmed = draft.trim();
-        if (!/^\d+$/.test(trimmed)) {
-          setError("Enter a whole amount.");
-          return;
-        }
-        const next = Number(trimmed);
-        if (!Number.isSafeInteger(next)) {
-          setError("Enter a whole amount.");
-          return;
-        }
-        setSaving(true);
-        setError(null);
-        void apiSend(`/api/guilds/${guildId}/corporations/${companyId}/members/${userId}/wage`, "PATCH", { wage: next })
-          .then(() => {
-            setEditing(false);
-            onSaved();
-          })
-          .catch((caught: unknown) => setError(caught instanceof Error ? caught.message : "Not saved."))
-          .finally(() => setSaving(false));
-      }}
-    >
-      <label className="member-wage-label" htmlFor={`wage-${userId}`}>
-        Wage
-      </label>
-      <input
-        id={`wage-${userId}`}
-        aria-label={`Wage for ${name}`}
-        inputMode="numeric"
-        value={draft}
-        autoFocus
-        onChange={(event) => setDraft(event.target.value)}
-      />
-      <button className="pill" type="submit" disabled={saving}>
-        {saving ? "Saving" : "Save"}
-      </button>
-      <button
-        className="pill ghost"
-        type="button"
-        disabled={saving}
-        onClick={() => {
-          setDraft(String(wage));
-          setError(null);
-          setEditing(false);
-        }}
-      >
-        Cancel
-      </button>
-      {error ? <span className="loss">{error}</span> : null}
-    </form>
-  );
-}
 
 type NumericDrafts = {
   workMin: string;
@@ -1003,22 +602,6 @@ function Publications({ guildId }: { guildId: string }) {
   );
 }
 
-function Logo({ guildId, companyId, name, version, large = false }: { guildId: string; companyId: string; name: string; version: string | null; large?: boolean }) {
-  if (!version) {
-    return (
-      <span className={large ? "corp-logo large" : "corp-logo"} aria-hidden="true">
-        {initials(name)}
-      </span>
-    );
-  }
-  return <img className={large ? "corp-logo large" : "corp-logo"} src={`/api/guilds/${guildId}/corporations/${companyId}/logo?v=${version}`} alt="" />;
-}
-
-function initials(name: string): string {
-  const parts = name.trim().split(/\s+/).slice(0, 2);
-  const letters = parts.map((part) => part[0] ?? "").join("");
-  return letters.toUpperCase() || "C";
-}
 
 function publicationLabel(state: string | null): string {
   if (state === "published") return "Posted in the server forum.";

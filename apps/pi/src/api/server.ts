@@ -64,7 +64,7 @@ export type ServerDeps = {
 export function buildServer(deps: ServerDeps): FastifyInstance {
   const app = Fastify({
     bodyLimit: 65_536,
-    requestTimeout: 10_000,
+    requestTimeout: 30_000,
     logger: deps.logger
       ? {
           level: "info",
@@ -411,6 +411,70 @@ function registerCompanyRoutes(app: FastifyInstance, deps: ServerDeps, prefix: "
     deps.onNotificationQueued?.();
     return rescinded;
   });
+
+  app.post(`/v1/guilds/:guildId/${prefix}/:companyId/offers`, async (request) => {
+    const session = requireSession(deps, request.headers["x-session-hash"]);
+    const guildId = guildParam(request.params);
+    deps.services.overview(session, guildId);
+    const companyId = companyParam(request.params);
+    const body = parseBody(
+      z.object({
+        recipientUserId: snowflakeSchema,
+        wage: z.number().int().min(0).max(MAX_MONEY),
+        requestId: z.string().min(8).max(80),
+      }),
+      request.body,
+    );
+    const recipient = await lookupRecipient(deps, guildId, body.recipientUserId);
+    const sent = deps.services.jobOffers.send({
+      guildId,
+      actor: { userId: session.userId, username: session.username, globalName: session.globalName },
+      company: companyId,
+      recipient,
+      wage: body.wage,
+      idempotencyKey: body.requestId,
+    });
+    deps.onNotificationQueued?.();
+    return sent;
+  });
+
+  app.patch(`/v1/guilds/:guildId/${prefix}/:companyId/profile`, { bodyLimit: 36_000_000 }, async (request) => {
+    const session = requireSession(deps, request.headers["x-session-hash"]);
+    const guildId = guildParam(request.params);
+    deps.services.overview(session, guildId);
+    const companyId = companyParam(request.params);
+    const body = parseBody(
+      z.object({
+        intro: z.string().max(300).optional(),
+        removeLogo: z.boolean().optional(),
+        logo: z.string().min(1).max(34_000_000).optional(),
+      }),
+      request.body,
+    );
+    const updated = await deps.services.companies.updateProfile({
+      guildId,
+      actorUserId: session.userId,
+      company: companyId,
+      intro: body.intro,
+      logo: body.logo ? decodeLogo(body.logo) : null,
+      removeLogo: body.removeLogo === true,
+    });
+    deps.onPublicationQueued?.();
+    return updated;
+  });
+
+  app.get(`/v1/guilds/:guildId/${prefix}/:companyId/people-search`, async (request) => {
+    const session = requireSession(deps, request.headers["x-session-hash"]);
+    const guildId = guildParam(request.params);
+    deps.services.overview(session, guildId);
+    const companyId = companyParam(request.params);
+    const company = deps.services.companies.detail(guildId, companyId, session.userId);
+    if (!company.isCeo) throw new AppError("FORBIDDEN", "Only the chief executive can change this corporation.", 403);
+    const query = ((request.query as { q?: string }).q ?? "").trim();
+    if (query.length < 2 || query.length > 40) throw new AppError("INVALID", "Enter at least two characters.", 422);
+    governanceLooks.hit(`people:${session.userId}:${guildId}`);
+    return { members: searchGuildPeople(deps, guildId, query) };
+  });
 }
 
 const AVATAR_LOOKUP_MS = 2500;
@@ -556,26 +620,51 @@ function registerGovernanceRoutes(app: FastifyInstance, deps: ServerDeps): void 
     const query = ((request.query as { q?: string }).q ?? "").trim();
     if (query.length < 2 || query.length > 40) throw new AppError("INVALID", "Enter at least two characters.", 422);
     governanceLooks.hit(`search:${session.userId}:${guildId}`);
-    const rows = deps.sqlite
-      .prepare(
-        `SELECT m.user_id AS userId, u.username AS username, u.global_name AS globalName
-         FROM universe_members m
-         JOIN discord_users u ON u.user_id = m.user_id
-         WHERE m.guild_id = ? AND (u.username LIKE ? ESCAPE '\\' OR u.global_name LIKE ? ESCAPE '\\' OR m.user_id = ?)
-         LIMIT 8`,
-      )
-      .all(guildId, `%${query.replace(/[\\%_]/g, (character) => `\\${character}`)}%`, `%${query.replace(/[\\%_]/g, (character) => `\\${character}`)}%`, query) as {
-      userId: string;
-      username: string | null;
-      globalName: string | null;
-    }[];
-    return { members: rows };
+    return { members: searchGuildPeople(deps, guildId, query) };
   });
 }
 
 async function attest(deps: ServerDeps, guildId: string, userId: string, purpose: AttestationPurpose) {
   if (!deps.lookupMember) throw new AppError("UNAVAILABLE", "Discord could not confirm that member. Try again.", 503);
   return createAttestation({ guildId, subjectUserId: userId, purpose, lookup: await deps.lookupMember(guildId, userId) });
+}
+
+async function lookupRecipient(deps: ServerDeps, guildId: string, userId: string) {
+  if (!deps.lookupMember) throw new AppError("UNAVAILABLE", "Discord could not confirm that member. Try again.", 503);
+  const lookup = await deps.lookupMember(guildId, userId);
+  if (lookup.status === "unknown") throw new AppError("UNAVAILABLE", "Discord could not confirm that member. Try again.", 503);
+  if (lookup.status !== "member") throw new AppError("NOT_FOUND", "That person is not in this server.", 404);
+  if (lookup.isBot) throw new AppError("INVALID", "Bots cannot take a job.", 422);
+  const username = lookup.username?.trim() || "Member";
+  return { userId, username, globalName: lookup.globalName ?? null, isBot: false };
+}
+
+function searchGuildPeople(deps: ServerDeps, guildId: string, query: string) {
+  return deps.sqlite
+    .prepare(
+      `SELECT m.user_id AS userId, u.username AS username, u.global_name AS globalName
+       FROM universe_members m
+       JOIN discord_users u ON u.user_id = m.user_id
+       WHERE m.guild_id = ? AND (u.username LIKE ? ESCAPE '\\' OR u.global_name LIKE ? ESCAPE '\\' OR m.user_id = ?)
+       LIMIT 8`,
+    )
+    .all(guildId, `%${query.replace(/[\\%_]/g, (character) => `\\${character}`)}%`, `%${query.replace(/[\\%_]/g, (character) => `\\${character}`)}%`, query) as {
+    userId: string;
+    username: string | null;
+    globalName: string | null;
+  }[];
+}
+
+function decodeLogo(value: string): Buffer {
+  const trimmed = value.trim();
+  const comma = trimmed.indexOf(",");
+  const raw = trimmed.startsWith("data:") && comma >= 0 ? trimmed.slice(comma + 1) : trimmed;
+  if (!raw || raw.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(raw)) {
+    throw new AppError("INVALID", "That logo could not be read.", 422);
+  }
+  const bytes = Buffer.from(raw, "base64");
+  if (bytes.length === 0) throw new AppError("INVALID", "That logo could not be read.", 422);
+  return bytes;
 }
 
 function governanceUserIds(view: {

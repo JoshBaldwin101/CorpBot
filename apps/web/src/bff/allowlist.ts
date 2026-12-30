@@ -26,6 +26,9 @@ const routes: { method: string; pattern: RegExp }[] = [
   { method: "POST", pattern: new RegExp(`^/api/guilds/${GUILD}/corporations/${COMPANY}/members/${GUILD}/fire$`) },
   { method: "POST", pattern: new RegExp(`^/api/guilds/${GUILD}/corporations/${COMPANY}/members/${GUILD}/leave$`) },
   { method: "POST", pattern: new RegExp(`^/api/guilds/${GUILD}/corporations/${COMPANY}/offers/${OFFER}/rescind$`) },
+  { method: "POST", pattern: new RegExp(`^/api/guilds/${GUILD}/corporations/${COMPANY}/offers$`) },
+  { method: "PATCH", pattern: new RegExp(`^/api/guilds/${GUILD}/corporations/${COMPANY}/profile$`) },
+  { method: "GET", pattern: new RegExp(`^/api/guilds/${GUILD}/corporations/${COMPANY}/people-search$`) },
   { method: "GET", pattern: new RegExp(`^/api/guilds/${GUILD}/forums$`) },
   { method: "GET", pattern: new RegExp(`^/api/guilds/${GUILD}/publications$`) },
   { method: "POST", pattern: new RegExp(`^/api/guilds/${GUILD}/corporations/${COMPANY}/publication$`) },
@@ -97,6 +100,15 @@ export function toPiPath(pathname: string, search: URLSearchParams): string | nu
   if (leave) return `/v1/guilds/${leave[1]}/corporations/${leave[2]}/members/${leave[3]}/leave`;
   const rescind = pathname.match(new RegExp(`^/api/guilds/(${GUILD})/corporations/(${COMPANY})/offers/(${OFFER})/rescind$`));
   if (rescind) return `/v1/guilds/${rescind[1]}/corporations/${rescind[2]}/offers/${rescind[3]}/rescind`;
+  const jobOffer = pathname.match(new RegExp(`^/api/guilds/(${GUILD})/corporations/(${COMPANY})/offers$`));
+  if (jobOffer) return `/v1/guilds/${jobOffer[1]}/corporations/${jobOffer[2]}/offers`;
+  const profile = pathname.match(new RegExp(`^/api/guilds/(${GUILD})/corporations/(${COMPANY})/profile$`));
+  if (profile) return `/v1/guilds/${profile[1]}/corporations/${profile[2]}/profile`;
+  const peopleSearch = pathname.match(new RegExp(`^/api/guilds/(${GUILD})/corporations/(${COMPANY})/people-search$`));
+  if (peopleSearch) {
+    const q = searchParam(search, "q");
+    return `/v1/guilds/${peopleSearch[1]}/corporations/${peopleSearch[2]}/people-search${q ? `?q=${encodeURIComponent(q)}` : ""}`;
+  }
   const company = pathname.match(new RegExp(`^/api/guilds/(${GUILD})/(?:companies|corporations)/(${COMPANY})$`));
   if (company) return `/v1/guilds/${company[1]}/corporations/${company[2]}`;
   const logo = pathname.match(new RegExp(`^/api/guilds/(${GUILD})/corporations/(${COMPANY})/logo$`));
@@ -166,6 +178,36 @@ const SETTING_KEYS = [
 export function emptyObject(input: unknown): Record<string, never> | null {
   if (input === null || typeof input !== "object" || Array.isArray(input)) return null;
   return {};
+}
+
+export function profilePatch(input: unknown): { intro?: string; removeLogo?: boolean; logo?: string } | null {
+  if (input === null || typeof input !== "object" || Array.isArray(input)) return null;
+  const source = input as Record<string, unknown>;
+  const patch: { intro?: string; removeLogo?: boolean; logo?: string } = {};
+  if (source.intro !== undefined) {
+    if (typeof source.intro !== "string" || source.intro.length > 300) return null;
+    patch.intro = source.intro;
+  }
+  if (source.removeLogo !== undefined) {
+    if (typeof source.removeLogo !== "boolean") return null;
+    patch.removeLogo = source.removeLogo;
+  }
+  if (source.logo !== undefined) {
+    if (typeof source.logo !== "string" || source.logo.length < 1 || source.logo.length > 34_000_000) return null;
+    patch.logo = source.logo;
+  }
+  if (patch.logo && patch.removeLogo) return null;
+  if (patch.intro === undefined && patch.removeLogo !== true && patch.logo === undefined) return null;
+  return patch;
+}
+
+export function jobOfferCreate(input: unknown): { recipientUserId: string; wage: number; requestId: string } | null {
+  if (input === null || typeof input !== "object" || Array.isArray(input)) return null;
+  const source = input as Record<string, unknown>;
+  if (typeof source.requestId !== "string" || source.requestId.length < 8 || source.requestId.length > 80) return null;
+  if (typeof source.recipientUserId !== "string" || !/^[0-9]{17,20}$/.test(source.recipientUserId)) return null;
+  if (typeof source.wage !== "number" || !Number.isSafeInteger(source.wage) || source.wage < 0) return null;
+  return { recipientUserId: source.recipientUserId, wage: source.wage, requestId: source.requestId };
 }
 
 export function wagePatch(input: unknown): { wage: number } | null {

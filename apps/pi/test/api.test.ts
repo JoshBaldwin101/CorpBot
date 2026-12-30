@@ -342,4 +342,54 @@ describe("pi api", () => {
     expect((await server.inject({ method: "POST", url: `${url}/members/${USER_B}/leave`, headers: member, payload: {} })).statusCode).toBe(404);
     await server.close();
   });
+
+  it("lets the chief executive edit the profile and send a job offer from the website", async () => {
+    const app = tempApp();
+    apps.push(app);
+    primeWork(app.services, GUILD_A, 0, 0);
+    const created = app.services.companies.create({
+      guildId: GUILD_A,
+      founder: person(USER_A, "ada"),
+      name: "Payroll Co",
+      idempotencyKey: "payroll-co",
+    });
+    app.services.universe.ensurePersonUnlocked(GUILD_A, USER_B, "bea", "Bea");
+    const ceoHash = hash;
+    const memberHash = createHash("sha256").update("member-session").digest("hex");
+    const expiresAt = new Date(Date.now() + 60_000).toISOString();
+    const guilds = [{ id: GUILD_A, name: "Alpha", icon: null, owner: false, permissions: "0" }];
+    app.services.sessions.create({ tokenHash: ceoHash, userId: USER_A, username: "ada", globalName: "Ada", expiresAt, guilds });
+    app.services.sessions.create({ tokenHash: memberHash, userId: USER_B, username: "bea", globalName: "Bea", expiresAt, guilds });
+    const server = buildServer({
+      services: app.services,
+      sqlite: app.sqlite,
+      internalToken: "pi-test-token",
+      resolveAdmin: async () => false,
+      lookupMember: async (_guildId, userId) =>
+        userId === USER_B
+          ? { status: "member", isBot: false, username: "bea", globalName: "Bea" }
+          : { status: "absent" },
+    });
+    const ceo = { authorization: "Bearer pi-test-token", "x-session-hash": ceoHash };
+    const member = { authorization: "Bearer pi-test-token", "x-session-hash": memberHash };
+    const url = `/v1/guilds/${GUILD_A}/corporations/${created.companyId}`;
+    expect((await server.inject({ method: "PATCH", url: `${url}/profile`, headers: member, payload: { intro: "Nope" } })).statusCode).toBe(403);
+    const saved = await server.inject({ method: "PATCH", url: `${url}/profile`, headers: ceo, payload: { intro: "Harbor lights" } });
+    expect(saved.statusCode).toBe(200);
+    expect(app.services.companies.detail(GUILD_A, created.companyId, USER_A).intro).toBe("Harbor lights");
+    expect((await server.inject({ method: "GET", url: `${url}/people-search?q=be`, headers: member })).statusCode).toBe(403);
+    const found = await server.inject({ method: "GET", url: `${url}/people-search?q=be`, headers: ceo });
+    expect(found.statusCode).toBe(200);
+    expect(found.json().members.some((row: { userId: string }) => row.userId === USER_B)).toBe(true);
+    expect((await server.inject({ method: "POST", url: `${url}/offers`, headers: member, payload: { recipientUserId: USER_B, wage: 4, requestId: "offer-web-1" } })).statusCode).toBe(403);
+    const offered = await server.inject({
+      method: "POST",
+      url: `${url}/offers`,
+      headers: ceo,
+      payload: { recipientUserId: USER_B, wage: 4, requestId: "offer-web-1" },
+    });
+    expect(offered.statusCode).toBe(200);
+    expect(app.services.companies.detail(GUILD_A, created.companyId, USER_A).pendingOffers).toHaveLength(1);
+    await server.close();
+  });
 });

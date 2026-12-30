@@ -1,8 +1,10 @@
 import { Navigate, Route, Routes, useParams } from "react-router";
 import { Landing } from "./routes/Landing";
+import { DevCorporation } from "./routes/dev-corporation";
 import { DevOverview } from "./routes/dev-overview";
 import { Companies } from "./routes/corporations";
-import { AddServer, CompanyPage, GuildIndex, Overview, Settings } from "./routes/pages";
+import { CompanyPage } from "./routes/company";
+import { AddServer, GuildIndex, Overview, Settings } from "./routes/pages";
 import { NotificationsPage } from "./routes/notifications";
 import { NotFound } from "./routes/not-found";
 import { Preferences } from "./routes/preferences";
@@ -23,6 +25,7 @@ export function App() {
     <Routes>
       <Route path="/" element={<Landing />} />
       {import.meta.env.DEV ? <Route path="/dev/overview" element={<DevOverview />} /> : null}
+      {import.meta.env.DEV ? <Route path="/dev/corporation" element={<DevCorporation />} /> : null}
       <Route path="/app" element={<AppShell />}>
         <Route index element={<GuildIndex />} />
         <Route path="preferences" element={<Preferences />} />

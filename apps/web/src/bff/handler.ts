@@ -1,5 +1,5 @@
 import { discordAvatarHash, discordInviteUrl } from "@corpbot/shared";
-import { emptyObject, governanceAction, isAllowed, normalizeApiPath, notificationResponse, publicationAction, settingsPatch, toPiPath, wagePatch } from "./allowlist.js";
+import { emptyObject, governanceAction, isAllowed, jobOfferCreate, normalizeApiPath, notificationResponse, profilePatch, publicationAction, settingsPatch, toPiPath, wagePatch } from "./allowlist.js";
 import {
   clearCookie,
   codeChallenge,
@@ -169,9 +169,11 @@ async function proxy(request: Request, pathname: string, search: URLSearchParams
   let body: unknown;
   if (request.method === "PATCH" || request.method === "POST") {
     const text = await request.text();
-    if (text.length > 65_536) return json(413, { error: { code: "INVALID", message: "That request is too large." } });
+    const profileRoute = /\/corporations\/c[0-9a-f]{24}\/profile$/.test(pathname);
+    if (text.length > (profileRoute ? 36_000_000 : 65_536)) return json(413, { error: { code: "INVALID", message: "That request is too large." } });
     const wageRoute = /\/members\/[0-9]{17,20}\/wage$/.test(pathname);
     const rosterRoute = /\/members\/[0-9]{17,20}\/(?:fire|leave)$/.test(pathname) || /\/offers\/o[0-9a-f]{24}\/rescind$/.test(pathname);
+    const jobOfferRoute = /\/corporations\/c[0-9a-f]{24}\/offers$/.test(pathname);
     const respondRoute = /\/notifications\/n[0-9a-f]{24}\/respond$/.test(pathname);
     const governanceRoute = /\/corporations\/c[0-9a-f]{24}\/(?:share-offers(?:\/so[0-9a-f]{24}\/rescind)?|succession\/(?:start|vote)|resign)$/.test(pathname);
     const readRoute = /\/notifications\/n[0-9a-f]{24}\/read$/.test(pathname);
@@ -181,15 +183,19 @@ async function proxy(request: Request, pathname: string, search: URLSearchParams
         ? wagePatch(parsed)
         : rosterRoute
           ? emptyObject(parsed)
-          : respondRoute
-            ? notificationResponse(parsed)
-            : readRoute
-              ? {}
-              : governanceRoute
-                ? governanceAction(parsed)
-                : request.method === "POST"
-                  ? publicationAction(parsed)
-                  : settingsPatch(parsed);
+          : jobOfferRoute
+            ? jobOfferCreate(parsed)
+            : profileRoute
+              ? profilePatch(parsed)
+              : respondRoute
+                ? notificationResponse(parsed)
+                : readRoute
+                  ? {}
+                  : governanceRoute
+                    ? governanceAction(parsed)
+                    : request.method === "POST"
+                      ? publicationAction(parsed)
+                      : settingsPatch(parsed);
     } catch {
       return json(422, { error: { code: "INVALID", message: "That request is not valid." } });
     }
@@ -198,15 +204,19 @@ async function proxy(request: Request, pathname: string, search: URLSearchParams
         ? "That wage is not valid."
         : rosterRoute
           ? "That request is not valid."
-          : respondRoute
-            ? "That response is not available."
-            : request.method === "POST"
-              ? "That publication action is not valid."
-              : "Settings must be an object.";
+          : jobOfferRoute
+            ? "That job offer is not valid."
+            : profileRoute
+              ? "That profile change is not valid."
+              : respondRoute
+                ? "That response is not available."
+                : request.method === "POST"
+                  ? "That publication action is not valid."
+                  : "Settings must be an object.";
       return json(422, { error: { code: "INVALID", message } });
     }
   }
-  const upstream = await piFetch(deps, path, { method: request.method, sessionHash: hash, body });
+  const upstream = await piFetch(deps, path, { method: request.method, sessionHash: hash, body, timeoutMs: profileRouteTimeout(pathname) });
   return json(upstream.status, upstream.body ?? { error: { code: "UNAVAILABLE", message: "The ledger is unreachable." } });
 }
 
@@ -295,10 +305,14 @@ async function piFetchRaw(
   }
 }
 
+function profileRouteTimeout(pathname: string): number {
+  return /\/corporations\/c[0-9a-f]{24}\/profile$/.test(pathname) ? 30_000 : 8000;
+}
+
 async function piFetch(
   deps: BffDeps,
   path: string,
-  init: { method: string; body?: unknown; sessionHash?: string },
+  init: { method: string; body?: unknown; sessionHash?: string; timeoutMs?: number },
 ): Promise<{ status: number; body: unknown }> {
   if (!deps.env.piBaseUrl || !deps.env.piToken) {
     return { status: 503, body: unavailable("The ledger is not configured.") };
@@ -311,7 +325,7 @@ async function piFetch(
   }
   if (init.sessionHash) headers["x-session-hash"] = init.sessionHash;
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 8000);
+  const timer = setTimeout(() => controller.abort(), init.timeoutMs ?? 8000);
   try {
     const response = await deps.fetchImpl(`${deps.env.piBaseUrl}${path}`, {
       method: init.method,
