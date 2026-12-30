@@ -37,7 +37,7 @@ const corporation = new SlashCommandBuilder()
   .addSubcommand((sub) =>
     sub
       .setName("leave")
-      .setDescription("Leave a corporation. The chief executive cannot leave.")
+      .setDescription("Leave a corporation.")
       .addStringOption(corporationOption),
   )
   .addSubcommand((sub) =>
