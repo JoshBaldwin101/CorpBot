@@ -10,10 +10,8 @@ import { shareCountLabel } from "../lib/company-format.js";
 import {
   memberHitDisplayName,
   memberHitUsername,
-  parseWholePrice,
-  parseWholeShares,
+  reviewShareOffer,
   shareOfferConfirmMessage,
-  shareOfferRecipientLabel,
   type MemberHit,
 } from "../lib/share-offers.js";
 
@@ -408,7 +406,7 @@ export function ShareOffersPanel(props: {
     const parsed = parseMemberQuery(raw);
     const seq = ++searchSeq.current;
     setRecipient(raw);
-    setRecipientId(parsed.userId);
+    setRecipientId(null);
     setSelected(null);
     const query = parsed.userId ?? parsed.search;
     if (!query || !props.canMutate) {
@@ -434,27 +432,18 @@ export function ShareOffersPanel(props: {
     }
   }
 
-  function chosenUser(id: string | null, raw: string): string {
-    return id ?? parseMemberQuery(raw).userId ?? raw.trim();
-  }
-
   function reviewOffer() {
-    const nextShares = parseWholeShares(shares);
-    const nextPrice = parseWholePrice(price);
-    if (nextShares === null) {
-      setMessage("Enter a whole number of shares.");
-      return;
-    }
-    if (nextPrice === null) {
-      setMessage("Enter a whole total price. Zero is a gift.");
+    const reviewed = reviewShareOffer({ recipient: selected, shares, price });
+    if (!reviewed.ok) {
+      setMessage(reviewed.message);
       return;
     }
     setMessage(null);
     setPendingOffer({
-      recipientUserId: chosenUser(recipientId, recipient),
-      recipient: shareOfferRecipientLabel(selected, recipient, recipientId),
-      shares: nextShares,
-      price: nextPrice,
+      recipientUserId: reviewed.recipientUserId,
+      recipient: reviewed.recipient,
+      shares: reviewed.shares,
+      price: reviewed.price,
     });
     setConfirming(true);
   }
@@ -626,6 +615,9 @@ export function ShareOffersPanel(props: {
                             <input
                               value={recipient}
                               onChange={(event) => void search(event.target.value)}
+                              onKeyDown={(event) => {
+                                if (event.key === "Enter") event.preventDefault();
+                              }}
                               placeholder="Name or user ID"
                               aria-labelledby="offer-recipient-label"
                               autoComplete="off"

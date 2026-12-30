@@ -54,3 +54,24 @@ export function parseWholePrice(raw: string): number | null {
   const value = Number(next);
   return Number.isSafeInteger(value) ? value : null;
 }
+
+export function reviewShareOffer(input: {
+  recipient: MemberHit | null;
+  shares: string;
+  price: string;
+}):
+  | { ok: false; message: string }
+  | { ok: true; recipientUserId: string; recipient: string; shares: number; price: number } {
+  if (!input.recipient) return { ok: false, message: "Choose a recipient." };
+  const shares = parseWholeShares(input.shares);
+  if (shares === null) return { ok: false, message: "Enter a whole number of shares." };
+  const price = parseWholePrice(input.price);
+  if (price === null) return { ok: false, message: "Enter a whole total price. Zero is a gift." };
+  return {
+    ok: true,
+    recipientUserId: input.recipient.userId,
+    recipient: shareOfferRecipientLabel(input.recipient, "", input.recipient.userId),
+    shares,
+    price,
+  };
+}

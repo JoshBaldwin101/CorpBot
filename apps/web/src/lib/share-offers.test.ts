@@ -4,6 +4,7 @@ import {
   memberHitUsername,
   parseWholePrice,
   parseWholeShares,
+  reviewShareOffer,
   shareOfferConfirmMessage,
   shareOfferRecipientLabel,
 } from "./share-offers.js";
@@ -46,5 +47,25 @@ describe("share offer form", () => {
     expect(parseWholePrice("10")).toBe(10);
     expect(parseWholePrice("")).toBeNull();
     expect(parseWholePrice("-1")).toBeNull();
+  });
+
+  it("requires a selected recipient before an offer can be reviewed", () => {
+    expect(reviewShareOffer({ recipient: null, shares: "1", price: "0" })).toEqual({
+      ok: false,
+      message: "Choose a recipient.",
+    });
+    expect(
+      reviewShareOffer({
+        recipient: { userId: "200000000000000002", username: "ensign", globalName: "Ensign" },
+        shares: "2",
+        price: "0",
+      }),
+    ).toEqual({
+      ok: true,
+      recipientUserId: "200000000000000002",
+      recipient: "Ensign (ensign)",
+      shares: 2,
+      price: 0,
+    });
   });
 });
