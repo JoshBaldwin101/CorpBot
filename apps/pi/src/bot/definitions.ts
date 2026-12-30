@@ -1,4 +1,3 @@
-import { MAX_MONEY } from "@corpbot/shared";
 import { SlashCommandBuilder, type SlashCommandStringOption } from "discord.js";
 
 function corporationOption(option: SlashCommandStringOption): SlashCommandStringOption {
@@ -36,18 +35,10 @@ const corporation = new SlashCommandBuilder()
   )
   .addSubcommand((sub) =>
     sub
-      .setName("leave")
-      .setDescription("Leave a corporation.")
-      .addStringOption(corporationOption),
-  )
-  .addSubcommand((sub) =>
-    sub
-      .setName("offer-employment")
-      .setDescription("Chief executive: offer someone employment at a daily wage.")
-      .addStringOption(corporationOption)
-      .addUserOption((option) => option.setName("user").setDescription("Person receiving the offer").setRequired(true))
-      .addIntegerOption((option) =>
-        option.setName("wage").setDescription("Daily wage.").setRequired(true).setMinValue(0).setMaxValue(MAX_MONEY),
+      .setName("manage")
+      .setDescription("Manage your employment, shares, and corporate responsibilities.")
+      .addStringOption((option) =>
+        option.setName("corporation").setDescription("Corporation name").setRequired(false).setAutocomplete(true),
       ),
   )
   .addSubcommand((sub) =>
@@ -56,15 +47,6 @@ const corporation = new SlashCommandBuilder()
       .setDescription("List the people who work at a corporation.")
       .addStringOption(corporationOption)
       .addIntegerOption((option) => option.setName("page").setDescription("Page number").setMinValue(1)),
-  )
-  .addSubcommand((sub) =>
-    sub
-      .setName("profile-edit")
-      .setDescription("Chief executive: change the introduction or logo.")
-      .addStringOption(corporationOption)
-      .addStringOption((option) => option.setName("intro").setDescription("New introduction").setRequired(false).setMaxLength(300))
-      .addAttachmentOption((option) => option.setName("logo").setDescription("New logo or flag").setRequired(false))
-      .addBooleanOption((option) => option.setName("remove-logo").setDescription("Remove the existing logo.").setRequired(false)),
   );
 
 export const commandDefinitions = [
@@ -75,7 +57,6 @@ export const commandDefinitions = [
     .addStringOption(employerOption),
   new SlashCommandBuilder().setName("w").setDescription("Draw this server's configured wage.").setDMPermission(false),
   new SlashCommandBuilder().setName("balance").setDescription("Show your balance in this server.").setDMPermission(false),
-  new SlashCommandBuilder().setName("bal").setDescription("Show your balance in this server.").setDMPermission(false),
   new SlashCommandBuilder()
     .setName("pay")
     .setDescription("Pay a member or a corporation from your wallet or a treasury you control.")
@@ -90,7 +71,7 @@ export const commandDefinitions = [
     .addStringOption((option) =>
       option
         .setName("from")
-        .setDescription("Treasury to pay from. Choose My Account or leave empty for your wallet.")
+        .setDescription("Leave empty, or choose -- My Account --, to pay from your wallet.")
         .setRequired(false)
         .setAutocomplete(true),
     )

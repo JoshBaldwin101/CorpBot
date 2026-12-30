@@ -44,7 +44,6 @@ describe("guild duplicate removal", () => {
     command("g-work", "work"),
     command("g-w", "w"),
     command("g-balance", "balance"),
-    command("g-bal", "bal"),
   ];
 
   it("keeps aliases and removes only guild commands with the same name and type", () => {
@@ -52,12 +51,11 @@ describe("guild duplicate removal", () => {
       command("s-work", "work"),
       command("s-w", "w"),
       command("s-balance", "balance"),
-      command("s-bal", "bal"),
       command("s-debug", "debug"),
       command("s-user-work", "work", 2),
     ];
     const plan = planGuildDuplicateRemoval(globalCommands, guildCommands, APP);
-    expect(plan.matches.map((entry) => entry.id)).toEqual(["s-work", "s-w", "s-balance", "s-bal"]);
+    expect(plan.matches.map((entry) => entry.id)).toEqual(["s-work", "s-w", "s-balance"]);
     expect(plan.skippedForeign).toEqual([]);
   });
 
@@ -75,9 +73,12 @@ describe("guild duplicate removal", () => {
     expect(commands.map((entry) => entry.name)).toEqual(["work", "w"]);
   });
 
-  it("removes a stale guild /company registration", () => {
-    const plan = planLegacyRemoval([command("old", "company"), command("kept", "corporation"), command("foreign", "company", 1, OTHER)], APP);
-    expect(plan.map((entry) => entry.id)).toEqual(["old"]);
+  it("removes stale guild /company and /bal registrations", () => {
+    const plan = planLegacyRemoval(
+      [command("old", "company"), command("old-bal", "bal"), command("kept", "corporation"), command("foreign", "company", 1, OTHER)],
+      APP,
+    );
+    expect(plan.map((entry) => entry.id)).toEqual(["old", "old-bal"]);
   });
 
   it("requires a match only for the explicit cleanup", () => {
@@ -108,22 +109,40 @@ describe("registered command shapes", () => {
     expect(pay?.options.find((option) => option.name === "corporation")?.autocomplete).toBe(true);
     expect(pay?.options.find((option) => option.name === "from")?.autocomplete).toBe(true);
     const corporation = expected.find((command) => command.name === "corporation");
-    expect(corporation?.options.map((option) => option.name)).toEqual([
-      "create",
-      "info",
-      "leave",
-      "offer-employment",
-      "members",
-      "profile-edit",
-    ]);
-    const profileEdit = corporation?.options.find((option) => option.name === "profile-edit");
-    expect(profileEdit?.options.map((option) => option.name)).toEqual(["corporation", "intro", "logo", "remove-logo"]);
-    expect(profileEdit?.options.find((option) => option.name === "remove-logo")).toMatchObject({
-      type: 5,
+    expect(corporation?.options.map((option) => option.name)).toEqual(["create", "info", "manage", "members"]);
+    const manage = corporation?.options.find((option) => option.name === "manage");
+    expect(manage?.options.map((option) => option.name)).toEqual(["corporation"]);
+    expect(manage?.options.find((option) => option.name === "corporation")).toMatchObject({
       required: false,
-      autocomplete: false,
+      autocomplete: true,
     });
-    expect(expected.map((command) => command.name).sort()).toEqual(["bal", "balance", "corporation", "pay", "setup", "w", "work"]);
+    expect(JSON.stringify(corporation)).not.toContain("offer-employment");
+    expect(JSON.stringify(corporation)).not.toContain("profile-edit");
+    expect(corporation?.options.some((option) => option.name === "leave")).toBe(false);
+    expect(expected.map((command) => command.name).sort()).toEqual(["balance", "corporation", "pay", "setup", "w", "work"]);
+    const descriptions = Object.fromEntries(
+      commandDefinitions.map((command) => [command.name, command.description]),
+    );
+    expect(descriptions).toMatchObject({
+      work: "Draw this server's configured wage.",
+      w: "Draw this server's configured wage.",
+      balance: "Show your balance in this server.",
+      pay: "Pay a member or a corporation from your wallet or a treasury you control.",
+      corporation: "Found and manage a corporation in this server.",
+      setup: "Open this server's CorpBot settings.",
+    });
+    const payFrom = commandDefinitions.find((command) => command.name === "pay") as {
+      options?: { name: string; description?: string }[];
+    };
+    expect(payFrom.options?.find((option) => option.name === "from")?.description).toBe(
+      "Leave empty, or choose -- My Account --, to pay from your wallet.",
+    );
+    const corporationCommand = commandDefinitions.find((command) => command.name === "corporation") as {
+      options?: { name: string; description?: string }[];
+    };
+    expect(corporationCommand.options?.find((option) => option.name === "manage")?.description).toBe(
+      "Manage your employment, shares, and corporate responsibilities.",
+    );
     expect(describeCommandShapes(expected)).toContain("/pay amount* user corporation+ from+ memo");
     const work = expected.find((entry) => entry.name === "work");
     expect(work?.options.map((option) => option.name)).toEqual(["employer"]);

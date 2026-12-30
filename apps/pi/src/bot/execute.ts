@@ -1,4 +1,4 @@
-import { formatCorporateEfficiency, formatDuration, formatMoney, moneyUnitFor } from "@corpbot/shared";
+import { formatCorporateEfficiency, formatDuration } from "@corpbot/shared";
 import { AppError } from "../errors.js";
 import type { Services } from "../domains/services.js";
 
@@ -81,10 +81,10 @@ function dispatch(services: Services, call: SlashCall): DispatchBody {
     return { content: `Corp Inc. keeps a separate ledger in each server. Open ${call.origin} and choose one.` };
   }
   if (call.name === "company") throw new AppError("INVALID", "That command is now /corporation.", 422);
+  if (call.name === "bal") throw new AppError("INVALID", "That command is now /balance.", 422);
   if (call.name === "work" || call.name === "w") return { content: runWork(services, call, call.guildId) };
-  if (call.name === "balance" || call.name === "bal") return { content: runBalance(services, call, call.guildId) };
+  if (call.name === "balance") return { content: runBalance(services, call, call.guildId) };
   if (call.name === "pay") return runPay(services, call, call.guildId);
-  if (call.name === "corporation" && call.subcommand === "offer-employment") return runOffer(services, call, call.guildId);
   if (call.name === "corporation") return { content: runCorporation(services, call, call.guildId) };
   if (call.name === "setup") return { content: `Configure this server at ${call.origin}/app/${call.guildId}/settings` };
   if (call.name === "status") return { content: "CorpBot is online. The ledger for this server is available." };
@@ -168,39 +168,18 @@ function runPay(services: Services, call: SlashCall, guildId: string): DispatchB
   return { content: outcome.content };
 }
 
-function runOffer(services: Services, call: SlashCall, guildId: string): DispatchBody {
-  const company = typeof call.options.corporation === "string" ? call.options.corporation : "";
-  const wage = call.options.wage;
-  const recipient = isPerson(call.options.user) ? call.options.user : undefined;
-  if (!company) throw new AppError("INVALID", "Name the corporation.", 422);
-  if (typeof wage !== "number") throw new AppError("INVALID", "Name a daily wage.", 422);
-  if (!recipient) throw new AppError("INVALID", "Name the person you are hiring.", 422);
-  const sent = services.jobOffers.send({
-    guildId,
-    actor: call.user,
-    company,
-    recipient,
-    wage,
-    idempotencyKey: call.idempotencyKey,
-  });
-  const settings = services.universe.getSettings(guildId);
-  const amount = formatMoney(sent.wage, moneyUnitFor(settings.currencyName, settings.currencySymbol), settings.currencySymbol);
-  const name = recipient.globalName || recipient.username;
-  return {
-    content: `Offered ${name} ${amount} a day at ${sent.name}. The offer expires in 7 days.`,
-    ephemeral: true,
-    queuedNotification: true,
-  };
-}
-
 function runCorporation(services: Services, call: SlashCall, guildId: string): string {
   const sub = call.subcommand ?? "";
   if (sub === "deposit") throw new AppError("INVALID", "Pay a corporation with /pay amount:25 corporation:Name.", 422);
   if (sub === "pay") throw new AppError("INVALID", "Pay a member from a treasury with /pay amount:75 from:Name user:@member.", 422);
-  if (sub === "profile-remove-logo") throw new AppError("INVALID", "Remove a logo with /corporation profile-edit remove-logo:True.", 422);
+  if (sub === "profile-remove-logo") throw new AppError("INVALID", "Remove a logo with /corporation manage.", 422);
   if (sub === "profile-publish") throw new AppError("INVALID", "Forum listings update when the profile changes.", 422);
+  if (sub === "leave") throw new AppError("INVALID", "Leave a corporation with /corporation manage.", 422);
+  if (sub === "offer-employment") throw new AppError("INVALID", "Offer employment with /corporation manage.", 422);
+  if (sub === "profile-edit") throw new AppError("INVALID", "Edit a corporation profile with /corporation manage.", 422);
+  if (sub === "manage") throw new AppError("INVALID", "Open the corporation management menu from Discord.", 422);
   const company = typeof call.options.corporation === "string" ? call.options.corporation : typeof call.options.company === "string" ? call.options.company : "";
-  if (sub === "create" || sub === "profile-edit") throw new AppError("INVALID", "Confirm that corporation action from its preview.", 422);
+  if (sub === "create") throw new AppError("INVALID", "Confirm that corporation action from its preview.", 422);
   if (!company) throw new AppError("INVALID", "Name the corporation.", 422);
   if (sub === "info") {
     const found = services.companies.resolve(guildId, company);
@@ -212,10 +191,6 @@ function runCorporation(services: Services, call: SlashCall, guildId: string): s
   }
   if (sub === "join") {
     throw new AppError("INVALID", "Corporations are invite only. A chief executive has to offer the job.", 422);
-  }
-  if (sub === "leave") {
-    const left = services.companies.leave({ guildId, person: call.user, company, idempotencyKey: call.idempotencyKey });
-    return `You left ${left.name}.`;
   }
   if (sub === "members") {
     const page = typeof call.options.page === "number" ? call.options.page : 1;

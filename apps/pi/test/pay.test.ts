@@ -797,6 +797,8 @@ function slash(input: { id: string; amount: number; user?: ReturnType<typeof dis
     id: input.id,
     user: { id: USER_A, username: "josh", globalName: "Josh", bot: false },
     isButton: () => false,
+    isAnySelectMenu: () => false,
+    isModalSubmit: () => false,
     isAutocomplete: () => false,
     isChatInputCommand: () => true,
     options: {
@@ -829,6 +831,8 @@ function button(customId: string, userId: string) {
     guildId: GUILD_A,
     user: { id: userId },
     isButton: () => true,
+    isAnySelectMenu: () => false,
+    isModalSubmit: () => false,
     isAutocomplete: () => false,
     isChatInputCommand: () => false,
     reply: async (payload: { content: string; flags?: number; allowedMentions?: { parse: string[] } }) => {

@@ -5,6 +5,7 @@ import { activateGovernance, governanceActivatedAt } from "../db/compat.js";
 import { GOVERNANCE_COMPLETE } from "../governance/generation.js";
 import { createGovernanceGate } from "../governance/gate.js";
 import { createCompanies } from "./companies.js";
+import { createManage } from "./manage.js";
 import { createGovernance, type Clock } from "./governance.js";
 import { createEconomy } from "./economy.js";
 import { createJobOffers } from "./jobOffers.js";
@@ -30,6 +31,8 @@ export function createServices(sqlite: SqliteDatabase, options: { governanceEnab
     activated: Boolean(governanceActivatedAt(sqlite)),
   });
   const governance = createGovernance(sqlite, universe, notifications, companies, gate, options.clock, options.policy);
+  const clock = options.clock ?? (() => new Date());
+  const manage = createManage(sqlite, universe, gate, clock);
   notifications.register("share_offer", governance.shareKind);
   notifications.register("ceo_offer", governance.ceoKind);
   notifications.register("succession_notice", { actions: () => [], outcomeLabel: (resolution) => resolution });
@@ -74,6 +77,8 @@ export function createServices(sqlite: SqliteDatabase, options: { governanceEnab
     universe,
     economy,
     companies,
+    manage,
+    clock,
     payments,
     payroll,
     sessions,

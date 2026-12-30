@@ -315,8 +315,9 @@ describe("command copy", () => {
     expect(names).not.toContain("company");
     const corporation = commandDefinitions.find((command) => command.name === "corporation");
     const encoded = JSON.stringify(corporation);
-    expect(encoded).toContain("profile-edit");
-    expect(encoded).toContain("remove-logo");
+    expect(encoded).toContain("manage");
+    expect(encoded).not.toContain("profile-edit");
+    expect(encoded).not.toContain("remove-logo");
     expect(encoded).not.toContain("profile-remove-logo");
     expect(encoded).not.toContain("profile-publish");
     expect(encoded.toLowerCase()).not.toContain("company");
@@ -342,7 +343,7 @@ describe("command copy", () => {
       origin: "https://corpbot.test",
     });
     expect(retiredLogo.ephemeral).toBe(true);
-    expect(retiredLogo.content).toBe("Remove a logo with /corporation profile-edit remove-logo:True.");
+    expect(retiredLogo.content).toBe("Remove a logo with /corporation manage.");
     const retiredPublish = executeCommand(app.services, {
       name: "corporation",
       subcommand: "profile-publish",

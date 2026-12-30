@@ -60,6 +60,8 @@ function autocomplete(input: {
     guildId: input.guildId === undefined ? GUILD_A : input.guildId,
     user: { id: input.userId ?? USER_A },
     isButton: () => false,
+    isAnySelectMenu: () => false,
+    isModalSubmit: () => false,
     isAutocomplete: () => true,
     isChatInputCommand: () => false,
     options: {
@@ -184,13 +186,14 @@ describe("autocomplete interactions", () => {
     expect(corporationSuggestScope("info")).toBe("all");
     expect(corporationSuggestScope("members")).toBe("all");
     expect(corporationSuggestScope("join")).toBeNull();
-    expect(corporationSuggestScope("leave")).toBe("member");
+    expect(corporationSuggestScope("leave")).toBeNull();
     expect(corporationSuggestScope("deposit")).toBeNull();
     expect(corporationSuggestScope("pay")).toBeNull();
-    expect(corporationSuggestScope("profile-edit")).toBe("ceo");
+    expect(corporationSuggestScope("profile-edit")).toBeNull();
+    expect(corporationSuggestScope("manage")).toBeNull();
     expect(corporationSuggestScope("profile-remove-logo")).toBeNull();
     expect(corporationSuggestScope("profile-publish")).toBeNull();
-    expect(corporationSuggestScope("offer-employment")).toBe("ceo");
+    expect(corporationSuggestScope("offer-employment")).toBeNull();
     expect(corporationSuggestScope("create")).toBeNull();
     expect(corporationSuggestScope(null)).toBeNull();
   });
@@ -228,22 +231,22 @@ describe("autocomplete interactions", () => {
     expect(otherCommand.captured.choices).toEqual([]);
   });
 
-  it("restricts leave and profile suggestions and answers with nothing when lookup fails", async () => {
+  it("restricts manage suggestions and answers with nothing when lookup fails", async () => {
     const app = open();
     const alpha = found(app, GUILD_A, USER_A, "ada", "Alpha");
     const gamma = found(app, GUILD_A, USER_B, "bea", "Gamma");
 
-    const leave = autocomplete({ subcommand: "leave", userId: USER_A });
-    await replyToAutocomplete(leave.interaction, app.services);
-    expect(leave.captured.choices).toEqual([{ name: "Alpha", value: alpha.companyId }]);
+    const manage = autocomplete({ subcommand: "manage", userId: USER_A });
+    await replyToAutocomplete(manage.interaction, app.services);
+    expect(manage.captured.choices).toEqual([{ name: "Alpha", value: alpha.companyId }]);
 
     const join = autocomplete({ subcommand: "join", userId: USER_A });
     await replyToAutocomplete(join.interaction, app.services);
     expect(join.captured.choices).toEqual([]);
 
-    const edit = autocomplete({ subcommand: "profile-edit", userId: USER_B });
-    await replyToAutocomplete(edit.interaction, app.services);
-    expect(edit.captured.choices).toEqual([{ name: "Gamma", value: gamma.companyId }]);
+    const outsider = autocomplete({ subcommand: "manage", userId: USER_B });
+    await replyToAutocomplete(outsider.interaction, app.services);
+    expect(outsider.captured.choices).toEqual([{ name: "Gamma", value: gamma.companyId }]);
 
     const companies = app.services.companies as { suggest: typeof app.services.companies.suggest };
     const original = companies.suggest;
@@ -354,7 +357,7 @@ describe("corporation command payload", () => {
     const corporation = commandDefinitions.find((command) => command.name === "corporation") as {
       options?: { type: number; name: string; options?: { type: number; name: string; required?: boolean; autocomplete?: boolean }[] }[];
     };
-    const lookup = new Set(["info", "leave", "offer-employment", "members", "profile-edit"]);
+    const lookup = new Set(["info", "manage", "members"]);
     const seen = new Set<string>();
     for (const sub of corporation.options ?? []) {
       expect(sub.type).toBe(1);
@@ -367,6 +370,10 @@ describe("corporation command payload", () => {
         continue;
       }
       seen.add(sub.name);
+      if (sub.name === "manage") {
+        expect(corporationOption).toMatchObject({ type: 3, required: false, autocomplete: true });
+        continue;
+      }
       expect(corporationOption).toMatchObject({ type: 3, required: true, autocomplete: true });
     }
     expect(seen).toEqual(lookup);

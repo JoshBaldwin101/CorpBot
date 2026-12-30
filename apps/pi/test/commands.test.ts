@@ -11,7 +11,8 @@ afterEach(() => {
 describe("command adapters", () => {
   it("registers work aliases and routes them through the same ledger operation", () => {
     const names = commandDefinitions.map((command) => command.name);
-    expect(names).toEqual(expect.arrayContaining(["work", "w", "balance", "bal", "pay", "corporation", "setup"]));
+    expect(names).toEqual(expect.arrayContaining(["work", "w", "balance", "pay", "corporation", "setup"]));
+    expect(names).not.toContain("bal");
     expect(names).not.toContain("status");
     expect(names).not.toContain("company");
     expect(WORK_SLASH_NAMES).toEqual(["work", "w"]);
@@ -54,7 +55,7 @@ describe("command adapters", () => {
     expect(walletBalance(app.sqlite, GUILD_A, USER_A)).toBe(10);
 
     const balance = executeSlash(app.services, { ...call, name: "balance" });
-    expect(executeSlash(app.services, { ...call, name: "bal" })).toBe(balance);
+    expect(executeSlash(app.services, { ...call, name: "bal" })).toBe("That command is now /balance.");
     expect(executePrefix(app.services, { ...call, invocation: parsePrefix("!balance")! })).toBe(balance);
     expect(executePrefix(app.services, { ...call, invocation: parsePrefix("!bal")! })).toBe(balance);
 

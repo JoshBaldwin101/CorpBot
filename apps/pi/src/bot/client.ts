@@ -10,6 +10,7 @@ import {
   type ChatInputCommandInteraction,
   type Client as DiscordClient,
   type Guild,
+  type Interaction,
 } from "discord.js";
 import type { Services } from "../domains/services.js";
 import { createAttestation, type MemberLookup } from "../governance/attestation.js";
@@ -19,6 +20,7 @@ import { readDiscordAttachment } from "./attachments.js";
 import { executeCommand, executePrefix, parsePrefix, type PersonRef } from "./execute.js";
 import { renderNotificationDm } from "../notifications/discord.js";
 import { confirmRow, parseConfirmId, parseNotificationAction, parsePayIntentId, payConfirmRow, renderFoundingPreview } from "./preview.js";
+import { handleManageInteraction, parseManageCustomId, replyToManageCommand } from "./manage.js";
 import { QuoteChangedError, type CorporationSuggestScope } from "../domains/companies.js";
 import { SELF_EMPLOYMENT_NAME, SELF_EMPLOYMENT_VALUE } from "../domains/economy.js";
 import { PAY_FROM_WALLET_NAME, PAY_FROM_WALLET_VALUE } from "../domains/payments.js";
@@ -171,8 +173,8 @@ export function wireBot(
     services.universe.markRemoved(guild.id);
   });
   client.on("interactionCreate", (interaction) => {
-    if (interaction.isButton()) {
-      void replyToButton(interaction, services, origin, onNotificationQueued);
+    if (interaction.isButton() || interaction.isAnySelectMenu() || interaction.isModalSubmit()) {
+      void replyToComponent(interaction, services, origin, client, onPublicationQueued, onNotificationQueued);
       return;
     }
     if (interaction.isAutocomplete()) {
@@ -224,12 +226,6 @@ export function corporationSuggestScope(subcommand: string | null): CorporationS
     case "info":
     case "members":
       return "all";
-    case "leave":
-      return "member";
-    case "offer-employment":
-      return "ceo";
-    case "profile-edit":
-      return "ceo";
     default:
       return null;
   }
@@ -252,10 +248,23 @@ export async function replyToAutocomplete(interaction: AutocompleteInteraction, 
             ? "ceo"
             : null
         : interaction.commandName === "corporation" && focused.name === "corporation"
-          ? corporationSuggestScope(interaction.options.getSubcommand(false))
+          ? interaction.options.getSubcommand(false) === "manage"
+            ? "manage"
+            : corporationSuggestScope(interaction.options.getSubcommand(false))
           : null;
     if (!scope) {
       await interaction.respond([]);
+      return;
+    }
+    if (scope === "manage") {
+      const choices = services.manage
+        .suggest({
+          guildId: interaction.guildId,
+          query: focused.value,
+          userId: interaction.user.id,
+        })
+        .map((choice) => ({ name: choice.name, value: choice.id }));
+      await interaction.respond(choices);
       return;
     }
     const payFromWallet = interaction.commandName === "pay" && focused.name === "from" && showsPersonalWallet(focused.value);
@@ -294,11 +303,15 @@ async function replyToSlash(
     return;
   }
   const sub = interaction.options.getSubcommand(false);
-  if (interaction.commandName === "corporation" && (sub === "create" || sub === "profile-edit")) {
+  if (interaction.commandName === "corporation" && sub === "manage") {
+    await replyToManageCommand(interaction, services, origin);
+    noteServerNickname(services, interaction.guildId, interaction.user.id, interaction.member);
+    return;
+  }
+  if (interaction.commandName === "corporation" && sub === "create") {
     await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     try {
-      if (sub === "create") await previewCreate(interaction, services);
-      else await editProfile(interaction, services, onPublicationQueued);
+      await previewCreate(interaction, services);
     } catch (error) {
       const message = error instanceof Error ? error.message : "That corporation action failed.";
       await interaction.editReply({ content: message });
@@ -364,24 +377,29 @@ async function previewCreate(interaction: ChatInputCommandInteraction, services:
   await interaction.editReply({ content: renderFoundingPreview(draft.preview), components: [confirmRow(draft.draftId, draft.preview.quoteHash)] });
 }
 
-async function editProfile(interaction: ChatInputCommandInteraction, services: Services, onPublicationQueued?: () => void): Promise<void> {
-  if (!interaction.guildId) {
-    await interaction.editReply({ content: "Open this in a server." });
+async function replyToComponent(
+  interaction: Interaction,
+  services: Services,
+  origin: string,
+  client: DiscordClient,
+  onPublicationQueued?: () => void,
+  onNotificationQueued?: () => void,
+): Promise<void> {
+  const customId = "customId" in interaction && typeof interaction.customId === "string" ? interaction.customId : "";
+  if (parseManageCustomId(customId)) {
+    await handleManageInteraction(
+      interaction,
+      services,
+      origin,
+      (guildId, userId) => fetchGuildMember(client, guildId, userId),
+      onPublicationQueued,
+      onNotificationQueued,
+    );
     return;
   }
-  const logo = interaction.options.getAttachment("logo");
-  const removeLogo = interaction.options.getBoolean("remove-logo") ?? false;
-  if (logo && removeLogo) throw new AppError("INVALID", "Upload a new logo or remove the current one.", 422);
-  const updated = await services.companies.updateProfile({
-    guildId: interaction.guildId,
-    actorUserId: interaction.user.id,
-    company: interaction.options.getString("corporation", true),
-    intro: interaction.options.getString("intro") ?? undefined,
-    logo: logo ? await readDiscordAttachment(logo) : null,
-    removeLogo,
-  });
-  onPublicationQueued?.();
-  await interaction.editReply({ content: `${updated.name} is updated. The forum listing follows the current chief executive.` });
+  if (interaction.isButton()) {
+    await replyToButton(interaction, services, origin, onNotificationQueued);
+  }
 }
 
 async function replyToButton(

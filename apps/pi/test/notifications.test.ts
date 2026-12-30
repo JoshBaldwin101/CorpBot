@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 import { fork } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { MAX_MONEY } from "@corpbot/shared";
 import { afterEach, describe, expect, it } from "vitest";
 import { buildServer } from "../src/api/server.js";
 import { commandDefinitions } from "../src/bot/definitions.js";
@@ -521,24 +520,32 @@ describe("notification commands and api", () => {
     });
     expect(parseNotificationAction("pay:ok:abc")).toBeNull();
     const corporation = commandDefinitions.find((command) => command.name === "corporation") as {
-      options?: { name: string; options?: { name: string; min_value?: number; max_value?: number; required?: boolean }[] }[];
+      options?: { name: string }[];
     };
-    const wage = corporation.options?.find((option) => option.name === "offer-employment")?.options?.find((option) => option.name === "wage");
-    expect(wage).toMatchObject({ required: true, min_value: 0, max_value: MAX_MONEY });
+    expect(corporation.options?.some((option) => option.name === "manage")).toBe(true);
+    expect(corporation.options?.some((option) => option.name === "offer-employment")).toBe(false);
     const app = open();
     const company = found(app);
+    const sent = app.services.jobOffers.send({
+      guildId: GUILD_A,
+      actor: person(USER_A, "ada"),
+      company: company.companyId,
+      recipient: person(USER_B, "bea"),
+      wage: 0,
+      idempotencyKey: "slash-zero",
+    });
+    expect(sent.wage).toBe(0);
     const reply = executeCommand(app.services, {
       name: "corporation",
       subcommand: "offer-employment",
       guildId: GUILD_A,
       user: person(USER_A, "ada"),
       options: { corporation: company.companyId, wage: 0, user: person(USER_B, "bea") },
-      idempotencyKey: "slash-zero",
+      idempotencyKey: "slash-zero-retired",
       origin: "http://localhost",
     });
     expect(reply.ephemeral).toBe(true);
-    expect(reply.queuedNotification).toBe(true);
-    expect(reply.content).toContain("0 CR");
+    expect(reply.content).toContain("/corporation manage");
     expect(() => app.services.notifications.respond({ guildId: GUILD_A, userId: USER_C, id: "n0123456789abcdef01234567", action: "accept", via: "web" })).toThrow(
       /not in this server/,
     );
