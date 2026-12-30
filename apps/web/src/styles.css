@@ -874,6 +874,7 @@ a { color: inherit; }
 .governance-panel p { margin: 0; color: #a6acaf; }
 .governance-panel h3 { margin: 8px 0 0; font-size: 0.95rem; font-weight: 560; }
 .governance-actions, .member-results { display: flex; flex-wrap: wrap; gap: 8px; }
+.governance-vote { display: flex; flex-direction: column; gap: 12px; }
 .governance-panel .pill, .share-offers .pill { padding: 0.45rem 0.8rem; font-size: 0.85rem; }
 .vote-row { display: grid; gap: 4px; margin: 8px 0; }
 .vote-track { position: relative; height: 8px; background: #1b1d1f; border-radius: 999px; overflow: hidden; }
@@ -908,6 +909,8 @@ a { color: inherit; }
 }
 .offer-search { gap: 8px; padding: 0 12px; color: #a6acaf; }
 .offer-search input,
+.modal-form .offer-search input,
+.field .offer-search input,
 .offer-price input,
 .offer-modal .offer-form .offer-input {
   width: 100%;
@@ -992,6 +995,8 @@ a { color: inherit; }
   color: #a6acaf;
 }
 .offer-note svg { flex: none; margin-top: 2px; }
+.modal-form .offer-search input,
+.field .offer-search input,
 .offer-modal .offer-form .offer-search input,
 .offer-modal .offer-form .offer-price input { border: 0; background: transparent; }
 @media (max-width: 420px) {

@@ -12,19 +12,18 @@ import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { ArrowRight, Bell, Briefcase, ChevronDown, LogOut, Pencil, Wallet } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router";
+import { MemberPicker, useMemberPicker } from "../components/MemberPicker";
 import { Avatar, MemberMenu, Modal, OfferMenu, StateMessage } from "../components/ui";
-import { apiGet, apiSend, useGet } from "../lib/api";
+import { apiSend, useGet } from "../lib/api";
 import { isCompanyId, isGuildId } from "../lib/app-route";
 import { formatEfficiencyStat, memberRoleLabel, shareCountLabel } from "../lib/company-format";
 import { companyLoadFailure } from "../lib/company-load";
-import { displayPerson, parseMemberQuery } from "../lib/governance";
 import { formatTimeRemaining } from "../lib/offers";
 import { GovernanceTab, ShareOffersPanel, type GovernanceResponse, type ShareOffer } from "./governance";
 import { usePageFault, useShell } from "./shell";
 
 type TabId = "members" | "shareholders" | "governance";
 type ManageView = "profile" | "offers" | "payroll" | "resign" | null;
-type MemberHit = { userId: string; username: string | null; globalName: string | null };
 
 export function CompanyPage() {
   const { guildId = "", companyId = "" } = useParams();
@@ -501,30 +500,12 @@ function JobOffersModal({
   onClose: () => void;
   onChanged: () => void;
 }) {
-  const [recipient, setRecipient] = useState("");
-  const [recipientId, setRecipientId] = useState<string | null>(null);
+  const picker = useMemberPicker(
+    open ? `/api/guilds/${guildId}/corporations/${company.id}/people-search` : null,
+  );
   const [wage, setWage] = useState("0");
-  const [hits, setHits] = useState<MemberHit[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  async function search(raw: string) {
-    const parsed = parseMemberQuery(raw);
-    setRecipient(raw);
-    setRecipientId(parsed.userId);
-    if (parsed.userId || !parsed.search) {
-      setHits([]);
-      return;
-    }
-    try {
-      const found = await apiGet<{ members: MemberHit[] }>(
-        `/api/guilds/${guildId}/corporations/${company.id}/people-search?q=${encodeURIComponent(parsed.search)}`,
-      );
-      setHits(found.members);
-    } catch {
-      setHits([]);
-    }
-  }
 
   return (
     <Modal open={open} title="Job offers" onClose={onClose} wide>
@@ -532,8 +513,7 @@ function JobOffersModal({
         className="modal-form"
         onSubmit={(event) => {
           event.preventDefault();
-          const userId = recipientId ?? parseMemberQuery(recipient).userId;
-          if (!userId) {
+          if (!picker.selected) {
             setError("Choose a person in this server.");
             return;
           }
@@ -544,13 +524,12 @@ function JobOffersModal({
           setSaving(true);
           setError(null);
           void apiSend(`/api/guilds/${guildId}/corporations/${company.id}/offers`, "POST", {
-            recipientUserId: userId,
+            recipientUserId: picker.selected.userId,
             wage: Number(wage.trim()),
             requestId: crypto.randomUUID(),
           })
             .then(() => {
-              setRecipient("");
-              setRecipientId(null);
+              picker.reset();
               setWage("0");
               onChanged();
             })
@@ -558,28 +537,17 @@ function JobOffersModal({
             .finally(() => setSaving(false));
         }}
       >
-        <label className="field">
-          <span>Recipient</span>
-          <input value={recipient} onChange={(event) => void search(event.target.value)} placeholder="Name, user ID, or mention" />
-        </label>
-        {hits.length > 0 ? (
-          <div className="member-results">
-            {hits.map((hit) => (
-              <button
-                className="pill ghost"
-                type="button"
-                key={hit.userId}
-                onClick={() => {
-                  setRecipient(displayPerson(hit.globalName || hit.username));
-                  setRecipientId(hit.userId);
-                  setHits([]);
-                }}
-              >
-                {displayPerson(hit.globalName || hit.username)}
-              </button>
-            ))}
-          </div>
-        ) : null}
+        <MemberPicker
+          label="Recipient"
+          labelId="job-offer-recipient-label"
+          query={picker.query}
+          selected={picker.selected}
+          hits={picker.hits}
+          resultsLabel="Recipient search results"
+          onQueryChange={(value) => void picker.search(value)}
+          onChoose={picker.choose}
+          onClear={picker.clear}
+        />
         <label className="field">
           <span>Daily wage</span>
           <input value={wage} onChange={(event) => setWage(event.target.value)} inputMode="numeric" />

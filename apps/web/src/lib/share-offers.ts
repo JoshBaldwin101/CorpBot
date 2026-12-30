@@ -1,20 +1,7 @@
-import { displayPerson } from "./governance.js";
+import { memberHitDisplayName, memberHitUsername, type MemberHit } from "./members.js";
 
-export type MemberHit = {
-  userId: string;
-  username: string | null;
-  globalName: string | null;
-  avatar?: string | null;
-};
-
-export function memberHitDisplayName(hit: Pick<MemberHit, "username" | "globalName">): string {
-  return displayPerson(hit.globalName?.trim() || hit.username);
-}
-
-export function memberHitUsername(hit: Pick<MemberHit, "username">): string | null {
-  const username = hit.username?.trim() ?? "";
-  return username || null;
-}
+export type { MemberHit };
+export { memberHitDisplayName, memberHitUsername };
 
 export function shareOfferRecipientLabel(hit: MemberHit | null, raw: string, userId: string | null): string {
   if (hit) {

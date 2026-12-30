@@ -1,19 +1,12 @@
-import { discordAvatarUrl } from "@corpbot/shared";
 import * as AlertDialog from "@radix-ui/react-alert-dialog";
-import { Info, Search, X } from "lucide-react";
-import { useRef, useState } from "react";
+import { Info } from "lucide-react";
+import { useState } from "react";
 import { Link } from "react-router";
-import { Avatar } from "../components/ui.js";
-import { ApiError, apiGet, apiSend } from "../lib/api.js";
-import { displayPerson, parseMemberQuery, staleGovernanceResponse, uncommittedShares, votePercent } from "../lib/governance.js";
+import { MemberPicker, useMemberPicker } from "../components/MemberPicker.js";
+import { ApiError, apiSend } from "../lib/api.js";
+import { displayPerson, staleGovernanceResponse, uncommittedShares, votePercent } from "../lib/governance.js";
 import { shareCountLabel } from "../lib/company-format.js";
-import {
-  memberHitDisplayName,
-  memberHitUsername,
-  reviewShareOffer,
-  shareOfferConfirmMessage,
-  type MemberHit,
-} from "../lib/share-offers.js";
+import { reviewShareOffer, shareOfferConfirmMessage } from "../lib/share-offers.js";
 
 export type GovernanceResponse = {
   state: "dark" | "active" | "paused";
@@ -53,10 +46,6 @@ export type ShareOffer = {
   outbound: boolean;
 };
 
-function hitLabel(hit: MemberHit): string {
-  return displayPerson(hit.globalName || hit.username);
-}
-
 function isGovernanceView(value: unknown): value is GovernanceResponse {
   if (!value || typeof value !== "object") return false;
   const view = value as GovernanceResponse;
@@ -73,11 +62,13 @@ export function GovernanceTab(props: {
   onReload: () => void;
 }) {
   const [message, setMessage] = useState<string | null>(null);
-  const [candidate, setCandidate] = useState("");
-  const [candidateId, setCandidateId] = useState<string | null>(null);
-  const [hits, setHits] = useState<MemberHit[]>([]);
   const [confirmStart, setConfirmStart] = useState(false);
   const view = props.view && isGovernanceView(props.view) ? props.view : null;
+  const picker = useMemberPicker(
+    view && view.state !== "dark" && view.canMutate && !props.paused
+      ? `/api/guilds/${props.guildId}/corporations/${props.companyId}/member-search`
+      : null,
+  );
   if (props.loading && !view) return <p className="muted corp-tab-empty">Loading governance.</p>;
   if (props.error && !view) {
     return (
@@ -106,28 +97,6 @@ export function GovernanceTab(props: {
       if (error instanceof ApiError && staleGovernanceResponse(error.status)) props.onReload();
       setMessage(error instanceof Error ? error.message : "That did not go through.");
     }
-  }
-
-  async function search(raw: string) {
-    const parsed = parseMemberQuery(raw);
-    setCandidate(raw);
-    setCandidateId(parsed.userId);
-    if (parsed.userId || !parsed.search || !canMutate) {
-      setHits([]);
-      return;
-    }
-    try {
-      const found = await apiGet<{ members: MemberHit[] }>(
-        `/api/guilds/${props.guildId}/corporations/${props.companyId}/member-search?q=${encodeURIComponent(parsed.search)}`,
-      );
-      setHits(found.members);
-    } catch {
-      setHits([]);
-    }
-  }
-
-  function chosenUser(id: string | null, raw: string): string {
-    return id ?? parseMemberQuery(raw).userId ?? raw.trim();
   }
 
   return (
@@ -205,20 +174,30 @@ export function GovernanceTab(props: {
           ) : null}
           {canMutate && shareholder && restricted.phase === "voting" && restricted.processId && restricted.roundId ? (
             <form
-              className="field"
+              className="governance-vote"
               onSubmit={(event) => {
                 event.preventDefault();
+                if (!picker.selected) {
+                  setMessage("Choose a candidate.");
+                  return;
+                }
                 void send(`/api/guilds/${props.guildId}/corporations/${props.companyId}/succession/vote`, {
                   processId: restricted.processId,
                   roundId: restricted.roundId,
-                  candidateUserId: chosenUser(candidateId, candidate),
+                  candidateUserId: picker.selected.userId,
                 });
               }}
             >
-              <input
-                value={candidate}
-                onChange={(event) => void search(event.target.value)}
-                placeholder="Candidate name, user ID, or mention"
+              <MemberPicker
+                label="Candidate"
+                labelId="vote-candidate-label"
+                query={picker.query}
+                selected={picker.selected}
+                hits={picker.hits}
+                resultsLabel="Candidate search results"
+                onQueryChange={(value) => void picker.search(value)}
+                onChoose={picker.choose}
+                onClear={picker.clear}
               />
               <div className="governance-actions">
                 <button className="pill" type="submit">
@@ -291,40 +270,8 @@ export function GovernanceTab(props: {
           </AlertDialog.Portal>
         </AlertDialog.Root>
       ) : null}
-      {hits.length > 0 && canMutate ? (
-        <div className="member-results">
-          {hits.map((hit) => (
-            <button
-              className="pill ghost"
-              type="button"
-              key={hit.userId}
-              onClick={() => {
-                setCandidate(hitLabel(hit));
-                setCandidateId(hit.userId);
-                setHits([]);
-              }}
-            >
-              {hitLabel(hit)}
-            </button>
-          ))}
-        </div>
-      ) : null}
       {message ? <p>{message}</p> : null}
     </section>
-  );
-}
-
-function MemberIdentity({ hit, fallback }: { hit: MemberHit | null; fallback: string }) {
-  const name = hit ? memberHitDisplayName(hit) : displayPerson(fallback);
-  const username = hit ? memberHitUsername(hit) : null;
-  return (
-    <>
-      <Avatar className="avatar offer-avatar" src={hit ? discordAvatarUrl(hit.userId, hit.avatar ?? null) : null} label={name} />
-      <span className="offer-person-copy">
-        <strong className="offer-person-name">{name}</strong>
-        {username ? <span className="offer-person-username">{username}</span> : null}
-      </span>
-    </>
   );
 }
 
@@ -339,15 +286,13 @@ export function ShareOffersPanel(props: {
   onReload: () => void;
 }) {
   const offersPath = `/api/guilds/${props.guildId}/corporations/${props.companyId}/share-offers`;
-  const searchSeq = useRef(0);
+  const picker = useMemberPicker(
+    props.canMutate ? `/api/guilds/${props.guildId}/corporations/${props.companyId}/member-search` : null,
+  );
   const [open, setOpen] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
-  const [recipient, setRecipient] = useState("");
-  const [recipientId, setRecipientId] = useState<string | null>(null);
-  const [selected, setSelected] = useState<MemberHit | null>(null);
   const [shares, setShares] = useState("1");
   const [price, setPrice] = useState("0");
-  const [hits, setHits] = useState<MemberHit[]>([]);
   const [confirming, setConfirming] = useState(false);
   const [pendingOffer, setPendingOffer] = useState<{ recipientUserId: string; recipient: string; shares: number; price: number } | null>(
     null,
@@ -359,13 +304,9 @@ export function ShareOffersPanel(props: {
   const currencySuffix = props.currencySymbol.trim();
 
   function resetOfferForm() {
-    searchSeq.current += 1;
-    setRecipient("");
-    setRecipientId(null);
-    setSelected(null);
+    picker.reset();
     setShares("1");
     setPrice("0");
-    setHits([]);
     setConfirming(false);
     setPendingOffer(null);
     setSubmitting(false);
@@ -386,54 +327,8 @@ export function ShareOffersPanel(props: {
     }
   }
 
-  function chooseHit(hit: MemberHit) {
-    searchSeq.current += 1;
-    setSelected(hit);
-    setRecipient(memberHitDisplayName(hit));
-    setRecipientId(hit.userId);
-    setHits([]);
-  }
-
-  function clearRecipient() {
-    searchSeq.current += 1;
-    setRecipient("");
-    setRecipientId(null);
-    setSelected(null);
-    setHits([]);
-  }
-
-  async function search(raw: string) {
-    const parsed = parseMemberQuery(raw);
-    const seq = ++searchSeq.current;
-    setRecipient(raw);
-    setRecipientId(null);
-    setSelected(null);
-    const query = parsed.userId ?? parsed.search;
-    if (!query || !props.canMutate) {
-      setHits([]);
-      return;
-    }
-    try {
-      const found = await apiGet<{ members: MemberHit[] }>(
-        `/api/guilds/${props.guildId}/corporations/${props.companyId}/member-search?q=${encodeURIComponent(query)}`,
-      );
-      if (seq !== searchSeq.current) return;
-      if (parsed.userId) {
-        const match = found.members.find((hit) => hit.userId === parsed.userId) ?? null;
-        if (match) {
-          chooseHit(match);
-          return;
-        }
-      }
-      setHits(found.members);
-    } catch {
-      if (seq !== searchSeq.current) return;
-      setHits([]);
-    }
-  }
-
   function reviewOffer() {
-    const reviewed = reviewShareOffer({ recipient: selected, shares, price });
+    const reviewed = reviewShareOffer({ recipient: picker.selected, shares, price });
     if (!reviewed.ok) {
       setMessage(reviewed.message);
       return;
@@ -599,54 +494,17 @@ export function ShareOffersPanel(props: {
                       reviewOffer();
                     }}
                   >
-                    <div className="offer-field">
-                      <span id="offer-recipient-label">Recipient</span>
-                      {selected ? (
-                        <div className="offer-selected">
-                          <MemberIdentity hit={selected} fallback={recipient || recipientId || "Member"} />
-                          <button className="offer-clear" type="button" aria-label="Clear recipient" onClick={clearRecipient}>
-                            <X size={16} aria-hidden="true" />
-                          </button>
-                        </div>
-                      ) : (
-                        <>
-                          <div className="offer-search">
-                            <Search size={16} aria-hidden="true" />
-                            <input
-                              value={recipient}
-                              onChange={(event) => void search(event.target.value)}
-                              onKeyDown={(event) => {
-                                if (event.key === "Enter") event.preventDefault();
-                              }}
-                              placeholder="Name or user ID"
-                              aria-labelledby="offer-recipient-label"
-                              autoComplete="off"
-                            />
-                            {recipient ? (
-                              <button className="offer-clear" type="button" aria-label="Clear search" onClick={clearRecipient}>
-                                <X size={16} aria-hidden="true" />
-                              </button>
-                            ) : null}
-                          </div>
-                          {hits.length > 0 ? (
-                            <div className="offer-results" role="listbox" aria-label="Recipient search results">
-                              {hits.map((hit) => (
-                                <button
-                                  className="offer-result"
-                                  type="button"
-                                  role="option"
-                                  aria-selected="false"
-                                  key={hit.userId}
-                                  onClick={() => chooseHit(hit)}
-                                >
-                                  <MemberIdentity hit={hit} fallback={memberHitDisplayName(hit)} />
-                                </button>
-                              ))}
-                            </div>
-                          ) : null}
-                        </>
-                      )}
-                    </div>
+                    <MemberPicker
+                      label="Recipient"
+                      labelId="offer-recipient-label"
+                      query={picker.query}
+                      selected={picker.selected}
+                      hits={picker.hits}
+                      resultsLabel="Recipient search results"
+                      onQueryChange={(value) => void picker.search(value)}
+                      onChoose={picker.choose}
+                      onClear={picker.clear}
+                    />
                     <div className="offer-fields">
                       <label className="offer-field">
                         <span>Shares</span>
