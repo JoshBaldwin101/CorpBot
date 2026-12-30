@@ -2,6 +2,7 @@ import { discordAvatarUrl, type GuildSummary, type Me, type PublicConfig } from 
 import { createContext, useContext, useEffect, useState } from "react";
 import { NavLink, Navigate, Outlet, useLocation, useNavigate, useParams } from "react-router";
 import { ErrorPage } from "../components/ErrorPage";
+import { MobileNav } from "../components/MobileNav";
 import { NotificationBell } from "../components/NotificationBell";
 import { Brand, ProfileMenu, ServerMenu } from "../components/ui";
 import { apiSend, useGet } from "../lib/api";
@@ -133,12 +134,7 @@ export function AppShell() {
   return (
     <ShellContext.Provider value={value}>
       {fault ? <ErrorPage kind="failed" home="/app" onRetry={fault.retry} /> : null}
-      <div
-        className="app"
-        data-section={location.pathname.includes("/notifications") ? "notifications" : undefined}
-        hidden={Boolean(fault)}
-        inert={fault ? true : undefined}
-      >
+      <div className="app" hidden={Boolean(fault)} inert={fault ? true : undefined}>
         <header className="app-bar">
           <div className="nav-cluster">
             <Brand to="/app" />
@@ -182,16 +178,7 @@ export function AppShell() {
         <main className="app-main">
           <Outlet />
         </main>
-        {guildKnown ? (
-          <nav className="tabs" aria-label="Sections">
-            <NavLink to={`/app/${guildId}`} end data-accent={overviewAccent} className={({ isActive }) => (isActive ? "active" : "")}>
-              Overview
-            </NavLink>
-            <NavLink to={`/app/${guildId}/corporations`} className={({ isActive }) => (isActive ? "active" : "")}>
-              Corporations
-            </NavLink>
-          </nav>
-        ) : null}
+        {guildKnown && guildId ? <MobileNav guildId={guildId} pollUnread={Boolean(current?.botInstalled)} /> : null}
       </div>
     </ShellContext.Provider>
   );

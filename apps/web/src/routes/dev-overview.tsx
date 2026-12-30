@@ -1,6 +1,7 @@
 import { formatChangePercent, formatChartTime, formatMoney, formatSignedMoney } from "@corpbot/shared";
 import { BalanceChart } from "../components/BalanceChart";
 import { ChangeBreakdown } from "../components/ChangeBreakdown";
+import { MobileNav } from "../components/MobileNav";
 import { RangeTabs } from "../components/RangeTabs";
 import { Brand } from "../components/ui";
 
@@ -99,6 +100,7 @@ export function DevOverview() {
           </div>
         </section>
       </main>
+      <MobileNav guildId="100000000000000001" pollUnread={false} unreadCount={1} previewActive="overview" />
     </div>
   );
 }
