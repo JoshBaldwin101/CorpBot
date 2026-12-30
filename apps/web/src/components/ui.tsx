@@ -384,6 +384,7 @@ export function Modal({
   closeDisabled = false,
   children,
   wide = false,
+  className,
 }: {
   open: boolean;
   title: string;
@@ -392,6 +393,7 @@ export function Modal({
   closeDisabled?: boolean;
   children: ReactNode;
   wide?: boolean;
+  className?: string;
 }) {
   useEffect(() => {
     if (!open) return;
@@ -408,7 +410,7 @@ export function Modal({
   return (
     <div className="modal-overlay" onClick={close}>
       <div
-        className={wide ? "modal wide" : "modal"}
+        className={["modal", wide ? "wide" : "", className].filter(Boolean).join(" ")}
         role="dialog"
         aria-modal="true"
         aria-labelledby="corp-modal-title"

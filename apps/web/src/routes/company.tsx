@@ -9,8 +9,8 @@ import {
 } from "@corpbot/shared";
 import * as AlertDialog from "@radix-ui/react-alert-dialog";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import { ArrowRight, Bell, Briefcase, ChevronDown, LogOut, Pencil, Wallet } from "lucide-react";
-import { useEffect, useState } from "react";
+import { ArrowRight, Bell, Briefcase, ChevronDown, LogOut, Pencil, Upload, Wallet } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
 import { MemberPicker, useMemberPicker } from "../components/MemberPicker";
 import { Avatar, MemberMenu, Modal, OfferMenu, StateMessage } from "../components/ui";
@@ -19,6 +19,7 @@ import { isCompanyId, isGuildId } from "../lib/app-route";
 import { formatEfficiencyStat, memberRoleLabel, shareCountLabel } from "../lib/company-format";
 import { companyLoadFailure } from "../lib/company-load";
 import { formatTimeRemaining } from "../lib/offers";
+import { logoBase64FromDataUrl, profileHasChanges, profileIntroChanged } from "../lib/profile-form";
 import { GovernanceTab, ShareOffersPanel, type GovernanceResponse, type ShareOffer } from "./governance";
 import { usePageFault, useShell } from "./shell";
 
@@ -386,25 +387,40 @@ function ProfileModal({
   onSaved: () => void;
 }) {
   const [intro, setIntro] = useState(company.intro);
-  const [logo, setLogo] = useState<string | null>(null);
+  const [logoPreview, setLogoPreview] = useState<string | null>(null);
   const [removeLogo, setRemoveLogo] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const logo = logoPreview ? logoBase64FromDataUrl(logoPreview) : null;
+  const dirty = profileHasChanges({ intro, savedIntro: company.intro, logo, removeLogo });
+  const showingLogo = Boolean(logoPreview) || (!removeLogo && Boolean(company.logoVersion));
+  const wasOpen = useRef(false);
+
   useEffect(() => {
-    if (!open) return;
-    setIntro(company.intro);
-    setLogo(null);
-    setRemoveLogo(false);
-    setError(null);
-  }, [company.intro, open]);
+    if (open && !wasOpen.current) {
+      setIntro(company.intro);
+      setLogoPreview(null);
+      setRemoveLogo(false);
+      setSaving(false);
+      setError(null);
+    }
+    wasOpen.current = open;
+  }, [company.intro, company.logoVersion, open]);
+
+  function close() {
+    if (saving) return;
+    onClose();
+  }
+
   return (
-    <Modal open={open} title="Edit profile" onClose={onClose}>
+    <Modal open={open} title="Edit company profile" onClose={close} closeDisabled={saving} className="profile-modal">
       <form
-        className="modal-form"
+        className="modal-form profile-form"
         onSubmit={(event) => {
           event.preventDefault();
+          if (saving || !dirty) return;
           const nextIntro = intro.trim();
-          const introChanged = nextIntro !== company.intro.trim();
+          const introChanged = profileIntroChanged(intro, company.intro);
           if (!introChanged && !logo && !removeLogo) {
             setError("Change the introduction or the logo.");
             return;
@@ -421,59 +437,79 @@ function ProfileModal({
             .finally(() => setSaving(false));
         }}
       >
-        <label className="field">
-          <span>Introduction</span>
-          <textarea value={intro} maxLength={300} rows={3} onChange={(event) => setIntro(event.target.value)} />
-        </label>
-        <div className="profile-logo-row">
-          <Logo guildId={guildId} companyId={company.id} name={company.name} version={removeLogo ? null : company.logoVersion} />
-          <div className="profile-logo-actions">
-            <label className="pill ghost">
-              Upload logo
-              <input
-                className="sr-only"
-                type="file"
-                accept="image/png,image/jpeg,image/webp,image/gif,image/tiff,image/heic"
-                onChange={(event) => {
-                  const file = event.target.files?.[0];
-                  event.target.value = "";
-                  if (!file) return;
-                  if (file.size > 25 * 1024 * 1024) {
-                    setError("Keep the logo under 25 MB.");
-                    return;
-                  }
-                  void fileToBase64(file)
-                    .then((value) => {
-                      setLogo(value);
-                      setRemoveLogo(false);
-                      setError(null);
-                    })
-                    .catch(() => setError("That logo could not be read."));
-                }}
-              />
-            </label>
-            {company.logoVersion || logo ? (
-              <button
-                type="button"
-                className="pill ghost"
-                onClick={() => {
-                  setLogo(null);
-                  setRemoveLogo(true);
-                }}
-              >
-                Remove logo
-              </button>
-            ) : null}
+        <div className="profile-identity">
+          <Logo
+            guildId={guildId}
+            companyId={company.id}
+            name={company.name}
+            version={removeLogo ? null : company.logoVersion}
+            src={logoPreview}
+            profile
+          />
+          <div className="profile-identity-copy">
+            <p className="profile-company-name">{company.name}</p>
+            <div className="profile-logo-actions">
+              <label className={saving ? "profile-logo-change is-disabled" : "profile-logo-change"}>
+                <Upload size={15} aria-hidden="true" />
+                {showingLogo ? "Change logo" : "Upload logo"}
+                <input
+                  className="sr-only"
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,image/gif,image/tiff,image/heic"
+                  disabled={saving}
+                  onChange={(event) => {
+                    const file = event.target.files?.[0];
+                    event.target.value = "";
+                    if (!file || saving) return;
+                    if (file.size > 25 * 1024 * 1024) {
+                      setError("Keep the logo under 25 MB.");
+                      return;
+                    }
+                    void fileToDataUrl(file)
+                      .then((value) => {
+                        setLogoPreview(value);
+                        setRemoveLogo(false);
+                        setError(null);
+                      })
+                      .catch(() => setError("That logo could not be read."));
+                  }}
+                />
+              </label>
+              {showingLogo ? (
+                <button
+                  type="button"
+                  className="profile-logo-remove"
+                  disabled={saving}
+                  onClick={() => {
+                    setLogoPreview(null);
+                    setRemoveLogo(Boolean(company.logoVersion));
+                    setError(null);
+                  }}
+                >
+                  Remove
+                </button>
+              ) : null}
+            </div>
           </div>
         </div>
-        {logo ? <p className="muted">A new logo is ready to save.</p> : null}
+        <label className="profile-intro-field">
+          <span>Introduction</span>
+          <textarea
+            id="profile-intro"
+            value={intro}
+            maxLength={300}
+            rows={4}
+            disabled={saving}
+            onChange={(event) => setIntro(event.target.value)}
+          />
+        </label>
         {error ? <p className="loss">{error}</p> : null}
-        <div className="modal-actions">
-          <button className="pill" type="submit" disabled={saving}>
-            {saving ? "Saving" : "Save"}
-          </button>
-          <button className="pill ghost" type="button" onClick={onClose} disabled={saving}>
+        <div className="profile-footer">
+          <button className="profile-cancel" type="button" onClick={close} disabled={saving}>
             Cancel
+          </button>
+          <button className="pill" type="submit" disabled={saving || !dirty}>
+            {saving ? "Saving" : "Save changes"}
           </button>
         </div>
       </form>
@@ -972,22 +1008,28 @@ function Logo({
   companyId,
   name,
   version,
+  src,
   large = false,
+  profile = false,
 }: {
   guildId: string;
   companyId: string;
   name: string;
   version: string | null;
+  src?: string | null;
   large?: boolean;
+  profile?: boolean;
 }) {
-  if (!version) {
+  const className = ["corp-logo", large ? "large" : "", profile ? "profile" : ""].filter(Boolean).join(" ");
+  const image = src || (version ? `/api/guilds/${guildId}/corporations/${companyId}/logo?v=${version}` : null);
+  if (!image) {
     return (
-      <span className={large ? "corp-logo large" : "corp-logo"} aria-hidden="true">
+      <span className={className} aria-hidden="true">
         {initials(name)}
       </span>
     );
   }
-  return <img className={large ? "corp-logo large" : "corp-logo"} src={`/api/guilds/${guildId}/corporations/${companyId}/logo?v=${version}`} alt="" />;
+  return <img className={className} src={image} alt="" />;
 }
 
 function initials(name: string): string {
@@ -1005,13 +1047,13 @@ function useNow(intervalMs = 30_000) {
   return now;
 }
 
-function fileToBase64(file: File): Promise<string> {
+function fileToDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => {
       const result = typeof reader.result === "string" ? reader.result : "";
-      const comma = result.indexOf(",");
-      resolve(comma >= 0 ? result.slice(comma + 1) : result);
+      if (!result) reject(new Error("unreadable"));
+      else resolve(result);
     };
     reader.onerror = () => reject(reader.error ?? new Error("unreadable"));
     reader.readAsDataURL(file);
