@@ -2,10 +2,24 @@ import type { GuildSummary, LedgerTransactionView, MoneyUnit } from "@corpbot/sh
 import { discordGuildIconUrl, formatMoney, formatSignedMoney } from "@corpbot/shared";
 import * as AlertDialog from "@radix-ui/react-alert-dialog";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import { ArrowDownRight, ArrowUpRight, MoreHorizontal, Settings } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { ArrowDownRight, ArrowUpRight, ChevronDown, MoreHorizontal, Settings } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router";
 import { installedGuilds } from "../lib/guilds";
+
+function useMaxWidth(width: number): boolean {
+  const [matches, setMatches] = useState(
+    () => typeof window !== "undefined" && window.matchMedia(`(max-width: ${width}px)`).matches,
+  );
+  useEffect(() => {
+    const media = window.matchMedia(`(max-width: ${width}px)`);
+    const apply = () => setMatches(media.matches);
+    apply();
+    media.addEventListener("change", apply);
+    return () => media.removeEventListener("change", apply);
+  }, [width]);
+  return matches;
+}
 
 export function Brand({ to = "/" }: { to?: string }) {
   return (
@@ -71,6 +85,7 @@ export function Avatar({ src, label, className }: { src: string | null; label: s
 
 export function ServerMenu({ guilds, currentId, canAdd }: { guilds: GuildSummary[]; currentId?: string; canAdd: boolean }) {
   const navigate = useNavigate();
+  const mobile = useMaxWidth(859);
   const installed = installedGuilds(guilds);
   const installedCurrent = installed.find((guild) => guild.id === currentId);
   const current = installedCurrent ?? guilds.find((guild) => guild.id === currentId);
@@ -84,26 +99,38 @@ export function ServerMenu({ guilds, currentId, canAdd }: { guilds: GuildSummary
           label={label}
         />
         <span className="truncate server-name">{label}</span>
+        <ChevronDown className="server-chevron" size={16} aria-hidden="true" />
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
-        <DropdownMenu.Content className="menu" align="end">
-          {installed.map((guild) => (
-            <div className="menu-row" key={guild.id}>
-              <DropdownMenu.Item onSelect={() => navigate(`/app/${guild.id}`)}>
-                <Avatar className="server-icon" src={discordGuildIconUrl(guild.id, guild.icon)} label={guild.name} />
-                <span className="truncate">{guild.name}</span>
-              </DropdownMenu.Item>
-              {guild.canManage ? (
+        <DropdownMenu.Content
+          className="menu server-menu"
+          align={mobile ? "center" : "end"}
+          sideOffset={mobile ? 8 : 0}
+          collisionPadding={mobile ? 12 : 0}
+        >
+          {installed.map((guild) => {
+            const selected = guild.id === currentId;
+            return (
+              <div className="menu-row" key={guild.id} data-current={selected ? "true" : undefined}>
                 <DropdownMenu.Item
-                  className="menu-cog"
-                  aria-label={`Settings for ${guild.name}`}
-                  onSelect={() => navigate(`/app/${guild.id}/settings`)}
+                  aria-current={selected ? "true" : undefined}
+                  onSelect={() => navigate(`/app/${guild.id}`)}
                 >
-                  <Settings size={16} aria-hidden="true" />
+                  <Avatar className="server-icon" src={discordGuildIconUrl(guild.id, guild.icon)} label={guild.name} />
+                  <span className="truncate">{guild.name}</span>
                 </DropdownMenu.Item>
-              ) : null}
-            </div>
-          ))}
+                {guild.canManage ? (
+                  <DropdownMenu.Item
+                    className="menu-cog"
+                    aria-label={`Settings for ${guild.name}`}
+                    onSelect={() => navigate(`/app/${guild.id}/settings`)}
+                  >
+                    <Settings size={16} aria-hidden="true" />
+                  </DropdownMenu.Item>
+                ) : null}
+              </div>
+            );
+          })}
           {canAdd ? (
             <DropdownMenu.Item onSelect={() => navigate("/app/add-server")}>
               <span className="server-icon" aria-hidden="true">

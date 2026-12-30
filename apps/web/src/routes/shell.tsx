@@ -158,21 +158,25 @@ export function AppShell() {
               ) : null}
             </nav>
           </div>
-          <div className="nav-row">
-            {location.pathname === "/app/preferences" ? null : (
-              <ServerMenu guilds={value.guilds} currentId={guildKnown ? guildId : undefined} canAdd={Boolean(value.inviteUrl)} />
-            )}
-            {guildKnown && current?.botInstalled && guildId ? <NotificationBell guildId={guildId} /> : null}
-            <ProfileMenu
-              name={displayName}
-              username={me.data.user.username}
-              avatarUrl={discordAvatarUrl(signedInId, me.data.user.avatar)}
-              onPreferences={() => navigate("/app/preferences")}
-              onLogout={() => {
-                forgetGuild(signedInId, localStorage);
-                void apiSend("/api/auth/logout", "POST").finally(() => navigate("/"));
-              }}
-            />
+          <div className="header-end">
+            <div className="server-slot">
+              {location.pathname === "/app/preferences" ? null : (
+                <ServerMenu guilds={value.guilds} currentId={guildKnown ? guildId : undefined} canAdd={Boolean(value.inviteUrl)} />
+              )}
+            </div>
+            <div className="nav-row header-tools">
+              {guildKnown && current?.botInstalled && guildId ? <NotificationBell guildId={guildId} /> : null}
+              <ProfileMenu
+                name={displayName}
+                username={me.data.user.username}
+                avatarUrl={discordAvatarUrl(signedInId, me.data.user.avatar)}
+                onPreferences={() => navigate("/app/preferences")}
+                onLogout={() => {
+                  forgetGuild(signedInId, localStorage);
+                  void apiSend("/api/auth/logout", "POST").finally(() => navigate("/"));
+                }}
+              />
+            </div>
           </div>
         </header>
         <main className="app-main">

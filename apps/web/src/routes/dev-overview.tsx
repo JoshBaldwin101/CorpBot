@@ -26,19 +26,23 @@ export function DevOverview() {
             <a href="/dev/overview">Corporations</a>
           </nav>
         </div>
-        <div className="nav-row">
-          <button type="button" className="trigger server-trigger">
-            <span className="server-icon" aria-hidden="true">
-              T
-            </span>
-            <span className="truncate server-name">The Boardroom</span>
-          </button>
-          <button type="button" className="trigger avatar-trigger" aria-label="Account menu for Josh">
-            <span className="avatar" aria-hidden="true">
-              J
-            </span>
-            <span className="avatar-name">Josh</span>
-          </button>
+        <div className="header-end">
+          <div className="server-slot">
+            <button type="button" className="trigger server-trigger">
+              <span className="server-icon" aria-hidden="true">
+                T
+              </span>
+              <span className="truncate server-name">The Boardroom</span>
+            </button>
+          </div>
+          <div className="nav-row header-tools">
+            <button type="button" className="trigger avatar-trigger" aria-label="Account menu for Josh">
+              <span className="avatar" aria-hidden="true">
+                J
+              </span>
+              <span className="avatar-name">Josh</span>
+            </button>
+          </div>
         </div>
       </header>
       <main className="app-main">
