@@ -238,6 +238,7 @@ export function CompanyView({
             canMutate={canMutate}
             offers={offerRows}
             money={money}
+            currencySymbol={company.currencySymbol}
             onReload={reloadAll}
           />
         ) : null}

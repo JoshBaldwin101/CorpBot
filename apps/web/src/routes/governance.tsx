@@ -1,9 +1,21 @@
+import { discordAvatarUrl } from "@corpbot/shared";
 import * as AlertDialog from "@radix-ui/react-alert-dialog";
-import { useState } from "react";
+import { Info, Search, X } from "lucide-react";
+import { useRef, useState } from "react";
 import { Link } from "react-router";
+import { Avatar } from "../components/ui.js";
 import { ApiError, apiGet, apiSend } from "../lib/api.js";
 import { displayPerson, parseMemberQuery, staleGovernanceResponse, uncommittedShares, votePercent } from "../lib/governance.js";
 import { shareCountLabel } from "../lib/company-format.js";
+import {
+  memberHitDisplayName,
+  memberHitUsername,
+  parseWholePrice,
+  parseWholeShares,
+  shareOfferConfirmMessage,
+  shareOfferRecipientLabel,
+  type MemberHit,
+} from "../lib/share-offers.js";
 
 export type GovernanceResponse = {
   state: "dark" | "active" | "paused";
@@ -42,8 +54,6 @@ export type ShareOffer = {
   sellerName?: string;
   outbound: boolean;
 };
-
-type MemberHit = { userId: string; username: string | null; globalName: string | null };
 
 function hitLabel(hit: MemberHit): string {
   return displayPerson(hit.globalName || hit.username);
@@ -306,6 +316,20 @@ export function GovernanceTab(props: {
   );
 }
 
+function MemberIdentity({ hit, fallback }: { hit: MemberHit | null; fallback: string }) {
+  const name = hit ? memberHitDisplayName(hit) : displayPerson(fallback);
+  const username = hit ? memberHitUsername(hit) : null;
+  return (
+    <>
+      <Avatar className="avatar offer-avatar" src={hit ? discordAvatarUrl(hit.userId, hit.avatar ?? null) : null} label={name} />
+      <span className="offer-person-copy">
+        <strong className="offer-person-name">{name}</strong>
+        {username ? <span className="offer-person-username">{username}</span> : null}
+      </span>
+    </>
+  );
+}
+
 export function ShareOffersPanel(props: {
   guildId: string;
   companyId: string;
@@ -313,48 +337,99 @@ export function ShareOffersPanel(props: {
   canMutate: boolean;
   offers: ShareOffer[];
   money: (amount: number) => string;
+  currencySymbol: string;
   onReload: () => void;
 }) {
   const offersPath = `/api/guilds/${props.guildId}/corporations/${props.companyId}/share-offers`;
+  const searchSeq = useRef(0);
   const [open, setOpen] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [recipient, setRecipient] = useState("");
   const [recipientId, setRecipientId] = useState<string | null>(null);
+  const [selected, setSelected] = useState<MemberHit | null>(null);
   const [shares, setShares] = useState("1");
   const [price, setPrice] = useState("0");
   const [hits, setHits] = useState<MemberHit[]>([]);
+  const [confirming, setConfirming] = useState(false);
+  const [pendingOffer, setPendingOffer] = useState<{ recipientUserId: string; recipient: string; shares: number; price: number } | null>(
+    null,
+  );
+  const [submitting, setSubmitting] = useState(false);
   const pending = props.offers.filter((offer) => offer.status === "pending" && Date.parse(offer.expiresAt) > Date.now());
   const outbound = pending.filter((offer) => offer.outbound);
   const inbound = pending.filter((offer) => !offer.outbound);
-  const offerPrice = price.trim() === "" ? null : Number(price);
+  const currencySuffix = props.currencySymbol.trim();
 
-  async function send(url: string, payload: Record<string, unknown>) {
+  function resetOfferForm() {
+    searchSeq.current += 1;
+    setRecipient("");
+    setRecipientId(null);
+    setSelected(null);
+    setShares("1");
+    setPrice("0");
+    setHits([]);
+    setConfirming(false);
+    setPendingOffer(null);
+    setSubmitting(false);
+  }
+
+  async function send(url: string, payload: Record<string, unknown>, closeOffer = false) {
     setMessage(null);
     try {
       await apiSend(url, "POST", { requestId: crypto.randomUUID(), ...payload });
-      setMessage("Saved.");
       props.onReload();
-      setOpen(false);
+      if (closeOffer) {
+        resetOfferForm();
+        setOpen(false);
+      }
     } catch (error) {
       if (error instanceof ApiError && staleGovernanceResponse(error.status)) props.onReload();
       setMessage(error instanceof Error ? error.message : "That did not go through.");
     }
   }
 
+  function chooseHit(hit: MemberHit) {
+    searchSeq.current += 1;
+    setSelected(hit);
+    setRecipient(memberHitDisplayName(hit));
+    setRecipientId(hit.userId);
+    setHits([]);
+  }
+
+  function clearRecipient() {
+    searchSeq.current += 1;
+    setRecipient("");
+    setRecipientId(null);
+    setSelected(null);
+    setHits([]);
+  }
+
   async function search(raw: string) {
     const parsed = parseMemberQuery(raw);
+    const seq = ++searchSeq.current;
     setRecipient(raw);
     setRecipientId(parsed.userId);
-    if (parsed.userId || !parsed.search || !props.canMutate) {
+    setSelected(null);
+    const query = parsed.userId ?? parsed.search;
+    if (!query || !props.canMutate) {
       setHits([]);
       return;
     }
     try {
       const found = await apiGet<{ members: MemberHit[] }>(
-        `/api/guilds/${props.guildId}/corporations/${props.companyId}/member-search?q=${encodeURIComponent(parsed.search)}`,
+        `/api/guilds/${props.guildId}/corporations/${props.companyId}/member-search?q=${encodeURIComponent(query)}`,
       );
+      if (seq !== searchSeq.current) return;
+      if (parsed.userId) {
+        const match = found.members.find((hit) => hit.userId === parsed.userId) ?? null;
+        if (match) {
+          chooseHit(match);
+          return;
+        }
+      }
       setHits(found.members);
     } catch {
+      if (seq !== searchSeq.current) return;
       setHits([]);
     }
   }
@@ -363,11 +438,56 @@ export function ShareOffersPanel(props: {
     return id ?? parseMemberQuery(raw).userId ?? raw.trim();
   }
 
+  function reviewOffer() {
+    const nextShares = parseWholeShares(shares);
+    const nextPrice = parseWholePrice(price);
+    if (nextShares === null) {
+      setMessage("Enter a whole number of shares.");
+      return;
+    }
+    if (nextPrice === null) {
+      setMessage("Enter a whole total price. Zero is a gift.");
+      return;
+    }
+    setMessage(null);
+    setPendingOffer({
+      recipientUserId: chosenUser(recipientId, recipient),
+      recipient: shareOfferRecipientLabel(selected, recipient, recipientId),
+      shares: nextShares,
+      price: nextPrice,
+    });
+    setConfirming(true);
+  }
+
+  async function submitOffer() {
+    if (!pendingOffer || submitting) return;
+    setSubmitting(true);
+    await send(
+      `/api/guilds/${props.guildId}/corporations/${props.companyId}/share-offers`,
+      {
+        recipientUserId: pendingOffer.recipientUserId,
+        shares: pendingOffer.shares,
+        price: pendingOffer.price,
+      },
+      true,
+    );
+    setSubmitting(false);
+  }
+
   return (
     <div className="share-offers">
       {props.canOffer ? (
         <div className="corp-tab-toolbar">
-          <button className="pill" type="button" onClick={() => setOpen(true)}>
+          <button
+            className="pill"
+            type="button"
+            onClick={() => {
+              setMessage(null);
+              setConfirming(false);
+              setPendingOffer(null);
+              setOpen(true);
+            }}
+          >
             Offer shares
           </button>
         </div>
@@ -423,80 +543,160 @@ export function ShareOffersPanel(props: {
         </>
       ) : null}
       {open ? (
-        <AlertDialog.Root open={open} onOpenChange={setOpen}>
+        <AlertDialog.Root
+          open={open}
+          onOpenChange={(next) => {
+            if (submitting) return;
+            setOpen(next);
+            if (!next) {
+              setConfirming(false);
+              setPendingOffer(null);
+              setMessage(null);
+            }
+          }}
+        >
           <AlertDialog.Portal>
             <AlertDialog.Overlay className="modal-overlay" />
-            <AlertDialog.Content className="modal">
-              <AlertDialog.Title>Offer shares</AlertDialog.Title>
-              <AlertDialog.Description>Pending offers do not reserve shares. Only a settlement backed by your current holding can succeed.</AlertDialog.Description>
-              <form
-                className="modal-form"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  const nextShares = shares.trim();
-                  const nextPrice = price.trim();
-                  if (!/^\d+$/.test(nextShares) || Number(nextShares) < 1) {
-                    setMessage("Enter a whole number of shares.");
-                    return;
-                  }
-                  if (!/^\d+$/.test(nextPrice)) {
-                    setMessage("Enter a whole total price. Zero is a gift.");
-                    return;
-                  }
-                  void send(`/api/guilds/${props.guildId}/corporations/${props.companyId}/share-offers`, {
-                    recipientUserId: chosenUser(recipientId, recipient),
-                    shares: Number(nextShares),
-                    price: Number(nextPrice),
-                  });
-                }}
-              >
-                <label className="field">
-                  <span>Recipient</span>
-                  <input
-                    value={recipient}
-                    onChange={(event) => void search(event.target.value)}
-                    placeholder="Name, user ID, or mention"
-                  />
-                </label>
-                {hits.length > 0 ? (
-                  <div className="member-results">
-                    {hits.map((hit) => (
-                      <button
-                        className="pill ghost"
-                        type="button"
-                        key={hit.userId}
-                        onClick={() => {
-                          setRecipient(hitLabel(hit));
-                          setRecipientId(hit.userId);
-                          setHits([]);
-                        }}
-                      >
-                        {hitLabel(hit)}
-                      </button>
-                    ))}
+            <AlertDialog.Content
+              className="modal offer-modal"
+              onOpenAutoFocus={(event) => {
+                if (confirming) return;
+                const input = document.querySelector<HTMLInputElement>(".offer-modal .offer-search input");
+                if (!input) return;
+                event.preventDefault();
+                input.focus();
+              }}
+            >
+              {confirming && pendingOffer ? (
+                <>
+                  <AlertDialog.Title>{pendingOffer.price === 0 ? "Confirm gift" : "Confirm offer"}</AlertDialog.Title>
+                  <AlertDialog.Description>
+                    {shareOfferConfirmMessage({
+                      recipient: pendingOffer.recipient,
+                      shares: pendingOffer.shares,
+                      price: pendingOffer.price,
+                      priceLabel: props.money(pendingOffer.price),
+                    })}
+                  </AlertDialog.Description>
+                  {message ? <p className="loss">{message}</p> : null}
+                  <div className="modal-actions">
+                    <button className="pill" type="button" disabled={submitting} onClick={() => void submitOffer()}>
+                      Offer shares
+                    </button>
+                    <button
+                      className="pill ghost"
+                      type="button"
+                      disabled={submitting}
+                      onClick={() => {
+                        setConfirming(false);
+                        setPendingOffer(null);
+                        setMessage(null);
+                      }}
+                    >
+                      Cancel
+                    </button>
                   </div>
-                ) : null}
-                <label className="field">
-                  <span>Shares</span>
-                  <input value={shares} onChange={(event) => setShares(event.target.value)} inputMode="numeric" />
-                </label>
-                <label className="field">
-                  <span>Total price</span>
-                  <input value={price} onChange={(event) => setPrice(event.target.value)} inputMode="numeric" />
-                </label>
-                {message ? <p className="loss">{message}</p> : null}
-                <div className="modal-actions">
-                  <button className="pill" type="submit">
-                    {offerPrice === 0 ? "Offer as a gift" : "Offer shares"}
-                  </button>
-                  <AlertDialog.Cancel className="pill ghost">Cancel</AlertDialog.Cancel>
-                </div>
-              </form>
+                </>
+              ) : (
+                <>
+                  <AlertDialog.Title>Offer shares</AlertDialog.Title>
+                  <AlertDialog.Description className="sr-only">
+                    Choose a recipient, share count, and total price. Pending offers do not reserve shares.
+                  </AlertDialog.Description>
+                  <form
+                    className="modal-form offer-form"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      reviewOffer();
+                    }}
+                  >
+                    <div className="offer-field">
+                      <span id="offer-recipient-label">Recipient</span>
+                      {selected ? (
+                        <div className="offer-selected">
+                          <MemberIdentity hit={selected} fallback={recipient || recipientId || "Member"} />
+                          <button className="offer-clear" type="button" aria-label="Clear recipient" onClick={clearRecipient}>
+                            <X size={16} aria-hidden="true" />
+                          </button>
+                        </div>
+                      ) : (
+                        <>
+                          <div className="offer-search">
+                            <Search size={16} aria-hidden="true" />
+                            <input
+                              value={recipient}
+                              onChange={(event) => void search(event.target.value)}
+                              placeholder="Name or user ID"
+                              aria-labelledby="offer-recipient-label"
+                              autoComplete="off"
+                            />
+                            {recipient ? (
+                              <button className="offer-clear" type="button" aria-label="Clear search" onClick={clearRecipient}>
+                                <X size={16} aria-hidden="true" />
+                              </button>
+                            ) : null}
+                          </div>
+                          {hits.length > 0 ? (
+                            <div className="offer-results" role="listbox" aria-label="Recipient search results">
+                              {hits.map((hit) => (
+                                <button
+                                  className="offer-result"
+                                  type="button"
+                                  role="option"
+                                  aria-selected="false"
+                                  key={hit.userId}
+                                  onClick={() => chooseHit(hit)}
+                                >
+                                  <MemberIdentity hit={hit} fallback={memberHitDisplayName(hit)} />
+                                </button>
+                              ))}
+                            </div>
+                          ) : null}
+                        </>
+                      )}
+                    </div>
+                    <div className="offer-fields">
+                      <label className="offer-field">
+                        <span>Shares</span>
+                        <input
+                          className="offer-input"
+                          value={shares}
+                          onChange={(event) => setShares(event.target.value)}
+                          inputMode="numeric"
+                        />
+                      </label>
+                      <label className="offer-field">
+                        <span>Total price</span>
+                        <span className="offer-price">
+                          <input
+                            value={price}
+                            onChange={(event) => setPrice(event.target.value)}
+                            inputMode="numeric"
+                            aria-label="Total price"
+                          />
+                          {currencySuffix ? <span className="offer-price-suffix">{currencySuffix}</span> : null}
+                        </span>
+                      </label>
+                    </div>
+                    <p className="offer-note">
+                      <Info size={16} aria-hidden="true" />
+                      <span>Pending offers do not reserve shares.</span>
+                    </p>
+                    {message ? <p className="loss">{message}</p> : null}
+                    <div className="modal-actions">
+                      <button className="pill" type="submit">
+                        Offer shares
+                      </button>
+                      <AlertDialog.Cancel className="pill ghost">Cancel</AlertDialog.Cancel>
+                    </div>
+                  </form>
+                </>
+              )}
             </AlertDialog.Content>
           </AlertDialog.Portal>
         </AlertDialog.Root>
       ) : null}
-      {message && !open ? <p className="muted">{message}</p> : null}
+      {message && !open ? <p className="loss">{message}</p> : null}
     </div>
   );
 }

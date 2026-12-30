@@ -620,7 +620,7 @@ function registerGovernanceRoutes(app: FastifyInstance, deps: ServerDeps): void 
     const query = ((request.query as { q?: string }).q ?? "").trim();
     if (query.length < 2 || query.length > 40) throw new AppError("INVALID", "Enter at least two characters.", 422);
     governanceLooks.hit(`search:${session.userId}:${guildId}`);
-    return { members: searchGuildPeople(deps, guildId, query) };
+    return { members: await withFreshAvatars(deps, searchGuildPeople(deps, guildId, query)) };
   });
 }
 
@@ -640,9 +640,9 @@ async function lookupRecipient(deps: ServerDeps, guildId: string, userId: string
 }
 
 function searchGuildPeople(deps: ServerDeps, guildId: string, query: string) {
-  return deps.sqlite
+  const rows = deps.sqlite
     .prepare(
-      `SELECT m.user_id AS userId, u.username AS username, u.global_name AS globalName
+      `SELECT m.user_id AS userId, u.username AS username, u.global_name AS globalName, u.avatar AS avatar
        FROM universe_members m
        JOIN discord_users u ON u.user_id = m.user_id
        WHERE m.guild_id = ? AND (u.username LIKE ? ESCAPE '\\' OR u.global_name LIKE ? ESCAPE '\\' OR m.user_id = ?)
@@ -652,7 +652,14 @@ function searchGuildPeople(deps: ServerDeps, guildId: string, query: string) {
     userId: string;
     username: string | null;
     globalName: string | null;
+    avatar: string | null;
   }[];
+  return rows.map((row) => ({
+    userId: row.userId,
+    username: row.username,
+    globalName: row.globalName,
+    avatar: discordAvatarHash(row.avatar),
+  }));
 }
 
 function decodeLogo(value: string): Buffer {

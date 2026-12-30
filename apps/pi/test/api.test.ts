@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { companyDetailSchema } from "@corpbot/shared";
 import { afterEach, describe, expect, it } from "vitest";
 import { buildServer } from "../src/api/server.js";
+import { createServices } from "../src/domains/services.js";
 import { GUILD_A, GUILD_B, USER_A, USER_B, person, primeWork, tempApp } from "./helpers.js";
 
 const hash = createHash("sha256").update("session-token").digest("hex");
@@ -390,6 +391,47 @@ describe("pi api", () => {
     });
     expect(offered.statusCode).toBe(200);
     expect(app.services.companies.detail(GUILD_A, created.companyId, USER_A).pendingOffers).toHaveLength(1);
+    await server.close();
+  });
+
+  it("returns Discord avatars from member search", async () => {
+    const app = tempApp();
+    apps.push(app);
+    const governed = createServices(app.sqlite, { governanceEnabled: true });
+    primeWork(governed, GUILD_A, 9, 0);
+    governed.economy.work({ guildId: GUILD_A, person: person(USER_A, "ada"), idempotencyKey: "search-seed" });
+    const created = governed.companies.create({
+      guildId: GUILD_A,
+      founder: person(USER_A, "ada"),
+      name: "Search Co",
+      idempotencyKey: "search-co",
+    });
+    governed.universe.ensurePersonUnlocked(GUILD_A, USER_B, "ensign", "Ensign");
+    const avatar = "c1b2c3d4e5f6789012345678abcdef01";
+    app.sqlite.prepare("UPDATE discord_users SET avatar = ? WHERE user_id = ?").run(avatar, USER_B);
+    app.services.sessions.create({
+      tokenHash: hash,
+      userId: USER_A,
+      username: "ada",
+      globalName: "Ada",
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      guilds: [{ id: GUILD_A, name: "Alpha", icon: null, owner: false, permissions: "0" }],
+    });
+    const server = buildServer({
+      services: governed,
+      sqlite: app.sqlite,
+      internalToken: "pi-test-token",
+      resolveAdmin: async () => false,
+    });
+    const found = await server.inject({
+      method: "GET",
+      url: `/v1/guilds/${GUILD_A}/corporations/${created.companyId}/member-search?q=ens`,
+      headers: { authorization: "Bearer pi-test-token", "x-session-hash": hash },
+    });
+    expect(found.statusCode).toBe(200);
+    expect(found.json().members).toEqual([
+      expect.objectContaining({ userId: USER_B, username: "ensign", globalName: "Ensign", avatar }),
+    ]);
     await server.close();
   });
 });
