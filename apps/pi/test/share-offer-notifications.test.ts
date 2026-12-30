@@ -51,6 +51,8 @@ describe("share offer notifications", () => {
     expect(pending.title).toBe("Share offer");
     expect(pending.summary).toBe("1 share of Josh Corp for 20 CR.");
     expect(pending.details.find((detail) => detail.label === "Shares")?.display).toBe("1 share");
+    const pendingDm = renderNotificationDm(pending, { origin: "http://localhost:5173", guildName: "Alpha" });
+    expect(pendingDm.embeds[0]?.fields?.some((field) => field.name === "Expires")).toBe(true);
     gov.services.notifications.respond({
       guildId: GUILD_A,
       userId: USER_B,
@@ -86,6 +88,11 @@ describe("share offer notifications", () => {
     expect(JSON.stringify(rendered.components)).toContain("View on website");
     expect(JSON.stringify(rendered.components)).toContain(`/notifications/${notice!.id}`);
     expect(rendered.embeds[0]?.footer?.text).not.toContain("ref ");
+    const acceptedOffer = gov.services.notifications.get(GUILD_A, USER_B, pending.id, gov.now());
+    expect(acceptedOffer.outcome?.resolution).toBe("accepted");
+    const acceptedOfferDm = renderNotificationDm(acceptedOffer, { origin: "http://localhost:5173", guildName: "Alpha" });
+    expect(acceptedOfferDm.embeds[0]?.fields?.some((field) => field.name === "Expires")).toBe(false);
+    expect(acceptedOfferDm.embeds[0]?.fields?.map((field) => field.name)).toEqual(["Corporation", "Shares", "Price", "From"]);
   });
 
   it("describes declined, expired, and rescinded offers without claiming a transfer", () => {
@@ -124,6 +131,11 @@ describe("share offer notifications", () => {
       { name: "Shares offered", value: "2 shares", inline: true },
       { name: "Total price", value: "40 CR", inline: true },
     ]);
+    const declinedOffer = gov.services.notifications.get(GUILD_A, USER_B, offerNotice(gov, declined.offerId), gov.now());
+    expect(declinedOffer.outcome?.resolution).toBe("declined");
+    const declinedOfferDm = renderNotificationDm(declinedOffer, { origin: "http://localhost:5173", guildName: "Alpha" });
+    expect(declinedOfferDm.embeds[0]?.fields?.some((field) => field.name === "Expires")).toBe(false);
+    expect(declinedOfferDm.embeds[0]?.fields?.map((field) => field.name)).toEqual(["Corporation", "Shares", "Price", "From"]);
 
     const withdrawn = gov.services.governance.createShareOffer({
       guildId: GUILD_A,

@@ -30,6 +30,7 @@ export function renderNotificationDm(view: NotificationView, input: { origin: st
     .setFooter({ text: `${input.guildName} · ref ${view.id}` });
   if (description) embed.setDescription(description);
   for (const detail of view.details) {
+    if (omitResolvedShareOfferExpiry(view, detail.label)) continue;
     embed.addFields({ name: detail.label, value: fieldValue(detail), inline: false });
   }
   const row = new ActionRowBuilder<ButtonBuilder>();
@@ -89,6 +90,10 @@ function shareOfferOutcomeDescription(view: NotificationView): string {
 export function refersToNotification(body: { embeds?: APIEmbed[]; components?: OutboundDm["components"] }, notificationId: string): boolean {
   if (body.embeds?.some((embed) => embed.footer?.text?.includes(`ref ${notificationId}`))) return true;
   return containsId(body.components ?? [], notificationId);
+}
+
+function omitResolvedShareOfferExpiry(view: NotificationView, label: string): boolean {
+  return view.kind === "share_offer" && Boolean(view.outcome) && label === "Expires";
 }
 
 function fieldValue(detail: NotificationView["details"][number]): string {
