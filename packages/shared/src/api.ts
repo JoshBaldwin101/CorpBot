@@ -131,6 +131,7 @@ export const shareHoldingSchema = z.object({
   holderType: z.enum(["user", "company"]),
   holderId: z.string(),
   holderName: z.string(),
+  avatar: avatarHashSchema.default(null),
   shares: z.number().int().nonnegative(),
 });
 

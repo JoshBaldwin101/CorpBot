@@ -36,7 +36,7 @@ function fixture(kind: "ceo" | "visitor"): CompanyDetail {
         ]
       : [{ userId: "200000000000000002", name: "Ensign", joinedAt: "2026-01-01T00:00:00.000Z", avatar: null, wage: null }],
     pendingOffers: [],
-    holdings: [{ holderType: "user", holderId: ceo ? "200000000000000001" : "200000000000000002", holderName: ceo ? "Josh" : "Ensign", shares: 1000 }],
+    holdings: [{ holderType: "user", holderId: ceo ? "200000000000000001" : "200000000000000002", holderName: ceo ? "Josh" : "Ensign", avatar: null, shares: 1000 }],
     moneyUnit: "custom",
     currencySymbol: "$MH",
     succession: { inProgress: false, publicOutcome: null },

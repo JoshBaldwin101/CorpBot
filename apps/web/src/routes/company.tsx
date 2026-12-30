@@ -195,7 +195,6 @@ export function CompanyView({
           <ul className="member-list">
             {company.holdings.map((holding) => {
               const percent = ownershipPercent(holding.shares, company.issuedShares);
-              const member = holding.holderType === "user" ? company.members.find((item) => item.userId === holding.holderId) : undefined;
               return (
                 <li className="member-row" key={`${holding.holderType}:${holding.holderId}`}>
                   <div className="member-main">
@@ -204,7 +203,7 @@ export function CompanyView({
                         className="avatar"
                         src={discordAvatarUrl(
                           holding.holderId,
-                          member?.avatar ?? (holding.holderId === viewer.id ? viewer.avatar : null),
+                          holding.avatar ?? (holding.holderId === viewer.id ? viewer.avatar : null),
                         )}
                         label={holding.holderName}
                       />

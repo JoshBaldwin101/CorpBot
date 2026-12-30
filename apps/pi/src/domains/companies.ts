@@ -545,14 +545,18 @@ export function createCompanies(sqlite: SqliteDatabase, universe: UniverseDomain
       .all(guildId, companyId) as { user_id: string; joined_at: string; wage: number; avatar: string | null }[];
     const holdings = sqlite
       .prepare(
-        `SELECT holder_type, holder_user_id, holder_company_id, shares
-         FROM share_holdings WHERE guild_id = ? AND company_id = ? AND shares > 0 ORDER BY shares DESC`,
+        `SELECT h.holder_type, h.holder_user_id, h.holder_company_id, h.shares, u.avatar
+         FROM share_holdings h
+         LEFT JOIN discord_users u ON u.user_id = h.holder_user_id
+         WHERE h.guild_id = ? AND h.company_id = ? AND h.shares > 0
+         ORDER BY h.shares DESC`,
       )
       .all(guildId, companyId) as {
       holder_type: "user" | "company";
       holder_user_id: string | null;
       holder_company_id: string | null;
       shares: number;
+      avatar: string | null;
     }[];
     const issued = sqlite
       .prepare("SELECT issued FROM company_share_classes WHERE guild_id = ? AND company_id = ? AND class_name = 'common'")
@@ -605,6 +609,7 @@ export function createCompanies(sqlite: SqliteDatabase, universe: UniverseDomain
         holderId: holding.holder_user_id ?? holding.holder_company_id ?? "",
         holderName:
           holding.holder_type === "user" ? label(holding.holder_user_id ?? "") : companyName(guildId, holding.holder_company_id ?? ""),
+        avatar: holding.holder_type === "user" ? discordAvatarHash(holding.avatar) : null,
         shares: holding.shares,
       })),
     };

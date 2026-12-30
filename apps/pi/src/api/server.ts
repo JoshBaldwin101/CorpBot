@@ -325,21 +325,9 @@ function registerCompanyRoutes(app: FastifyInstance, deps: ServerDeps, prefix: "
     if (await refreshNicknames(deps, guildId, namedUserIds(detail))) {
       detail = deps.services.companies.detail(guildId, companyId, session.userId);
     }
-    const pendingOffers = await withFreshAvatars(
-      deps,
-      detail.pendingOffers.map((offer) => ({ ...offer, userId: offer.recipientUserId })),
-    );
+    const fresh = await withFreshCompanyAvatars(deps, detail);
     return {
-      ...detail,
-      members: await withFreshAvatars(deps, detail.members),
-      pendingOffers: pendingOffers.map((offer) => ({
-        id: offer.id,
-        recipientUserId: offer.recipientUserId,
-        name: offer.name,
-        avatar: offer.avatar,
-        wage: offer.wage,
-        expiresAt: offer.expiresAt,
-      })),
+      ...fresh,
       moneyUnit: overview.moneyUnit,
       currencySymbol: overview.currencySymbol,
       capabilities: { governance: deps.services.governanceGate.capabilities() },
@@ -487,6 +475,33 @@ async function withFreshAvatars<T extends { userId: string; avatar: string | nul
   if (found.length === 0) return members;
   const hashes = new Map(found.map((user) => [user.userId, discordAvatarHash(user.avatar)]));
   return members.map((member) => (hashes.has(member.userId) ? { ...member, avatar: hashes.get(member.userId) ?? null } : member));
+}
+
+async function withFreshCompanyAvatars<
+  T extends {
+    members: { userId: string; avatar: string | null }[];
+    pendingOffers: { recipientUserId: string; avatar: string | null }[];
+    holdings: { holderType: string; holderId: string; avatar: string | null }[];
+  },
+>(deps: ServerDeps, detail: T): Promise<T> {
+  const refreshed = await withFreshAvatars(deps, [
+    ...detail.members,
+    ...detail.pendingOffers.map((offer) => ({ userId: offer.recipientUserId, avatar: offer.avatar })),
+    ...detail.holdings
+      .filter((holding) => holding.holderType === "user")
+      .map((holding) => ({ userId: holding.holderId, avatar: holding.avatar })),
+  ]);
+  const hashes = new Map(refreshed.map((person) => [person.userId, person.avatar]));
+  return {
+    ...detail,
+    members: detail.members.map((member) => (hashes.has(member.userId) ? { ...member, avatar: hashes.get(member.userId) ?? null } : member)),
+    pendingOffers: detail.pendingOffers.map((offer) =>
+      hashes.has(offer.recipientUserId) ? { ...offer, avatar: hashes.get(offer.recipientUserId) ?? null } : offer,
+    ),
+    holdings: detail.holdings.map((holding) =>
+      holding.holderType === "user" && hashes.has(holding.holderId) ? { ...holding, avatar: hashes.get(holding.holderId) ?? null } : holding,
+    ),
+  };
 }
 
 const governanceLooks = createRateLimit();

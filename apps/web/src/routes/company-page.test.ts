@@ -33,9 +33,9 @@ const company = {
   ],
   pendingOffers: [],
   holdings: [
-    { holderType: "user", holderId: "200000000000000001", holderName: "Ada", shares: 700 },
-    { holderType: "user", holderId: "200000000000000002", holderName: "Bea", shares: 200 },
-    { holderType: "company", holderId: "c0123456789abcdef01234568", holderName: "Westwind", shares: 100 },
+    { holderType: "user", holderId: "200000000000000001", holderName: "Ada", avatar: null, shares: 700 },
+    { holderType: "user", holderId: "200000000000000002", holderName: "Bea", avatar: "c1b2c3d4e5f6789012345678abcdef01", shares: 200 },
+    { holderType: "company", holderId: "c0123456789abcdef01234568", holderName: "Westwind", avatar: null, shares: 100 },
   ],
   moneyUnit: "custom",
   currencySymbol: "CR",
@@ -87,6 +87,20 @@ describe("corporation page", () => {
     expect(html).toContain("700 shares");
     expect(html).toContain("200 shares");
     expect(html).toContain("100 shares");
+    expect(html).toContain("https://cdn.discordapp.com/avatars/200000000000000002/c1b2c3d4e5f6789012345678abcdef01.png?size=128");
+  });
+
+  it("still lists shareholders when an older payload omits avatars", () => {
+    getState.loading = false;
+    getState.data = {
+      ...company,
+      holdings: company.holdings.map(({ avatar: _avatar, ...holding }) => holding),
+    };
+    getState.error = undefined;
+    getState.status = undefined;
+    const html = renderToStaticMarkup(createElement(CompanyPage));
+    expect(html).toContain("Bea");
+    expect(html).toContain("Westwind");
   });
 
   it("shows the profile layout for the chief executive", () => {

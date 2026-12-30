@@ -126,6 +126,127 @@ describe("pi api", () => {
     await server.close();
   });
 
+  it("keeps a fired shareholder's Discord avatar on the holdings list", async () => {
+    const app = tempApp();
+    apps.push(app);
+    primeWork(app.services, GUILD_A, 9, 0);
+    const created = app.services.companies.create({
+      guildId: GUILD_A,
+      founder: person(USER_A, "ada"),
+      name: "Atreides",
+      idempotencyKey: "atreides-fired-shareholder",
+    });
+    app.services.companies.join({ guildId: GUILD_A, person: person(USER_B, "ensign"), company: "Atreides", idempotencyKey: "join-ensign" });
+    const shareClass = app.sqlite
+      .prepare("SELECT id FROM company_share_classes WHERE guild_id = ? AND company_id = ?")
+      .get(GUILD_A, created.companyId) as { id: string };
+    app.sqlite
+      .prepare("UPDATE share_holdings SET shares = 998 WHERE guild_id = ? AND company_id = ? AND holder_user_id = ?")
+      .run(GUILD_A, created.companyId, USER_A);
+    app.sqlite
+      .prepare(
+        `INSERT INTO share_holdings (
+          guild_id, id, company_id, share_class_id, holder_type, holder_user_id, holder_company_id, shares
+        ) VALUES (?, 'h-ensign', ?, ?, 'user', ?, NULL, 2)`,
+      )
+      .run(GUILD_A, created.companyId, shareClass.id, USER_B);
+    const avatar = "c1b2c3d4e5f6789012345678abcdef01";
+    app.sqlite.prepare("UPDATE discord_users SET avatar = ? WHERE user_id = ?").run(avatar, USER_B);
+    app.services.companies.fire({ guildId: GUILD_A, actorUserId: USER_A, companyId: created.companyId, userId: USER_B });
+    app.services.sessions.create({
+      tokenHash: hash,
+      userId: USER_A,
+      username: "ada",
+      globalName: "Ada",
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      guilds: [{ id: GUILD_A, name: "Alpha", icon: null, owner: false, permissions: "0" }],
+    });
+    const server = buildServer({
+      services: app.services,
+      sqlite: app.sqlite,
+      internalToken: "pi-test-token",
+      resolveAdmin: async () => false,
+    });
+    const response = await server.inject({
+      method: "GET",
+      url: `/v1/guilds/${GUILD_A}/corporations/${created.companyId}`,
+      headers: { authorization: "Bearer pi-test-token", "x-session-hash": hash },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(companyDetailSchema.safeParse(response.json()).success).toBe(true);
+    expect(response.json().members.map((member: { userId: string }) => member.userId)).toEqual([USER_A]);
+    expect(response.json().holdings).toEqual(
+      expect.arrayContaining([expect.objectContaining({ holderType: "user", holderId: USER_B, avatar, shares: 2 })]),
+    );
+    await server.close();
+  });
+
+  it("fills a shareholder avatar from Discord after they are no longer a member", async () => {
+    const app = tempApp();
+    apps.push(app);
+    primeWork(app.services, GUILD_A, 9, 0);
+    const created = app.services.companies.create({
+      guildId: GUILD_A,
+      founder: person(USER_A, "ada"),
+      name: "Atreides",
+      idempotencyKey: "atreides-shareholder-avatar",
+    });
+    app.services.companies.join({ guildId: GUILD_A, person: person(USER_B, "ensign"), company: "Atreides", idempotencyKey: "join-ensign-lookup" });
+    const shareClass = app.sqlite
+      .prepare("SELECT id FROM company_share_classes WHERE guild_id = ? AND company_id = ?")
+      .get(GUILD_A, created.companyId) as { id: string };
+    app.sqlite
+      .prepare("UPDATE share_holdings SET shares = 998 WHERE guild_id = ? AND company_id = ? AND holder_user_id = ?")
+      .run(GUILD_A, created.companyId, USER_A);
+    app.sqlite
+      .prepare(
+        `INSERT INTO share_holdings (
+          guild_id, id, company_id, share_class_id, holder_type, holder_user_id, holder_company_id, shares
+        ) VALUES (?, 'h-ensign-lookup', ?, ?, 'user', ?, NULL, 2)`,
+      )
+      .run(GUILD_A, created.companyId, shareClass.id, USER_B);
+    app.sqlite.prepare("UPDATE discord_users SET avatar = NULL WHERE user_id = ?").run(USER_A);
+    app.sqlite.prepare("UPDATE discord_users SET avatar = NULL WHERE user_id = ?").run(USER_B);
+    app.services.companies.fire({ guildId: GUILD_A, actorUserId: USER_A, companyId: created.companyId, userId: USER_B });
+    app.services.sessions.create({
+      tokenHash: hash,
+      userId: USER_A,
+      username: "ada",
+      globalName: "Ada",
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      guilds: [{ id: GUILD_A, name: "Alpha", icon: null, owner: false, permissions: "0" }],
+    });
+    const avatar = "c1b2c3d4e5f6789012345678abcdef01";
+    const lookedUp: string[][] = [];
+    const server = buildServer({
+      services: app.services,
+      sqlite: app.sqlite,
+      internalToken: "pi-test-token",
+      resolveAdmin: async () => false,
+      lookupUsers: async (userIds) => {
+        lookedUp.push(userIds);
+        return userIds.map((userId) => ({
+          userId,
+          username: userId === USER_B ? "ensign" : "ada",
+          globalName: userId === USER_B ? "Ensign" : "Ada",
+          avatar: userId === USER_B ? avatar : null,
+        }));
+      },
+    });
+    const response = await server.inject({
+      method: "GET",
+      url: `/v1/guilds/${GUILD_A}/corporations/${created.companyId}`,
+      headers: { authorization: "Bearer pi-test-token", "x-session-hash": hash },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(lookedUp).toHaveLength(1);
+    expect(lookedUp[0]).toEqual(expect.arrayContaining([USER_A, USER_B]));
+    expect(response.json().holdings).toEqual(
+      expect.arrayContaining([expect.objectContaining({ holderType: "user", holderId: USER_B, avatar, shares: 2 })]),
+    );
+    await server.close();
+  });
+
   it("records a member with no custom Discord picture and does not look them up again", async () => {
     const app = tempApp();
     apps.push(app);
