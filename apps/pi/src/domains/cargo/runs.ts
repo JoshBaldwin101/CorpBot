@@ -7,6 +7,7 @@ import {
   attendanceRow,
   evaluateChecks,
   holdsPayment,
+  hasCargoReviewerAccess,
   isClosedState,
   isOverdue,
   jsonSafe,
@@ -35,6 +36,7 @@ import { closeEvidenceRequests, openRequest, photosForRequest, replyToEvidenceRe
 import { closeFindings, listFindings, raiseFinding, recheckAutomaticFindings } from "./findings.js";
 import { ackKey, cargoHash } from "./hash.js";
 import { enqueueCargoPost } from "../../cargo/outbox.js";
+import { cargoVoyageUrl, defaultPublicWebOrigin } from "../../cargo/voyage-url.js";
 import type { CargoSettingsDomain } from "./settings.js";
 
 export type RunRow = {
@@ -127,6 +129,7 @@ export function createCargoRuns(
   clock: () => Date,
   hooks?: AttendanceHooks,
   notifications?: { create: (input: import("../../notifications/service.js").CreateNotification) => unknown },
+  publicWebOrigin = defaultPublicWebOrigin(),
 ) {
   function breakdownView(json: string | null): Record<string, string> | null {
     if (!json) return null;
@@ -142,7 +145,7 @@ export function createCargoRuns(
     const submitted = load(guildId, runId);
     enqueueCargoPost(sqlite, guildId, runId, "forum", {
       channelId: forumId,
-      content: `Cargo run #${submitted.number} submitted. ${submitted.from_port_name} to ${submitted.to_port_name}. /app/${guildId}/cargo/${runId}`,
+      content: `Cargo run #${submitted.number} submitted. ${submitted.from_port_name} to ${submitted.to_port_name}. ${cargoVoyageUrl(publicWebOrigin, guildId, runId)}`,
       runId,
     });
   }
@@ -1269,14 +1272,16 @@ export function createCargoRuns(
       });
       return visible.map((row) => {
         if (scope === "mine" || row.owner_user_id === actor.userId) return playerView(row);
-        if (scope === "history" && actor.capabilities !== "unavailable" && actor.capabilities !== "absent" && !actor.capabilities.reviewer) return adminClosedView(row);
+        if (scope === "history" && actor.capabilities !== "unavailable" && actor.capabilities !== "absent" && !hasCargoReviewerAccess(actor.capabilities)) return adminClosedView(row);
         return reviewerView(row);
       });
     },
     getForViewer(guildId: string, runId: string, actor: Actor, reviewer: boolean) {
       const row = load(guildId, runId);
       if (row.owner_user_id === actor.userId) return { view: "player" as const, run: playerView(row) };
-      if (reviewer) return { view: "reviewer" as const, run: reviewerView(row) };
+      if (reviewer || (actor.capabilities !== "unavailable" && actor.capabilities !== "absent" && hasCargoReviewerAccess(actor.capabilities))) {
+        return { view: "reviewer" as const, run: reviewerView(row) };
+      }
       const admin = actor.capabilities !== "unavailable" && actor.capabilities !== "absent" && (actor.capabilities.owner || actor.capabilities.administrator);
       if (admin && isClosedState(row.state)) return { view: "admin" as const, run: adminClosedView(row) };
       throw new AppError("FORBIDDEN", "A cargo reviewer has to do that.", 403);

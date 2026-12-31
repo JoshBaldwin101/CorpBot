@@ -119,7 +119,7 @@ export function ServerMenu({ guilds, currentId, canAdd }: { guilds: GuildSummary
                   <Avatar className="server-icon" src={discordGuildIconUrl(guild.id, guild.icon)} label={guild.name} />
                   <span className="truncate">{guild.name}</span>
                 </DropdownMenu.Item>
-                {guild.canManage ? (
+                {guild.canEditSettings ? (
                   <DropdownMenu.Item
                     className="menu-cog"
                     aria-label={`Settings for ${guild.name}`}

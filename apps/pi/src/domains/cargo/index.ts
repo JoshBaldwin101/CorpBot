@@ -26,7 +26,7 @@ export function createCargo(
     register: (kind: string, handler: { actions: () => []; outcomeLabel: (resolution: string) => string }) => void;
   },
   clock: () => Date = () => new Date(),
-  options: { fetchImpl?: typeof fetch; directory?: VoiceDirectory | null } = {},
+  options: { fetchImpl?: typeof fetch; directory?: VoiceDirectory | null; publicWebOrigin?: string } = {},
 ) {
   let privateStore: PrivateStore | null = null;
   let attendanceDomain: AttendanceDomain | null = null;
@@ -55,7 +55,7 @@ export function createCargo(
     streamerChanged: (guildId, runId, previous) => hookBox.current?.streamerChanged(guildId, runId, previous),
     liveStatus: (guildId, runId) => hookBox.current?.liveStatus(guildId, runId),
     validateCalculator: (guildId, runId) => hookBox.validateCalculator?.(guildId, runId) ?? Promise.resolve(null),
-  }, notifications);
+  }, notifications, options.publicWebOrigin);
   const tracker = createAttendanceTracker(runs, settings, attendanceProxy, clock, options.directory ?? null);
   hookBox.current = tracker;
   const review = createCargoReview(sqlite, universe, runs, attendanceProxy, notifications);
@@ -218,9 +218,9 @@ export function createCargo(
     me(guildId: string, actor: Actor) {
       const settingsRow = settings.get(guildId);
       const flags = typeof actor.capabilities === "object" ? actor.capabilities : null;
-      const counts = flags?.reviewer ? runs.counts(guildId, actor) : { review: 0, flagged: 0 };
+      const counts = flags && (flags.reviewer || flags.owner || flags.administrator) ? runs.counts(guildId, actor) : { review: 0, flagged: 0 };
       return {
-        capabilities: flags,
+        capabilities: flags ? { ...flags, reviewer: flags.reviewer || flags.owner || flags.administrator } : flags,
         unavailable: actor.capabilities === "unavailable",
         cargoVisible: runs.visible(guildId, actor.userId),
         moduleEnabled: settingsRow.enabled,

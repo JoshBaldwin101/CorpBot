@@ -1,4 +1,4 @@
-import { SlashCommandBuilder, type SlashCommandStringOption } from "discord.js";
+import { PermissionFlagsBits, SlashCommandBuilder, type SlashCommandStringOption } from "discord.js";
 
 function corporationOption(option: SlashCommandStringOption): SlashCommandStringOption {
   return option.setName("corporation").setDescription("Corporation name").setRequired(true).setAutocomplete(true);
@@ -77,5 +77,9 @@ export const commandDefinitions = [
     )
     .addStringOption((option) => option.setName("memo").setDescription("Note stored with the payment").setRequired(false).setMaxLength(300)),
   corporation,
-  new SlashCommandBuilder().setName("setup").setDescription("Open this server's CorpBot settings.").setDMPermission(false),
+  new SlashCommandBuilder()
+    .setName("setup")
+    .setDescription("Open this server's CorpBot settings.")
+    .setDMPermission(false)
+    .setDefaultMemberPermissions(PermissionFlagsBits.Administrator),
 ].map((builder) => builder.toJSON());

@@ -27,7 +27,6 @@ import { SELF_EMPLOYMENT_NAME, SELF_EMPLOYMENT_VALUE } from "../domains/economy.
 import { PAY_FROM_WALLET_NAME, PAY_FROM_WALLET_VALUE } from "../domains/payments.js";
 
 const ADMINISTRATOR = 0x8n;
-const MANAGE_GUILD = 0x20n;
 
 export function createDiscordAdminChecker(token: string) {
   const rest = new REST({ version: "10" }).setToken(token);
@@ -42,7 +41,7 @@ export function createDiscordAdminChecker(token: string) {
       for (const role of guild.roles) {
         if (role.id === guildId || member.roles.includes(role.id)) permissions |= BigInt(role.permissions);
       }
-      return (permissions & ADMINISTRATOR) === ADMINISTRATOR || (permissions & MANAGE_GUILD) === MANAGE_GUILD;
+      return (permissions & ADMINISTRATOR) === ADMINISTRATOR;
     } catch {
       return false;
     }
@@ -231,6 +230,8 @@ export function wireBot(
       user: personFromAuthor(message.author.id, message.author.username, message.author.globalName, message.author.bot),
       idempotencyKey: `msg:${message.id}`,
       origin,
+      guildOwnerId: message.guild?.ownerId ?? null,
+      memberPermissions: message.member?.permissions.bitfield ?? null,
     });
     noteServerNickname(services, message.guild?.id ?? null, message.author.id, message.member);
     const mentionedMember = invocation.targetUserId ? message.mentions.members?.get(invocation.targetUserId) : undefined;
@@ -374,6 +375,8 @@ async function replyToSlash(
     },
     idempotencyKey: `ix:${interaction.id}`,
     origin,
+    guildOwnerId: interaction.guild?.ownerId ?? null,
+    memberPermissions: interaction.memberPermissions?.bitfield ?? null,
   });
   if (reply.queuedNotification) onNotificationQueued?.();
   await interaction.reply({

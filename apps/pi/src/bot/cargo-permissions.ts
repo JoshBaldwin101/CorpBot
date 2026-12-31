@@ -27,7 +27,10 @@ export function createCargoPermissionChecker(token: string) {
         owner: guild.owner_id === userId,
         administrator: (permissions & ADMINISTRATOR) === ADMINISTRATOR,
         manageGuild: (permissions & MANAGE_GUILD) === MANAGE_GUILD,
-        reviewer: Boolean(reviewerRoleId && member.roles.includes(reviewerRoleId)),
+        reviewer:
+          guild.owner_id === userId ||
+          (permissions & ADMINISTRATOR) === ADMINISTRATOR ||
+          Boolean(reviewerRoleId && member.roles.includes(reviewerRoleId)),
       };
     } catch (error) {
       const code = typeof error === "object" && error && "code" in error ? Number(error.code) : 0;

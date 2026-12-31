@@ -190,7 +190,10 @@ export async function createCargoAppHarness(options: { openai?: boolean; reading
       services,
       sqlite,
       internalToken: TOKEN,
-      resolveAdmin: async () => true,
+      resolveAdmin: async (guildId, userId) => {
+        const caps = roles.get(`${guildId}:${userId}`);
+        return Boolean(caps?.owner || caps?.administrator);
+      },
       resolveCargoCapabilities: async (guildId, userId) =>
         roles.get(`${guildId}:${userId}`) ?? { owner: false, administrator: false, manageGuild: false, reviewer: false },
       listCargoMembers: async () => [

@@ -277,7 +277,7 @@ export function Settings() {
   );
   usePageFault(settingsFailed, state.reload);
   if (!isGuildId(guildId)) return null;
-  if (state.status === 403) return <StateMessage title="An admin has to change the wage.">Manage Server is the office that edits this.</StateMessage>;
+  if (state.status === 403) return <StateMessage title="The server owner or an Administrator has to change settings.">Ask someone with that Discord permission.</StateMessage>;
   if (state.loading && !state.data) return <div className="skeleton" />;
   if (state.error || !state.data || !settingsResponseSchema.safeParse(state.data).success) {
     return null;

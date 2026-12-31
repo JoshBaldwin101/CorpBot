@@ -82,6 +82,7 @@ export { CASH_MOVEMENTS, MAX_SERIES_POINTS, boundStepPoints, cashMovementKey, ca
 export type { CashMovementKey } from "./breakdown.js";
 export {
   BOT_INVITE_PERMISSIONS,
+  canEditGuildSettings,
   canManageGuild,
   discordAvatarHash,
   discordAvatarUrl,
@@ -171,6 +172,7 @@ export {
   evidenceCategorySchema,
   findingHoldsPayment,
   findingStatusSchema,
+  hasCargoReviewerAccess,
   holdsPayment,
   isClosedState,
   isOverdue,

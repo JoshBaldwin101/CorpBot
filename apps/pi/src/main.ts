@@ -31,7 +31,7 @@ try {
   console.error(error instanceof Error ? error.message : error);
   process.exit(1);
 }
-const services = createServices(sqlite, { governanceEnabled: process.env.GOVERNANCE_ENABLED === "true" });
+const services = createServices(sqlite, { governanceEnabled: process.env.GOVERNANCE_ENABLED === "true", cargo: { publicWebOrigin: config.publicWebOrigin } });
 const live: {
   botReady: boolean;
   shuttingDown: boolean;

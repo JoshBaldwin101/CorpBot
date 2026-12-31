@@ -1,4 +1,4 @@
-import { evidenceCategorySchema, isClosedState } from "@corpbot/shared";
+import { evidenceCategorySchema, hasCargoReviewerAccess, isClosedState } from "@corpbot/shared";
 import { existsSync } from "node:fs";
 import type { SqliteDatabase } from "../../db/connection.js";
 import { withImmediate } from "../../db/tx.js";
@@ -79,7 +79,7 @@ export function createCargoEvidence(sqlite: SqliteDatabase, runs: CargoRunsDomai
       if (owner) throw new AppError("FORBIDDEN", "You cannot review your own voyage.", 403);
       if (actor.capabilities === "unavailable") throw new AppError("UNAVAILABLE", "CorpBot can't reach Discord right now.", 503);
       if (actor.capabilities === "absent") throw new AppError("FORBIDDEN", "You are not in this server.", 403);
-      if (!actor.capabilities.reviewer) throw new AppError("FORBIDDEN", "A cargo reviewer has to do that.", 403);
+      if (!hasCargoReviewerAccess(actor.capabilities)) throw new AppError("FORBIDDEN", "A cargo reviewer has to do that.", 403);
       if (isClosedState(row.state)) throw new AppError("INVALID", "That voyage is closed.", 422);
       if (input.findingId) {
         const finding = sqlite.prepare("SELECT id FROM cargo_findings WHERE guild_id = ? AND run_id = ? AND id = ?").get(guildId, runId, input.findingId);
@@ -324,7 +324,7 @@ export function createCargoEvidence(sqlite: SqliteDatabase, runs: CargoRunsDomai
       } else if (
         actor.capabilities !== "unavailable" &&
         actor.capabilities !== "absent" &&
-        !actor.capabilities.reviewer &&
+        !hasCargoReviewerAccess(actor.capabilities) &&
         (evidence.reviewer_only === 1 || !isClosedState(row.state))
       ) {
         throw new AppError("FORBIDDEN", "A cargo reviewer has to do that.", 403);

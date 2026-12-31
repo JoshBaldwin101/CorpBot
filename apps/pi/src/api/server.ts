@@ -848,7 +848,7 @@ function requireSession(deps: ServerDeps, header: string | string[] | undefined)
 
 async function assertAdmin(deps: ServerDeps, userId: string, guildId: string): Promise<void> {
   const allowed = await deps.resolveAdmin(guildId, userId);
-  if (!allowed) throw new AppError("FORBIDDEN", "A server admin has to do that.", 403);
+  if (!allowed) throw new AppError("FORBIDDEN", "The server owner or an Administrator has to do that.", 403);
 }
 
 function guildParam(params: unknown): string {

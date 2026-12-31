@@ -2,6 +2,7 @@ import {
   CARGO_RULE_BY_ID,
   formatMoney,
   formatSignedMoney,
+  hasCargoReviewerAccess,
   moneyUnitFor,
   requiredPhotoCategories,
   type CargoMe,
@@ -15,7 +16,14 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { SearchSelect } from "../components/cargo/SearchSelect";
 import { Brand, Modal } from "../components/ui";
 import { apiDelete, apiGet, apiSend, apiUpload, useGet } from "../lib/api";
-import { cargoRequestId, parseCargoNumber } from "../lib/cargo-action";
+import { cargoRequestId } from "../lib/cargo-action";
+import {
+  applyCorrectionRefresh,
+  buildCorrectionPayload,
+  correctionFormsEqual,
+  initialCorrectionState,
+  type CorrectionFormState,
+} from "../lib/cargo-correction";
 import { buildDraftPayload, initialDraftState, nextSubmitEditVersion, previewEstimate } from "../lib/cargo-draft";
 import { confirmedConsent } from "../lib/cargo-consent";
 import { runBoundedUploads } from "../lib/cargo-upload";
@@ -122,7 +130,7 @@ export function CargoHome({ start = false }: { start?: boolean }) {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const me = useGet<CargoMe>(isGuildId(guildId) ? `/api/guilds/${guildId}/cargo/me` : null);
-  const reviewer = Boolean(me.data?.capabilities?.reviewer);
+  const reviewer = hasCargoReviewerAccess(me.data?.capabilities);
   const admin = Boolean(me.data?.capabilities?.owner || me.data?.capabilities?.administrator);
   const requested = params.get("scope");
   const tab = requested === "review" || requested === "flagged" || requested === "history" ? requested : "mine";
@@ -1093,23 +1101,42 @@ function CargoImage({
   );
 }
 
+const DASHBOARD_PHOTO_MAX_BYTES = 25 * 1024 * 1024;
+const DASHBOARD_PHOTO_MAX_PIXELS = 40_000_000;
+const DASHBOARD_UPLOAD_MAX_BYTES = 4_100_000;
+
 async function shrinkIfNeeded(file: File): Promise<Blob> {
-  if (file.size <= 4_000_000) return file;
-  const bitmap = await createImageBitmap(file);
-  let scale = 1;
-  let quality = 0.92;
-  for (let attempt = 0; attempt < 12; attempt += 1) {
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-    const context = canvas.getContext("2d");
-    context?.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", quality));
-    if (blob && blob.size <= 4_000_000) return blob;
-    if (quality > 0.6) quality -= 0.08;
-    else scale *= 0.85;
+  if (file.size > DASHBOARD_PHOTO_MAX_BYTES) {
+    throw new Error("That photo is too large to process. Keep it under 25 MB.");
   }
-  return file;
+  if (file.size <= 4_000_000) return file;
+  let bitmap: ImageBitmap;
+  try {
+    bitmap = await createImageBitmap(file);
+  } catch {
+    throw new Error("That photo could not be resized in the browser. Send a PNG or JPEG, or upload a smaller HEIC.");
+  }
+  try {
+    if (bitmap.width * bitmap.height > DASHBOARD_PHOTO_MAX_PIXELS) {
+      throw new Error("That photo is too large to process. Keep it under 40 megapixels.");
+    }
+    let scale = 1;
+    let quality = 0.92;
+    for (let attempt = 0; attempt < 12; attempt += 1) {
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+      const context = canvas.getContext("2d");
+      context?.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", quality));
+      if (blob && blob.size <= 4_000_000) return blob;
+      if (quality > 0.6) quality -= 0.08;
+      else scale *= 0.85;
+    }
+    throw new Error("That photo is too large to upload from the Dashboard. Try a smaller copy.");
+  } finally {
+    bitmap.close();
+  }
 }
 
 function PhotoAdder({
@@ -1147,6 +1174,7 @@ function PhotoAdder({
       2,
       async (file, requestId) => {
         const body = await shrinkIfNeeded(file);
+        if (body.size > DASHBOARD_UPLOAD_MAX_BYTES) throw new Error("That photo is too large to upload from the Dashboard. Try a smaller copy.");
         const gauge = category === "cargo_amount" && cargoType ? `&cargoType=${cargoType}` : "";
         await apiUpload(`/api/guilds/${guildId}/cargo/runs/${runId}/evidence?category=${category}&requestId=${requestId}${gauge}${body === file ? "" : "&resized=1"}`, body);
       },
@@ -1557,12 +1585,14 @@ function ReviewerTools({
   calculatorReady: boolean;
   onDone: () => void;
 }) {
-  const [reason, setReason] = useState("");
-  const [travelled, setTravelled] = useState(run.travelledMetres != null ? String(run.travelledMetres / 1000) : "");
-  const [direct, setDirect] = useState(run.directMetres != null ? String(run.directMetres / 1000) : "");
-  const [speed, setSpeed] = useState(run.maxSpeedHundredths != null ? String(run.maxSpeedHundredths / 100) : "");
-  const [outcome, setOutcome] = useState(run.outcome ?? "delivered");
-  const [departure, setDeparture] = useState(run.departure);
+  const [findingReasons, setFindingReasons] = useState<Record<string, string>>({});
+  const [distanceBonusReason, setDistanceBonusReason] = useState("");
+  const [denyReason, setDenyReason] = useState("");
+  const [lossReason, setLossReason] = useState("");
+  const [closeReason, setCloseReason] = useState("");
+  const correctionBaseline = useRef(initialCorrectionState(run));
+  const [correction, setCorrection] = useState<CorrectionFormState>(correctionBaseline.current);
+  const [correctionError, setCorrectionError] = useState<string | null>(null);
   const [question, setQuestion] = useState("");
   const [clarify, setClarify] = useState("");
   const [noteText, setNoteText] = useState("");
@@ -1570,8 +1600,15 @@ function ReviewerTools({
   useEffect(() => {
     if (calculatorReady) approval.markImageReady();
   }, [calculatorReady, approval.markImageReady]);
+  useEffect(() => {
+    const incoming = initialCorrectionState(run);
+    setCorrection((current) => {
+      const dirty = !correctionFormsEqual(current, correctionBaseline.current);
+      if (!dirty) correctionBaseline.current = incoming;
+      return applyCorrectionRefresh(current, incoming, dirty);
+    });
+  }, [run]);
   const [how, setHow] = useState("");
-  const [delivered, setDelivered] = useState<Record<string, string>>(Object.fromEntries(run.lines.map((line) => [line.type, line.delivered != null ? String(line.delivered) : ""])));
   const attendance = useGet<{
     summary: { row: { text: string } };
     intervals: Array<{ id: string; kind: string; status: string; channel_name: string | null; started_at: string; ended_at: string | null }>;
@@ -1613,24 +1650,27 @@ function ReviewerTools({
       {openFindings.length > 0 && !closed ? (
         <details className="cargo-section" open>
           <summary>Findings</summary>
-          <label className="cargo-field">
-            <span>Reason</span>
-            <input value={reason} onChange={(event) => setReason(event.target.value)} />
-          </label>
           {openFindings.map((finding) => (
             <div className="cargo-kv" key={finding.id}>
               <span>
                 {finding.playerMessage || CARGO_RULE_BY_ID.get(finding.ruleId)?.label || finding.ruleId}
               </span>
+              <label className="cargo-field">
+                <span>Reason</span>
+                <input
+                  value={findingReasons[finding.id] ?? ""}
+                  onChange={(event) => setFindingReasons((current) => ({ ...current, [finding.id]: event.target.value }))}
+                />
+              </label>
               <span className="cargo-actions">
-                <button className="pill ghost" type="button" onClick={() => void apiSend(`/api/guilds/${guildId}/cargo/runs/${run.id}/findings/${finding.id}/confirm`, "POST", { requestId: cargoRequestId(), expectedVersion: run.version, reason }).then(() => onDone())}>
+                <button className="pill ghost" type="button" onClick={() => void apiSend(`/api/guilds/${guildId}/cargo/runs/${run.id}/findings/${finding.id}/confirm`, "POST", { requestId: cargoRequestId(), expectedVersion: run.version, reason: findingReasons[finding.id] ?? "" }).then(() => onDone())}>
                   Confirm
                 </button>
-                <button className="pill ghost" type="button" onClick={() => void apiSend(`/api/guilds/${guildId}/cargo/runs/${run.id}/findings/${finding.id}/dismiss`, "POST", { requestId: cargoRequestId(), expectedVersion: run.version, reason }).then(() => onDone())}>
+                <button className="pill ghost" type="button" onClick={() => void apiSend(`/api/guilds/${guildId}/cargo/runs/${run.id}/findings/${finding.id}/dismiss`, "POST", { requestId: cargoRequestId(), expectedVersion: run.version, reason: findingReasons[finding.id] ?? "" }).then(() => onDone())}>
                   Dismiss
                 </button>
                 {finding.class === "discretionary" ? (
-                  <button className="pill ghost" type="button" onClick={() => void apiSend(`/api/guilds/${guildId}/cargo/runs/${run.id}/findings/${finding.id}/except`, "POST", { requestId: cargoRequestId(), expectedVersion: run.version, reason }).then(() => onDone())}>
+                  <button className="pill ghost" type="button" onClick={() => void apiSend(`/api/guilds/${guildId}/cargo/runs/${run.id}/findings/${finding.id}/except`, "POST", { requestId: cargoRequestId(), expectedVersion: run.version, reason: findingReasons[finding.id] ?? "" }).then(() => onDone())}>
                     Allow
                   </button>
                 ) : null}
@@ -1650,9 +1690,18 @@ function ReviewerTools({
                   {finding.playerMessage || CARGO_RULE_BY_ID.get(finding.ruleId)?.label || finding.ruleId} · {finding.status}
                 </span>
                 {!closed ? (
-                <button className="pill ghost" type="button" onClick={() => void apiSend(`/api/guilds/${guildId}/cargo/runs/${run.id}/findings/${finding.id}/reopen`, "POST", { requestId: cargoRequestId(), expectedVersion: run.version, reason }).then(() => onDone())}>
+                <>
+                <label className="cargo-field">
+                  <span>Reason</span>
+                  <input
+                    value={findingReasons[finding.id] ?? ""}
+                    onChange={(event) => setFindingReasons((current) => ({ ...current, [finding.id]: event.target.value }))}
+                  />
+                </label>
+                <button className="pill ghost" type="button" onClick={() => void apiSend(`/api/guilds/${guildId}/cargo/runs/${run.id}/findings/${finding.id}/reopen`, "POST", { requestId: cargoRequestId(), expectedVersion: run.version, reason: findingReasons[finding.id] ?? "" }).then(() => onDone())}>
                   Reopen
                 </button>
+                </>
                 ) : null}
               </div>
             ))}
@@ -1664,24 +1713,27 @@ function ReviewerTools({
         {run.lines.map((line) => (
           <label className="cargo-field" key={line.type}>
             <span>{cargoLabel(line.type)} delivered</span>
-            <input value={delivered[line.type] ?? ""} onChange={(event) => setDelivered((current) => ({ ...current, [line.type]: event.target.value }))} />
+            <input
+              value={correction.delivered[line.type] ?? ""}
+              onChange={(event) => setCorrection((current) => ({ ...current, delivered: { ...current.delivered, [line.type]: event.target.value } }))}
+            />
           </label>
         ))}
         <label className="cargo-field">
           <span>Travelled km</span>
-          <input value={travelled} onChange={(event) => setTravelled(event.target.value)} />
+          <input value={correction.travelled} onChange={(event) => setCorrection((current) => ({ ...current, travelled: event.target.value }))} />
         </label>
         <label className="cargo-field">
           <span>Direct km</span>
-          <input value={direct} onChange={(event) => setDirect(event.target.value)} />
+          <input value={correction.direct} onChange={(event) => setCorrection((current) => ({ ...current, direct: event.target.value }))} />
         </label>
         <label className="cargo-field">
           <span>Maximum speed kn</span>
-          <input value={speed} onChange={(event) => setSpeed(event.target.value)} />
+          <input value={correction.speed} onChange={(event) => setCorrection((current) => ({ ...current, speed: event.target.value }))} />
         </label>
         <label className="cargo-field">
           <span>Outcome</span>
-          <select value={outcome} onChange={(event) => setOutcome(event.target.value as typeof outcome)}>
+          <select value={correction.outcome} onChange={(event) => setCorrection((current) => ({ ...current, outcome: event.target.value }))}>
             <option value="delivered">Delivered</option>
             <option value="sunk">Sunk</option>
             <option value="abandoned">Abandoned</option>
@@ -1691,31 +1743,40 @@ function ReviewerTools({
         </label>
         <label className="cargo-field">
           <span>Departure</span>
-          <select value={departure} onChange={(event) => setDeparture(event.target.value as typeof departure)}>
+          <select value={correction.departure} onChange={(event) => setCorrection((current) => ({ ...current, departure: event.target.value as typeof current.departure }))}>
             <option value="yes">Yes</option>
             <option value="no">No</option>
             <option value="unknown">Unknown</option>
           </select>
         </label>
+        {correctionError ? <p className="loss">{correctionError}</p> : null}
         <button
           className="pill ghost"
           type="button"
-          onClick={() =>
+          onClick={() => {
+            const built = buildCorrectionPayload({ run, form: correction, baseline: correctionBaseline.current });
+            if ("error" in built) {
+              setCorrectionError(built.error);
+              return;
+            }
+            if (Object.keys(built.payload).length === 0) {
+              setCorrectionError("Change a reading before saving.");
+              return;
+            }
+            setCorrectionError(null);
             void apiSend(`/api/guilds/${guildId}/cargo/runs/${run.id}/correct`, "POST", {
               requestId: cargoRequestId(),
               expectedVersion: run.version,
-              travelledMetres: Math.round(Number(travelled) * 1000),
-              directMetres: Math.round(Number(direct) * 1000),
-              maxSpeedHundredths: Math.round(Number(speed) * 100),
-              outcome,
-              departure,
-              lines: run.lines.map((line) => {
-                const deliveredQty = parseCargoNumber(delivered[line.type] ?? "") ?? line.delivered ?? 0;
-                const lostQty = line.lost ?? 0;
-                return { type: line.type, delivered: deliveredQty, loaded: deliveredQty + lostQty, lost: lostQty };
-              }),
-            }).then(() => onDone())
-          }
+              ...built.payload,
+            })
+              .then(() => {
+                correctionBaseline.current = correction;
+                onDone();
+              })
+              .catch((error: unknown) => {
+                setCorrectionError(error instanceof Error ? error.message : "That correction could not be saved.");
+              });
+          }}
         >
           Save correction
         </button>
@@ -1837,14 +1898,14 @@ function ReviewerTools({
           <summary>Distance bonus</summary>
           <label className="cargo-field">
             <span>Reason</span>
-            <input value={reason} onChange={(event) => setReason(event.target.value)} />
+            <input value={distanceBonusReason} onChange={(event) => setDistanceBonusReason(event.target.value)} />
           </label>
           {run.distanceBonusRemoved ? (
-            <button className="pill ghost" type="button" onClick={() => void apiSend(`/api/guilds/${guildId}/cargo/runs/${run.id}/distance-bonus`, "POST", { requestId: cargoRequestId(), expectedVersion: run.version, remove: false, reason }).then(() => onDone())}>
+            <button className="pill ghost" type="button" onClick={() => void apiSend(`/api/guilds/${guildId}/cargo/runs/${run.id}/distance-bonus`, "POST", { requestId: cargoRequestId(), expectedVersion: run.version, remove: false, reason: distanceBonusReason }).then(() => onDone())}>
               Restore distance bonus
             </button>
           ) : (
-            <button className="pill ghost" type="button" onClick={() => void apiSend(`/api/guilds/${guildId}/cargo/runs/${run.id}/distance-bonus`, "POST", { requestId: cargoRequestId(), expectedVersion: run.version, remove: true, reason }).then(() => onDone())}>
+            <button className="pill ghost" type="button" onClick={() => void apiSend(`/api/guilds/${guildId}/cargo/runs/${run.id}/distance-bonus`, "POST", { requestId: cargoRequestId(), expectedVersion: run.version, remove: true, reason: distanceBonusReason }).then(() => onDone())}>
               Remove distance bonus
             </button>
           )}
@@ -1873,17 +1934,25 @@ function ReviewerTools({
         <details className="cargo-section">
           <summary>Deny or close</summary>
           <label className="cargo-field">
-            <span>Reason</span>
-            <input value={reason} onChange={(event) => setReason(event.target.value)} />
+            <span>Deny reason</span>
+            <input value={denyReason} onChange={(event) => setDenyReason(event.target.value)} />
+          </label>
+          <label className="cargo-field">
+            <span>Loss reason</span>
+            <input value={lossReason} onChange={(event) => setLossReason(event.target.value)} />
+          </label>
+          <label className="cargo-field">
+            <span>Close reason</span>
+            <input value={closeReason} onChange={(event) => setCloseReason(event.target.value)} />
           </label>
           <div className="cargo-actions">
-            <button className="pill ghost" type="button" onClick={() => void apiSend(`/api/guilds/${guildId}/cargo/runs/${run.id}/deny`, "POST", { requestId: cargoRequestId(), expectedVersion: run.version, reason }).then(() => onDone())}>
+            <button className="pill ghost" type="button" onClick={() => void apiSend(`/api/guilds/${guildId}/cargo/runs/${run.id}/deny`, "POST", { requestId: cargoRequestId(), expectedVersion: run.version, reason: denyReason }).then(() => onDone())}>
               Deny
             </button>
-            <button className="pill ghost" type="button" onClick={() => void apiSend(`/api/guilds/${guildId}/cargo/runs/${run.id}/record-loss`, "POST", { requestId: cargoRequestId(), expectedVersion: run.version, reason }).then(() => onDone())}>
+            <button className="pill ghost" type="button" onClick={() => void apiSend(`/api/guilds/${guildId}/cargo/runs/${run.id}/record-loss`, "POST", { requestId: cargoRequestId(), expectedVersion: run.version, reason: lossReason }).then(() => onDone())}>
               Record loss
             </button>
-            <button className="pill ghost" type="button" onClick={() => void apiSend(`/api/guilds/${guildId}/cargo/runs/${run.id}/close`, "POST", { requestId: cargoRequestId(), expectedVersion: run.version, reason }).then(() => onDone())}>
+            <button className="pill ghost" type="button" onClick={() => void apiSend(`/api/guilds/${guildId}/cargo/runs/${run.id}/close`, "POST", { requestId: cargoRequestId(), expectedVersion: run.version, reason: closeReason }).then(() => onDone())}>
               Close
             </button>
           </div>

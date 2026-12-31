@@ -159,7 +159,7 @@ test("hides cargo navigation when the module is off and keeps the rest of the Da
   await page.goto(`/app/${other}/cargo`);
   await expect(page.getByText("Cargo runs are off in this server.")).toBeVisible();
   await page.goto(`/app/${other}/settings`);
-  await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
+  await expect(page.getByText("The server owner or an Administrator has to change settings.")).toBeVisible();
   await page.goto(`/__test/module?enabled=1&guild=${other}`);
 });
 

@@ -1,4 +1,4 @@
-import { MAX_MONEY, isClosedState, isOverdue } from "@corpbot/shared";
+import { MAX_MONEY, hasCargoReviewerAccess, isClosedState, isOverdue } from "@corpbot/shared";
 import type { SqliteDatabase } from "../../db/connection.js";
 import { withImmediate } from "../../db/tx.js";
 import { AppError } from "../../errors.js";
@@ -16,7 +16,7 @@ function requireReviewer(actor: Actor, row: RunRow): void {
   if (actor.capabilities === "unavailable") throw new AppError("UNAVAILABLE", "CorpBot can't reach Discord right now.", 503);
   if (actor.capabilities === "absent") throw new AppError("FORBIDDEN", "You are not in this server.", 403);
   if (row.owner_user_id === actor.userId) throw new AppError("FORBIDDEN", "You cannot review your own voyage.", 403);
-  if (!actor.capabilities.reviewer) throw new AppError("FORBIDDEN", "A cargo reviewer has to do that.", 403);
+  if (!hasCargoReviewerAccess(actor.capabilities)) throw new AppError("FORBIDDEN", "A cargo reviewer has to do that.", 403);
 }
 
 function requireReverser(actor: Actor, row: RunRow): void {
@@ -217,17 +217,30 @@ export function createCargoReview(
         requireReviewer(actor, row);
         runs.requireMutable(row);
         runs.requireVersion(row, expectedVersion);
-        if (patch.travelledMetres !== undefined) sqlite.prepare("UPDATE cargo_runs SET travelled_metres = ? WHERE guild_id = ? AND id = ?").run(patch.travelledMetres, guildId, runId);
-        if (patch.directMetres !== undefined) sqlite.prepare("UPDATE cargo_runs SET direct_metres = ? WHERE guild_id = ? AND id = ?").run(patch.directMetres, guildId, runId);
-        if (patch.maxSpeedHundredths !== undefined) {
-          sqlite.prepare("UPDATE cargo_runs SET max_speed_hundredths = ? WHERE guild_id = ? AND id = ?").run(patch.maxSpeedHundredths, guildId, runId);
+        const applied: typeof patch = {};
+        if (patch.travelledMetres !== undefined && patch.travelledMetres !== row.travelled_metres) {
+          sqlite.prepare("UPDATE cargo_runs SET travelled_metres = ? WHERE guild_id = ? AND id = ?").run(patch.travelledMetres, guildId, runId);
+          applied.travelledMetres = patch.travelledMetres;
         }
-        if (patch.outcome !== undefined) sqlite.prepare("UPDATE cargo_runs SET outcome = ? WHERE guild_id = ? AND id = ?").run(patch.outcome, guildId, runId);
-        if (patch.departure !== undefined) {
+        if (patch.directMetres !== undefined && patch.directMetres !== row.direct_metres) {
+          sqlite.prepare("UPDATE cargo_runs SET direct_metres = ? WHERE guild_id = ? AND id = ?").run(patch.directMetres, guildId, runId);
+          applied.directMetres = patch.directMetres;
+        }
+        if (patch.maxSpeedHundredths !== undefined && patch.maxSpeedHundredths !== row.max_speed_hundredths) {
+          sqlite.prepare("UPDATE cargo_runs SET max_speed_hundredths = ? WHERE guild_id = ? AND id = ?").run(patch.maxSpeedHundredths, guildId, runId);
+          applied.maxSpeedHundredths = patch.maxSpeedHundredths;
+        }
+        if (patch.outcome !== undefined && patch.outcome !== row.outcome) {
+          sqlite.prepare("UPDATE cargo_runs SET outcome = ? WHERE guild_id = ? AND id = ?").run(patch.outcome, guildId, runId);
+          applied.outcome = patch.outcome;
+        }
+        if (patch.departure !== undefined && patch.departure !== row.departure) {
           sqlite.prepare("UPDATE cargo_runs SET departure = ?, departure_source = 'reviewer' WHERE guild_id = ? AND id = ?").run(patch.departure, guildId, runId);
+          applied.departure = patch.departure;
         }
         if (patch.lines) {
           const existing = new Map(runs.lines(guildId, runId).map((line) => [line.type, line]));
+          const changedLines: NonNullable<typeof patch.lines> = [];
           for (const line of patch.lines) {
             const previous = existing.get(line.type as never);
             let loaded = line.loaded;
@@ -241,22 +254,34 @@ export function createCargoReview(
             if (loaded !== null && delivered !== null && lost !== null && loaded !== delivered + lost) {
               throw new AppError("INVALID", "Loaded, delivered and lost quantities must agree.", 422);
             }
+            if (previous && previous.loaded === loaded && previous.delivered === delivered && previous.lost === lost) continue;
             sqlite
               .prepare("UPDATE cargo_lines SET loaded = ?, delivered = ?, lost = ? WHERE guild_id = ? AND run_id = ? AND cargo_type = ?")
               .run(loaded, delivered, lost, guildId, runId, line.type);
+            changedLines.push({ type: line.type, loaded, delivered, lost });
           }
+          if (changedLines.length > 0) applied.lines = changedLines;
+        }
+        if (Object.keys(applied).length === 0) {
+          if (requestId) runs.ack(guildId, "correct", runs.load(guildId, runId), actor.userId, requestId, {}, { expectedVersion, patch });
+          return runs.reviewerView(runs.load(guildId, runId));
         }
         const stamp = runs.now();
         const mark = sqlite.prepare(
           `INSERT INTO cargo_readings (guild_id, id, run_id, field, value, source, evidence_id, uncertain, actor_user_id, created_at)
            VALUES (?, ?, ?, ?, ?, 'reviewer', NULL, 0, ?, ?)`,
         );
-        if (patch.travelledMetres !== undefined) mark.run(guildId, newId("rd"), runId, "travelledKm", patch.travelledMetres === null ? null : String(patch.travelledMetres / 1000), actor.userId, stamp);
-        if (patch.directMetres !== undefined) mark.run(guildId, newId("rd"), runId, "directKm", patch.directMetres === null ? null : String(patch.directMetres / 1000), actor.userId, stamp);
-        if (patch.maxSpeedHundredths !== undefined) mark.run(guildId, newId("rd"), runId, "maxSpeedKn", patch.maxSpeedHundredths === null ? null : String(patch.maxSpeedHundredths / 100), actor.userId, stamp);
+        if (applied.travelledMetres !== undefined) mark.run(guildId, newId("rd"), runId, "travelledKm", applied.travelledMetres === null ? null : String(applied.travelledMetres / 1000), actor.userId, stamp);
+        if (applied.directMetres !== undefined) mark.run(guildId, newId("rd"), runId, "directKm", applied.directMetres === null ? null : String(applied.directMetres / 1000), actor.userId, stamp);
+        if (applied.maxSpeedHundredths !== undefined) mark.run(guildId, newId("rd"), runId, "maxSpeedKn", applied.maxSpeedHundredths === null ? null : String(applied.maxSpeedHundredths / 100), actor.userId, stamp);
+        if (applied.lines) {
+          for (const line of applied.lines) {
+            mark.run(guildId, newId("rd"), runId, `cargoAmount:${line.type}`, line.delivered == null ? null : String(line.delivered), actor.userId, stamp);
+          }
+        }
         runs.bump(guildId, runId, true);
         runs.refreshDerived(guildId, runId);
-        runs.event(guildId, runId, actor.userId, "correct", "reviewer", patch);
+        runs.event(guildId, runId, actor.userId, "correct", "reviewer", applied);
         if (requestId) runs.ack(guildId, "correct", runs.load(guildId, runId), actor.userId, requestId, {}, { expectedVersion, patch });
         return runs.reviewerView(runs.load(guildId, runId));
       });

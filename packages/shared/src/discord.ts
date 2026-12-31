@@ -65,3 +65,9 @@ export function canManageGuild(owner: boolean, permissions: string): boolean {
   const manageGuild = 0x20n;
   return (bits & administrator) === administrator || (bits & manageGuild) === manageGuild;
 }
+
+export function canEditGuildSettings(owner: boolean, permissions: string): boolean {
+  if (owner) return true;
+  if (!/^[0-9]+$/.test(permissions)) return false;
+  return (BigInt(permissions) & 0x8n) === 0x8n;
+}

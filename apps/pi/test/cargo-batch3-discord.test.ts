@@ -378,7 +378,7 @@ describe("batch 3 Discord lifecycle", () => {
     await outbox.sweep();
     enqueueCargoPost(app.sqlite, GUILD_A, started.run.id, "forum", {
       channelId: "400000000000000002",
-      content: `Cargo run #${started.run.number} submitted. /app/${GUILD_A}/cargo/${started.run.id}`,
+      content: `Cargo run #${started.run.number} submitted. https://corpbot.app/app/${GUILD_A}/cargo/${started.run.id}`,
       runId: started.run.id,
     });
     await outbox.sweep();
@@ -390,7 +390,7 @@ describe("batch 3 Discord lifecycle", () => {
     await outbox.sweep();
     expect(calls.filter((item) => item.startsWith("forum:")).length).toBe(1);
     expect(calls.some((item) => item.startsWith("thread:thread-1:"))).toBe(true);
-    expect(calls.some((item) => item.includes(`/app/${GUILD_A}/cargo/${started.run.id}`))).toBe(true);
+    expect(calls.some((item) => item.includes(`https://corpbot.app/app/${GUILD_A}/cargo/${started.run.id}`))).toBe(true);
     expect(calls.some((item) => item.includes("500000000000000001"))).toBe(true);
   });
 

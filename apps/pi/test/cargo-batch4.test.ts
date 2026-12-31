@@ -403,7 +403,7 @@ describe("batch 4 exactly-once payment", () => {
     await harness.call("reviewer", "POST", `/v1/guilds/${GUILD_A}/cargo/runs/${runId}/correct`, {
       requestId: crypto.randomUUID(),
       expectedVersion: run.version,
-      travelledMetres: 37_400,
+      travelledMetres: 37_500,
     });
     run = harness.app.services.cargo.runs.load(GUILD_A, runId);
     const afterCorrect = await harness.call("reviewer", "POST", `/v1/guilds/${GUILD_A}/cargo/runs/${runId}/approve`, {
@@ -705,13 +705,18 @@ describe("batch 4 permissions and privacy", () => {
     expect(reviewer.body.run).toHaveProperty("quoteHash");
 
     expect((await harness.call("manage", "GET", `/v1/guilds/${GUILD_A}/cargo/runs/${runId}`)).status).toBe(403);
-    expect((await harness.call("admin", "GET", `/v1/guilds/${GUILD_A}/cargo/runs/${runId}`)).status).toBe(403);
+    const adminOpen = await harness.call("admin", "GET", `/v1/guilds/${GUILD_A}/cargo/runs/${runId}`);
+    expect(adminOpen.status).toBe(200);
+    expect(adminOpen.body.view).toBe("reviewer");
     expect((await harness.call("former", "GET", `/v1/guilds/${GUILD_A}/cargo/runs/${runId}`)).status).toBe(403);
     harness.setDiscordDown(true);
     expect((await harness.call("reviewer", "GET", `/v1/guilds/${GUILD_A}/cargo/runs/${runId}`)).status).toBe(503);
     harness.setDiscordDown(false);
     expect((await harness.call("outsider", "GET", `/v1/guilds/${GUILD_B}/cargo/runs/${runId}`)).status).toBeGreaterThanOrEqual(400);
-    expect((await harness.call("manage", "GET", `/v1/guilds/${GUILD_A}/cargo/settings`)).status).toBe(200);
+    expect((await harness.call("manage", "GET", `/v1/guilds/${GUILD_A}/cargo/settings`)).status).toBe(403);
+    expect((await harness.call("admin", "GET", `/v1/guilds/${GUILD_A}/cargo/settings`)).status).toBe(200);
+    expect((await harness.call("manage", "GET", `/v1/guilds/${GUILD_A}/settings`)).status).toBe(403);
+    expect((await harness.call("admin", "GET", `/v1/guilds/${GUILD_A}/settings`)).status).toBe(200);
     expect((await harness.call("player", "GET", `/v1/guilds/${GUILD_A}/cargo/settings`)).status).toBe(403);
     const findingRequest = crypto.randomUUID();
     const raised = await harness.call("reviewer", "POST", `/v1/guilds/${GUILD_A}/cargo/runs/${runId}/findings`, {
@@ -752,10 +757,9 @@ describe("batch 4 permissions and privacy", () => {
 
     const adminHistory = await harness.call("admin", "GET", `/v1/guilds/${GUILD_A}/cargo/runs/${runId}`);
     expect(adminHistory.status).toBe(200);
-    expect(adminHistory.body.view).toBe("admin");
+    expect(adminHistory.body.view).toBe("reviewer");
     expect(adminHistory.body.run).toHaveProperty("payoutTxId");
     expect(adminHistory.body.run).toHaveProperty("breakdown");
-    expect(JSON.stringify(adminHistory.body)).not.toContain("internalNote");
   });
 
   it("gives a reviewer who owns a voyage only the player view", async () => {
