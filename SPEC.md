@@ -169,6 +169,8 @@ The human specifically does **not** want agentic loops that spend excessive time
 | `/corporation leave` | — | Leave one corporation without affecting others; the chief executive cannot leave |
 | `/corporation members` | — | List members with pagination |
 | `/setup` | `!setup` | Link to real web configuration; no second admin-settings command system |
+| `/cargo start` | — | Optional per-server cargo voyage. Registered per guild, not globally. |
+| `/cargo finish` | — | Open the private cargo voyage panel. |
 | `!status` | — | Small live diagnostic helpful for setup. No slash counterpart |
 | `!help` | — | Tell the member to type `/` to see the available commands. No slash counterpart. Also works in direct messages |
 
@@ -646,6 +648,10 @@ For Pi production, supply the real service start/restart/log commands consistent
 - Spend long cycles on unavailable external services. Ask the human for a specific next step promptly.
 
 ---
+
+## Cargo runs
+
+Cargo runs are an optional per-server module. CorpBot remains the only economy. Approve & pay credits the player's existing wallet exactly once through the ledger. `/cargo` is registered per guild and is not part of the global command list. Photos and attendance details live outside the main database backups and are deleted on the retention schedule. Screenshot reading uses OpenAI only when `OPENAI_API_KEY` is set; typed entry always works. Users never see provider configuration, usage or billing. The developer access switch `cargo:access` defaults to off.
 
 ## 12. Official references (verify current details when implementing)
 

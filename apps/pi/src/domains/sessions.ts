@@ -123,6 +123,7 @@ export function createSessions(sqlite: SqliteDatabase, universe: UniverseDomain)
           canManage: canManageGuild(guild.owner, guild.permissions),
           botInstalled: installed,
           status: row?.status ?? "not_installed",
+          cargoVisible: false,
         };
       });
     },

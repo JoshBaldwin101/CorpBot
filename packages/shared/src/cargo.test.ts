@@ -1,0 +1,290 @@
+import { describe, expect, it } from "vitest";
+import {
+  allowedFindingAction,
+  assertNoBigInt,
+  attendanceComplete,
+  attendanceRow,
+  calculateCargoPayout,
+  calendarMonthAfter,
+  capacityExceeded,
+  CARGO_RULES,
+  departureStatus,
+  evaluateChecks,
+  holdsPayment,
+  jsonSafe,
+  moreThan30DaysAtSea,
+  olderThanCalendarMonth,
+  queueOf,
+  requiredPhotoCategories,
+  type FindingView,
+  type QueueInput,
+} from "./cargo.js";
+import { cashMovementKey, cashMovementLabel } from "./breakdown.js";
+import { guildSummarySchema } from "./api.js";
+import { notificationDetailSchema } from "./notifications.js";
+
+describe("cargo payout", () => {
+  it("matches the December examples", () => {
+    const oconomowoc = calculateCargoPayout({
+      lines: [{ type: "coal", delivered: 150_262 }],
+      travelledMetres: 37_400,
+      maxSpeedHundredths: 1_410,
+      propulsion: "steam",
+    });
+    expect(oconomowoc.amount).toBe(605);
+    expect(
+      calculateCargoPayout({
+        lines: [{ type: "coal", delivered: 150_262 }],
+        travelledMetres: 37_400,
+        maxSpeedHundredths: 1_410,
+        propulsion: "steam",
+        distanceBonusRemoved: true,
+      }).amount,
+    ).toBe(579);
+    expect(
+      calculateCargoPayout({
+        lines: [{ type: "coal", delivered: 1_000 }],
+        travelledMetres: 19_990,
+        maxSpeedHundredths: 1_500,
+        propulsion: "diesel",
+      }).amount,
+    ).toBe(4);
+    expect(
+      calculateCargoPayout({
+        lines: [
+          { type: "large_crate", delivered: 10 },
+          { type: "small_crate", delivered: 5 },
+        ],
+        travelledMetres: 40_000,
+        maxSpeedHundredths: 1_490,
+        propulsion: "sail",
+      }).amount,
+    ).toBe(218);
+    expect(
+      calculateCargoPayout({
+        lines: [
+          { type: "oil", delivered: 1_000_000 },
+          { type: "car", delivered: 3 },
+          { type: "log_10m", delivered: 4 },
+          { type: "log_5m", delivered: 2 },
+        ],
+        travelledMetres: 20_000,
+        maxSpeedHundredths: 2_000,
+        propulsion: "steam",
+      }).amount,
+    ).toBe(317);
+    expect(
+      calculateCargoPayout({
+        lines: [{ type: "coal", delivered: 80_000 }],
+        travelledMetres: 10_000,
+        maxSpeedHundredths: 1_600,
+        propulsion: "diesel",
+      }).amount,
+    ).toBe(280);
+  });
+
+  it("applies distance, speed and sail boundaries", () => {
+    const base = { lines: [{ type: "coal" as const, delivered: 10_000 }], propulsion: "diesel" as const, maxSpeedHundredths: 1_600 };
+    expect(calculateCargoPayout({ ...base, travelledMetres: 9_990 }).distanceBps).toBe(0);
+    expect(calculateCargoPayout({ ...base, travelledMetres: 10_000 }).distanceBps).toBe(0);
+    expect(calculateCargoPayout({ ...base, travelledMetres: 19_990 }).distanceBps).toBe(0);
+    expect(calculateCargoPayout({ ...base, travelledMetres: 20_000 }).distanceBps).toBe(500);
+    expect(calculateCargoPayout({ ...base, travelledMetres: 40_000 }).distanceBps).toBe(1_000);
+    expect(calculateCargoPayout({ ...base, travelledMetres: 20_000, maxSpeedHundredths: 1_490 }).speedBps).toBe(500);
+    expect(calculateCargoPayout({ ...base, travelledMetres: 20_000, maxSpeedHundredths: 1_500 }).speedBps).toBe(0);
+    expect(calculateCargoPayout({ ...base, travelledMetres: 20_000, maxSpeedHundredths: 2_000 }).speedBps).toBe(0);
+    expect(calculateCargoPayout({ ...base, travelledMetres: 20_000, maxSpeedHundredths: 2_010 }).speedBps).toBe(0);
+    expect(calculateCargoPayout({ ...base, travelledMetres: 20_000, propulsion: "sail", auxiliaryEngine: true }).propulsionBps).toBe(0);
+  });
+
+  it("never lets a BigInt reach JSON", () => {
+    const result = jsonSafe(
+      calculateCargoPayout({
+        lines: [{ type: "coal", delivered: 150_262 }],
+        travelledMetres: 37_400,
+        maxSpeedHundredths: 1_410,
+        propulsion: "steam",
+      }),
+    );
+    expect(() => assertNoBigInt(result)).not.toThrow();
+    expect(() => JSON.stringify(result)).not.toThrow();
+  });
+});
+
+describe("capacity and age", () => {
+  it("allows each capacity at the limit and flags just above", () => {
+    expect(capacityExceeded([{ type: "coal", loaded: 200_000 }])).toBe(false);
+    expect(capacityExceeded([{ type: "coal", loaded: 200_001 }])).toBe(true);
+    expect(capacityExceeded([{ type: "oil", loaded: 2_000_000 }])).toBe(false);
+    expect(capacityExceeded([{ type: "oil", loaded: 2_000_001 }])).toBe(true);
+    expect(capacityExceeded([{ type: "car", loaded: 30 }])).toBe(false);
+    expect(capacityExceeded([{ type: "car", loaded: 31 }])).toBe(true);
+    expect(capacityExceeded([{ type: "large_crate", loaded: 40 }, { type: "small_crate", loaded: 20 }])).toBe(false);
+    expect(capacityExceeded([{ type: "large_crate", loaded: 40 }, { type: "small_crate", loaded: 21 }])).toBe(true);
+    expect(capacityExceeded([{ type: "log_10m", loaded: 20 }, { type: "log_5m", loaded: 10 }])).toBe(false);
+    expect(capacityExceeded([{ type: "log_10m", loaded: 20 }, { type: "log_5m", loaded: 11 }])).toBe(true);
+  });
+
+  it("clamps calendar months and keeps the two age rules separate", () => {
+    expect(calendarMonthAfter("2026-01-31T12:00:00.000Z").toISOString()).toBe("2026-02-28T12:00:00.000Z");
+    expect(calendarMonthAfter("2024-01-31T12:00:00.000Z").toISOString()).toBe("2024-02-29T12:00:00.000Z");
+    expect(olderThanCalendarMonth("2026-01-31T12:00:00.000Z", "2026-02-28T12:00:00.000Z")).toBe(false);
+    expect(olderThanCalendarMonth("2026-01-31T12:00:00.000Z", "2026-02-28T12:00:00.001Z")).toBe(true);
+    expect(moreThan30DaysAtSea("2026-01-01T00:00:00.000Z", "2026-01-31T00:00:00.000Z")).toBe(false);
+    expect(moreThan30DaysAtSea("2026-01-01T00:00:00.000Z", "2026-01-31T00:00:00.001Z")).toBe(true);
+  });
+});
+
+describe("departure, queues and findings", () => {
+  it("sets departure from evidence, never from upload time", () => {
+    expect(departureStatus({ categories: ["departure"], travelledMetres: null })).toBe("yes");
+    expect(departureStatus({ categories: ["distance_calculator"], travelledMetres: 12_000 })).toBe("yes");
+    expect(departureStatus({ categories: [], travelledMetres: 0, outcome: "sunk" })).toBe("yes");
+    expect(
+      departureStatus({
+        categories: ["before_loading"],
+        travelledMetres: null,
+        cancelled: true,
+        startedAt: "2026-12-30T10:00:00.000Z",
+        cancelledAt: "2026-12-30T10:09:00.000Z",
+      }),
+    ).toBe("no");
+    expect(
+      departureStatus({
+        categories: ["departure"],
+        travelledMetres: null,
+        cancelled: true,
+        startedAt: "2026-12-30T10:00:00.000Z",
+        cancelledAt: "2026-12-30T10:09:00.000Z",
+      }),
+    ).toBe("yes");
+    expect(departureStatus({ categories: [], travelledMetres: null })).toBe("unknown");
+  });
+
+  it("places every voyage in exactly one queue", () => {
+    const base: QueueInput = {
+      state: "submitted",
+      openEvidenceRequest: false,
+      holding: false,
+      overdue: false,
+      openOrBlockingConfirmedFinding: false,
+    };
+    expect(queueOf({ ...base, state: "paid" })).toBe("none");
+    expect(queueOf({ ...base, openEvidenceRequest: true, holding: true })).toBe("waiting");
+    expect(queueOf({ ...base, holding: true })).toBe("flagged");
+    expect(queueOf(base)).toBe("review");
+    expect(queueOf({ ...base, state: "active", overdue: true })).toBe("flagged");
+    expect(queueOf({ ...base, state: "active", openOrBlockingConfirmedFinding: true })).toBe("flagged");
+    expect(queueOf({ ...base, state: "active" })).toBe("live");
+  });
+
+  it("keeps confirmed component mods out of Review and refuses discretionary confirmation", () => {
+    const confirmed: FindingView = { ruleId: "component_mods", class: "blocking", status: "confirmed" };
+    expect(holdsPayment({ findings: [confirmed], failedCheck: false, outcome: "delivered", attendanceVerificationRequired: false, attendanceVerified: false })).toBe(true);
+    expect(
+      queueOf({
+        state: "submitted",
+        openEvidenceRequest: false,
+        holding: true,
+        overdue: false,
+        openOrBlockingConfirmedFinding: true,
+      }),
+    ).toBe("flagged");
+    expect(allowedFindingAction("discretionary", "confirm")).toBe(false);
+    expect(allowedFindingAction("discretionary", "except")).toBe(true);
+    expect(allowedFindingAction("blocking", "except")).toBe(false);
+    expect(CARGO_RULES.some((rule) => rule.id === "component_mods" && rule.class === "blocking")).toBe(true);
+  });
+
+  it("never puts a loss report or cancel request in Review", () => {
+    expect(holdsPayment({ findings: [], failedCheck: false, outcome: "sunk", attendanceVerificationRequired: false, attendanceVerified: true })).toBe(true);
+    expect(holdsPayment({ findings: [], failedCheck: false, outcome: "cancel_request", attendanceVerificationRequired: false, attendanceVerified: true })).toBe(true);
+    expect(
+      queueOf({
+        state: "submitted",
+        openEvidenceRequest: false,
+        holding: true,
+        overdue: false,
+        openOrBlockingConfirmedFinding: false,
+      }),
+    ).toBe("flagged");
+  });
+});
+
+describe("attendance, photos and checks", () => {
+  it("sums short interruptions and never treats unknown as present", () => {
+    expect(attendanceComplete(3_600_000, 20_000, 10_000)).toBe(true);
+    expect(attendanceComplete(3_600_000, 70_000, 0)).toBe(false);
+    const row = attendanceRow({
+      activeMs: 3_600_000,
+      voiceAbsentMs: 40_000 + 40_000 + 40_000,
+      voiceUnknownMs: 0,
+      streamAbsentMs: 0,
+      streamUnknownMs: 0,
+    });
+    expect(row.complete).toBe(false);
+    expect(row.text).toContain("Voice absent");
+    const unknown = attendanceRow({
+      activeMs: 3_600_000,
+      voiceAbsentMs: 0,
+      voiceUnknownMs: 120_000,
+      streamAbsentMs: 0,
+      streamUnknownMs: 0,
+    });
+    expect(unknown.complete).toBe(false);
+    expect(unknown.text).toContain("unknown");
+  });
+
+  it("requires the union of photo categories for mixed cargo", () => {
+    expect(requiredPhotoCategories(["coal", "car"])).toEqual([
+      "before_loading",
+      "during_loading",
+      "departure",
+      "during_voyage",
+      "arrival",
+      "distance_calculator",
+      "cargo_amount",
+      "during_unloading",
+      "fully_unloaded",
+    ]);
+  });
+
+  it("fails checks until values are corrected", () => {
+    expect(
+      evaluateChecks({
+        travelledMetres: 9_000,
+        maxSpeedHundredths: 2_100,
+        lines: [{ type: "coal", loaded: 10, delivered: 10, lost: 0 }],
+        payoutAmount: 1,
+      }),
+    ).toEqual(["distance_short", "speed_high"]);
+    expect(
+      evaluateChecks({
+        travelledMetres: 12_000,
+        maxSpeedHundredths: 1_400,
+        lines: [{ type: "coal", loaded: 10, delivered: 8, lost: 1 }],
+        payoutAmount: 1,
+      }),
+    ).toContain("quantities");
+  });
+});
+
+describe("shared cargo contracts", () => {
+  it("defaults cargoVisible to false and maps cargo ledger rows", () => {
+    const guild = guildSummarySchema.parse({
+      id: "100000000000000001",
+      name: "Test",
+      icon: null,
+      canManage: false,
+      botInstalled: true,
+      status: "active",
+    });
+    expect(guild.cargoVisible).toBe(false);
+    expect(cashMovementKey("cargo_payout", 605)).toBe("cargo");
+    expect(cashMovementKey("cargo_reversal", -605)).toBe("cargo");
+    expect(cashMovementLabel("cargo")).toBe("Cargo runs");
+    expect(notificationDetailSchema.parse({ label: "Voyage", type: "text", value: "1048", display: "#1048", voyageId: "v0123456789abcdef01234567" }).voyageId).toBe(
+      "v0123456789abcdef01234567",
+    );
+  });
+});

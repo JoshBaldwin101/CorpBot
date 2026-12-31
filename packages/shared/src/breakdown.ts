@@ -7,6 +7,7 @@ export const CASH_MOVEMENTS = [
   { key: "founding", label: "Incorporation" },
   { key: "company_payments", label: "Payments from corporations" },
   { key: "share_trades", label: "Share trades" },
+  { key: "cargo", label: "Cargo runs" },
   { key: "other", label: "Other activity" },
 ] as const;
 
@@ -21,6 +22,7 @@ export function cashMovementKey(operation: string, delta: number): CashMovementK
   if (operation === "corporation_founding" && delta < 0) return "founding";
   if (operation === "company_pay" && delta > 0) return "company_payments";
   if (operation === "share_trade") return "share_trades";
+  if (operation === "cargo_payout" || operation === "cargo_reversal") return "cargo";
   return "other";
 }
 

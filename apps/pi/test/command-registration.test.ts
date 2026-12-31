@@ -120,6 +120,7 @@ describe("registered command shapes", () => {
     expect(JSON.stringify(corporation)).not.toContain("profile-edit");
     expect(corporation?.options.some((option) => option.name === "leave")).toBe(false);
     expect(expected.map((command) => command.name).sort()).toEqual(["balance", "corporation", "pay", "setup", "w", "work"]);
+    expect(expected.some((command) => command.name === "cargo")).toBe(false);
     const descriptions = Object.fromEntries(
       commandDefinitions.map((command) => [command.name, command.description]),
     );

@@ -8,8 +8,13 @@ import { AppError } from "../errors.js";
 
 const HOSTS = new Set(["cdn.discordapp.com", "media.discordapp.net"]);
 
-export async function readDiscordAttachment(attachment: { url: string; size: number }): Promise<Buffer> {
-  if (attachment.size > LOGO_MAX_SOURCE_BYTES) throw new AppError("INVALID", LOGO_LIMIT_ERROR, 422);
+export async function readDiscordAttachment(
+  attachment: { url: string; size: number },
+  limits: { maxBytes?: number; limitMessage?: string } = {},
+): Promise<Buffer> {
+  const maxBytes = limits.maxBytes ?? LOGO_MAX_SOURCE_BYTES;
+  const limitMessage = limits.limitMessage ?? LOGO_LIMIT_ERROR;
+  if (attachment.size > maxBytes) throw new AppError("INVALID", limitMessage, 422);
   let url: URL;
   try {
     url = new URL(attachment.url);
@@ -29,8 +34,8 @@ export async function readDiscordAttachment(attachment: { url: string; size: num
     if (finalUrl.protocol !== "https:" || !HOSTS.has(finalUrl.hostname)) throw downloadError();
   }
   const advertised = Number(response.headers.get("content-length") ?? "0");
-  if (Number.isFinite(advertised) && advertised > LOGO_MAX_SOURCE_BYTES) throw new AppError("INVALID", LOGO_LIMIT_ERROR, 422);
-  const bytes = await readBounded(response);
+  if (Number.isFinite(advertised) && advertised > maxBytes) throw new AppError("INVALID", limitMessage, 422);
+  const bytes = await readBounded(response, maxBytes, limitMessage);
   const contentType = response.headers.get("content-type") ?? "";
   if (isHostErrorPage(bytes, contentType)) throw downloadError();
   return bytes;
@@ -40,7 +45,7 @@ function downloadError(): AppError {
   return new AppError("INVALID", LOGO_DOWNLOAD_ERROR, 422);
 }
 
-async function readBounded(response: Response): Promise<Buffer> {
+async function readBounded(response: Response, maxBytes = LOGO_MAX_SOURCE_BYTES, limitMessage = LOGO_LIMIT_ERROR): Promise<Buffer> {
   const reader = response.body?.getReader();
   if (!reader) throw downloadError();
   const chunks: Uint8Array[] = [];
@@ -51,9 +56,9 @@ async function readBounded(response: Response): Promise<Buffer> {
       if (done) break;
       if (!value?.byteLength) continue;
       total += value.byteLength;
-      if (total > LOGO_MAX_SOURCE_BYTES) {
+      if (total > maxBytes) {
         await reader.cancel().catch(() => undefined);
-        throw new AppError("INVALID", LOGO_LIMIT_ERROR, 422);
+        throw new AppError("INVALID", limitMessage, 422);
       }
       chunks.push(value);
     }

@@ -130,6 +130,33 @@ export function createUniverse(sqlite: SqliteDatabase) {
     return { created: false };
   }
 
+  function ensureMembershipUnlocked(guildId: string, userId: string): void {
+    if (!snowflakeSchema.safeParse(userId).success) {
+      throw new AppError("INVALID", "That account isn't available.", 422);
+    }
+    const timestamp = nowIso();
+    sqlite
+      .prepare(
+        `INSERT INTO discord_users (user_id, username, global_name, updated_at)
+         VALUES (?, ?, NULL, ?)
+         ON CONFLICT(user_id) DO NOTHING`,
+      )
+      .run(userId, userId, timestamp);
+    sqlite
+      .prepare(
+        `INSERT INTO universe_members (guild_id, user_id, created_at) VALUES (?, ?, ?)
+         ON CONFLICT(guild_id, user_id) DO NOTHING`,
+      )
+      .run(guildId, userId, timestamp);
+    sqlite
+      .prepare(
+        `INSERT INTO accounts (guild_id, id, kind, owner_user_id, owner_company_id, balance)
+         VALUES (?, ?, 'user_wallet', ?, NULL, 0)
+         ON CONFLICT(guild_id, id) DO NOTHING`,
+      )
+      .run(guildId, walletId(userId), userId);
+  }
+
   function ensurePersonUnlocked(guildId: string, userId: string, username: string, globalName?: string | null): void {
     if (!snowflakeSchema.safeParse(userId).success) {
       throw new AppError("INVALID", "That account isn't available.", 422);
@@ -209,6 +236,7 @@ export function createUniverse(sqlite: SqliteDatabase) {
     getSettingsUnlocked,
     ensureUniverseUnlocked,
     ensurePersonUnlocked,
+    ensureMembershipUnlocked,
     rememberUsers,
     rememberNicknames,
     unknownAvatarIds,

@@ -8,6 +8,7 @@ export type AppRoute =
 const GUILD = "[0-9]{17,20}";
 const COMPANY = "c[0-9a-f]{24}";
 const NOTIFICATION = "n[0-9a-f]{24}";
+const RUN = "v[0-9a-f]{24}";
 
 const APP_PATHS = [/^\/app$/, /^\/app\/preferences$/, /^\/app\/add-server$/];
 
@@ -16,6 +17,8 @@ const GUILD_PATHS = [
   new RegExp(`^/app/(${GUILD})/(?:corporations|companies|notifications|settings)$`),
   new RegExp(`^/app/(${GUILD})/(?:corporations|companies)/${COMPANY}$`),
   new RegExp(`^/app/(${GUILD})/notifications/${NOTIFICATION}$`),
+  new RegExp(`^/app/(${GUILD})/cargo$`),
+  new RegExp(`^/app/(${GUILD})/cargo/(?:start|${RUN})$`),
 ];
 
 export function isGuildId(value: string): boolean {

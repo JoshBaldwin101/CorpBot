@@ -12,6 +12,8 @@ export type PiConfig = {
   messageContent: boolean;
   registerGuildId: string | null;
   migrationsDir: string;
+  openaiApiKey: string | null;
+  openaiCargoModel: string;
 };
 
 export function envFilePath(env: NodeJS.ProcessEnv = process.env): string {
@@ -92,5 +94,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): PiConfig {
     messageContent: env.DISCORD_MESSAGE_CONTENT !== "false",
     registerGuildId: env.REGISTER_GUILD_ID || null,
     migrationsDir: fileURLToPath(new URL("../migrations", import.meta.url)),
+    openaiApiKey: env.OPENAI_API_KEY?.trim() || null,
+    openaiCargoModel: env.OPENAI_CARGO_MODEL?.trim() || "gpt-6-luna",
   };
 }

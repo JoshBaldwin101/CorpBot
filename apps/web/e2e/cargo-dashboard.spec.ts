@@ -1,0 +1,515 @@
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { expect, test, type Page } from "@playwright/test";
+import { cargoMeSchema, cargoPlayerRunSchema, cargoPortSchema, cargoReviewerRunSchema, cargoVesselSchema } from "@corpbot/shared";
+
+const GUILD = "100000000000000001";
+const RUN = "v0123456789abcdef01234567";
+const RUN_ACTIVE = "v0123456789abcdef01234568";
+const RUN_PAUSED = "v0123456789abcdef01234569";
+const RUN_REVIEW = "v0123456789abcdef01234570";
+const RUN_FLAGGED = "v0123456789abcdef01234571";
+const RUN_PAID = "v0123456789abcdef01234572";
+const EVIDENCE = "ev0123456789abcdef01234567";
+const EVIDENCE_COAL = "ev0123456789abcdef01234568";
+const FROM = "pt0123456789abcdef01234567";
+const TO = "pt0123456789abcdef01234568";
+const SHOTS = join(process.cwd(), "e2e", "screenshots");
+const REF = join(process.cwd(), "..", "..", "CorpBot-Cargo-Handoff-v2", "reference");
+const FALLBACK = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+  "base64",
+);
+const MONITOR = existsSync(join(REF, "monitor.webp")) ? readFileSync(join(REF, "monitor.webp")) : FALLBACK;
+const COAL = existsSync(join(REF, "coal.webp")) ? readFileSync(join(REF, "coal.webp")) : FALLBACK;
+
+const evidence = [
+  { id: "ev0123456789abcdef01234561", category: "before_loading", resized: false, removed: false, reviewerOnly: false, createdAt: "2026-12-28T12:10:00.000Z", readingStatus: "none" },
+  { id: "ev0123456789abcdef01234562", category: "during_loading", resized: false, removed: false, reviewerOnly: false, createdAt: "2026-12-28T12:20:00.000Z", readingStatus: "none" },
+  { id: "ev0123456789abcdef01234563", category: "departure", resized: false, removed: false, reviewerOnly: false, createdAt: "2026-12-28T12:40:00.000Z", readingStatus: "none" },
+  { id: "ev0123456789abcdef01234564", category: "during_voyage", resized: false, removed: false, reviewerOnly: false, createdAt: "2026-12-28T14:00:00.000Z", readingStatus: "none" },
+  { id: "ev0123456789abcdef01234565", category: "arrival", resized: false, removed: false, reviewerOnly: false, createdAt: "2026-12-28T15:50:00.000Z", readingStatus: "none" },
+  { id: EVIDENCE_COAL, category: "cargo_amount", resized: false, removed: false, reviewerOnly: false, createdAt: "2026-12-28T16:01:00.000Z", readingStatus: "done" },
+  { id: EVIDENCE, category: "distance_calculator", resized: true, removed: false, reviewerOnly: false, createdAt: "2026-12-28T16:00:00.000Z", readingStatus: "done" },
+];
+
+function runBase(id: string, number: number, state: string) {
+  return {
+    id,
+    number,
+    state,
+    outcome: state === "paid" ? "delivered" : null,
+    departure: "yes",
+    version: 4,
+    editVersion: 3,
+    vesselName: "Oconomowoc",
+    propulsion: "steam",
+    fromPort: "North Harbour",
+    toPort: "FJ Warner Docks",
+    startedAt: "2026-12-28T12:00:00.000Z",
+    endedAt: state === "active" || state === "paused" ? null : "2026-12-28T16:00:00.000Z",
+    submittedAt: state === "submitted" || state === "paid" ? "2026-12-28T16:05:00.000Z" : null,
+    closedAt: state === "paid" ? "2026-12-28T16:20:00.000Z" : null,
+    lines: [{ type: "coal", loaded: 150262, delivered: 150262, lost: 0 }],
+    travelledMetres: 37400,
+    directMetres: 22500,
+    maxSpeedHundredths: 1410,
+    estimate: 605,
+    photosRemoved: false,
+    evidence,
+    messages: [{ at: "2026-12-28T16:20:00.000Z", text: "Approved 605" }],
+    openRequest: null,
+    queue: state === "submitted" ? "review" : "none",
+    liveAttendance:
+      state === "active" || state === "paused"
+        ? { voice: "present", stream: "present", streamerUserId: "200000000000000001", streamLink: null, witnesses: 1, channelName: "The Lounge" }
+        : null,
+    calculatorEvidenceId: EVIDENCE,
+  };
+}
+
+const playerRun = runBase(RUN, 1048, "ended");
+const activeRun = runBase(RUN_ACTIVE, 1049, "active");
+const pausedRun = runBase(RUN_PAUSED, 1050, "paused");
+const paidRun = runBase(RUN_PAID, 1046, "paid");
+const awaitingRun = { ...runBase(RUN_REVIEW, 1048, "submitted") };
+
+const reviewerRun = {
+  ...awaitingRun,
+  ownerUserId: "200000000000000002",
+  ownerName: "oMoxxie",
+  findings: [],
+  attendanceSummary: "Complete",
+  quoteHash: "quote-1",
+  payout: 605,
+  breakdown: {
+    baseMillionths: "525917000",
+    distanceBps: "500",
+    speedBps: "500",
+    propulsionBps: "500",
+    bonusBps: "1500",
+    amount: "605",
+  },
+  distanceBonusRemoved: false,
+  payoutTxId: "tx-2198",
+};
+
+const flaggedRun = {
+  ...reviewerRun,
+  id: RUN_FLAGGED,
+  number: 1041,
+  queue: "flagged",
+  state: "submitted",
+  findings: [
+    {
+      id: "fd0123456789abcdef01234567",
+      ruleId: "component_mods",
+      class: "blocking",
+      status: "open",
+      source: "reviewer",
+      playerMessage: "Component mods reported during the voyage.",
+      internalNote: null,
+      reason: null,
+    },
+  ],
+};
+
+cargoPlayerRunSchema.parse(playerRun);
+cargoPlayerRunSchema.parse(activeRun);
+cargoPlayerRunSchema.parse(pausedRun);
+cargoPlayerRunSchema.parse(paidRun);
+cargoPlayerRunSchema.parse(awaitingRun);
+cargoReviewerRunSchema.parse(reviewerRun);
+cargoReviewerRunSchema.parse(flaggedRun);
+cargoMeSchema.parse({
+  capabilities: { owner: true, administrator: true, manageGuild: true, reviewer: true },
+  unavailable: false,
+  cargoVisible: true,
+  moduleEnabled: true,
+  accessOn: true,
+  reviewCount: 1,
+  flaggedCount: 1,
+  consent: { accepted: true, noticeVersion: "2026-12-30", readingAvailable: false },
+  dashboard: { earnings: 760, paidRuns: 2, distanceMetres: 68200, awaitingReview: 1, currencySymbol: "$MH", moneyUnit: "custom" },
+});
+cargoPortSchema.parse({ id: FROM, name: "North Harbour", abbreviation: "NH", active: true, revision: 1 });
+cargoVesselSchema.parse({
+  id: "vs0123456789abcdef01234567",
+  name: "Oconomowoc",
+  propulsion: "steam",
+  auxiliaryEngine: false,
+  companyId: null,
+  registrationStatus: "registered",
+  navigationAids: false,
+  archived: false,
+  revision: 1,
+});
+
+const mineRuns = [activeRun, pausedRun, playerRun, awaitingRun, paidRun];
+
+async function mockApi(page: Page, role: "player" | "reviewer", writes?: { approve: (runId: string) => unknown; reviewRuns: () => unknown[] }) {
+  await page.route("**/api/**", async (route) => {
+    const url = new URL(route.request().url());
+    const path = url.pathname;
+    if (path.includes("/evidence/")) {
+      const coal = path.includes(EVIDENCE_COAL) || path.includes("234561") || path.includes("234562");
+      await route.fulfill({ status: 200, contentType: "image/webp", body: coal ? COAL : MONITOR });
+      return;
+    }
+    const json = (body: unknown) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+    if (path === "/api/me") return json({ user: { id: "200000000000000001", username: "josh", globalName: "Josh", avatar: null } });
+    if (path === "/api/config") return json({ inviteUrl: null, origin: "http://127.0.0.1:5173", privacyContact: "privacy@corpbot.app" });
+    if (path === "/api/guilds") {
+      return json({
+        guilds: [{ id: GUILD, name: "My Ship Server", icon: null, canManage: true, botInstalled: true, status: "active", cargoVisible: true }],
+      });
+    }
+    if (path === `/api/guilds/${GUILD}/notifications/summary`) return json({ unreadCount: 0 });
+    if (path === `/api/guilds/${GUILD}/overview`) {
+      return json({
+        guildId: GUILD,
+        guildName: "My Ship Server",
+        status: "active",
+        botInstalled: true,
+        canManage: true,
+        balance: 1200,
+        currencyName: "Credits",
+        currencySymbol: "$MH",
+        transactions: [],
+        basis: "cash",
+        asOf: "2026-12-30T00:00:00.000Z",
+        moneyUnit: "custom",
+        features: { companiesEnabled: true },
+        corporations: { status: "ok", items: [], total: 0 },
+        availableCash: 1200,
+      });
+    }
+    if (path === `/api/guilds/${GUILD}/cargo/me`) {
+      return json({
+        capabilities: { owner: role === "reviewer", administrator: role === "reviewer", manageGuild: true, reviewer: role === "reviewer" },
+        unavailable: false,
+        cargoVisible: true,
+        moduleEnabled: true,
+        accessOn: true,
+        reviewCount: role === "reviewer" ? 1 : 0,
+        flaggedCount: role === "reviewer" ? 1 : 0,
+        consent: { accepted: true, noticeVersion: "2026-12-30", readingAvailable: false },
+        dashboard: { earnings: 760, paidRuns: 2, distanceMetres: 68200, awaitingReview: 1, currencySymbol: "$MH", moneyUnit: "custom" },
+      });
+    }
+    if (path === `/api/guilds/${GUILD}/cargo/ports`) {
+      return json({
+        ports: [
+          { id: FROM, name: "North Harbour", abbreviation: "NH", active: true, revision: 1 },
+          { id: TO, name: "FJ Warner Docks", abbreviation: "FJ", active: true, revision: 1 },
+        ],
+      });
+    }
+    if (path === `/api/guilds/${GUILD}/cargo/vessels`) {
+      return json({
+        vessels: [
+          { id: "vs0123456789abcdef01234567", name: "Oconomowoc", propulsion: "steam", auxiliaryEngine: false, companyId: null, registrationStatus: "registered", navigationAids: false, archived: false, revision: 1 },
+          { id: "vs0123456789abcdef01234568", name: "S.S. Montserrat", propulsion: "steam", auxiliaryEngine: false, companyId: null, registrationStatus: "registered", navigationAids: false, archived: false, revision: 1 },
+        ],
+      });
+    }
+    if (path === `/api/guilds/${GUILD}/cargo/members` || path.startsWith(`/api/guilds/${GUILD}/cargo/members?`)) {
+      return json({ members: [{ id: "200000000000000001", name: "Josh" }, { id: "200000000000000002", name: "oMoxxie" }] });
+    }
+    if (path === `/api/guilds/${GUILD}/cargo/ready`) return json({ voiceChannel: "The Lounge", streaming: true });
+    if (path === `/api/guilds/${GUILD}/cargo/runs` && url.searchParams.get("scope") === "review") return json({ runs: writes ? writes.reviewRuns() : [reviewerRun] });
+    if (path === `/api/guilds/${GUILD}/cargo/runs` && url.searchParams.get("scope") === "flagged") return json({ runs: [flaggedRun] });
+    if (path === `/api/guilds/${GUILD}/cargo/runs` && url.searchParams.get("scope") === "history") return json({ runs: [paidRun] });
+    if (path === `/api/guilds/${GUILD}/cargo/runs` && url.searchParams.get("scope") === "live") return json({ runs: [] });
+    if (path === `/api/guilds/${GUILD}/cargo/runs` && url.searchParams.get("scope") === "waiting") return json({ runs: [] });
+    if (path === `/api/guilds/${GUILD}/cargo/runs`) return json({ runs: mineRuns });
+    if (path === `/api/guilds/${GUILD}/cargo/runs/${RUN}`) return json({ view: "player", run: playerRun });
+    if (path === `/api/guilds/${GUILD}/cargo/runs/${RUN_ACTIVE}`) return json({ view: "player", run: activeRun });
+    if (path === `/api/guilds/${GUILD}/cargo/runs/${RUN_PAUSED}`) return json({ view: "player", run: pausedRun });
+    if (path === `/api/guilds/${GUILD}/cargo/runs/${RUN_REVIEW}`) {
+      const current = writes?.reviewRuns().find((item) => (item as { id: string }).id === RUN_REVIEW) ?? reviewerRun;
+      return json({ view: role === "reviewer" ? "reviewer" : "player", run: role === "reviewer" ? current : awaitingRun });
+    }
+    if (path === `/api/guilds/${GUILD}/cargo/runs/${RUN_FLAGGED}`) return json({ view: "reviewer", run: flaggedRun });
+    if (writes && path.startsWith(`/api/guilds/${GUILD}/cargo/runs/`)) {
+      const id = path.split("/")[5];
+      const found = writes.reviewRuns().find((item) => (item as { id: string }).id === id);
+      if (found) return json({ view: "reviewer", run: found });
+    }
+    if (path === `/api/guilds/${GUILD}/cargo/runs/${RUN_PAID}`) return json({ view: role === "reviewer" ? "reviewer" : "player", run: role === "reviewer" ? { ...reviewerRun, ...paidRun, state: "paid", payout: 605 } : paidRun });
+    if (path.endsWith("/attendance")) {
+      return json({
+        summary: { row: { text: "Complete" } },
+        intervals: [{ id: "in1", kind: "voice", status: "present", channel_name: "The Lounge", started_at: "2026-12-28T12:00:00.000Z", ended_at: "2026-12-28T16:00:00.000Z" }],
+      });
+    }
+    if (path.endsWith("/reversal")) return json({ amount: 605, balance: 1200, resultingBalance: 595 });
+    if (path === `/api/guilds/${GUILD}/settings`) {
+      return json({
+        guildId: GUILD,
+        status: "active",
+        settings: {
+          workEnabled: true,
+          workMin: 10,
+          workMax: 25,
+          workCooldownSeconds: 3600,
+          transfersEnabled: true,
+          companiesEnabled: true,
+          currencyName: "Credits",
+          currencySymbol: "$MH",
+          filingFee: 0,
+          minStartingCapital: 0,
+          corporationCap: 100,
+          memberCap: 100,
+          corporateRevenueRateBps: 0,
+          forumChannelId: null,
+          memberName: "display_name",
+          payCycle: "daily",
+        },
+      });
+    }
+    if (path === `/api/guilds/${GUILD}/cargo/settings`) {
+      return json({
+        enabled: true,
+        reviewerRoleId: "300000000000000001",
+        announcementChannelId: "400000000000000001",
+        forumChannelId: "400000000000000002",
+        forumTagIds: ["500000000000000001"],
+        voiceChannelMode: "all",
+        voiceChannelIds: [],
+        revision: 1,
+        rates: {
+          coalMillionths: "3500",
+          oilMillionths: "200",
+          largeCrateMillionths: "12000000",
+          smallCrateMillionths: "5000000",
+          carMillionths: "10000000",
+          log10mMillionths: "12000000",
+          log5mMillionths: "5000000",
+        },
+        bonuses: { distanceBpsPer20km: 500, speedBps: 500, steamBps: 500, sailBps: 3500 },
+        limits: { minDistanceMetres: 10000, maxSpeedHundredths: 2000 },
+      });
+    }
+    if (path === `/api/guilds/${GUILD}/cargo/channels`) {
+      return json({
+        channels: [
+          { id: "400000000000000001", name: "cargo-announcement", type: 0 },
+          { id: "400000000000000002", name: "mission-submissions", type: 15, tags: [{ id: "500000000000000001", name: "Cargo" }] },
+          { id: "400000000000000003", name: "The Lounge", type: 2 },
+        ],
+      });
+    }
+    if (path === `/api/guilds/${GUILD}/cargo/roles`) return json({ roles: [{ id: "300000000000000001", name: "Cargomaster" }] });
+    if (path === `/api/guilds/${GUILD}/forums`) return json({ forums: [] });
+    if (path === `/api/guilds/${GUILD}/publications`) return json({ publications: [] });
+    if (writes && route.request().method() === "POST" && path.endsWith("/approve")) {
+      const runId = path.split("/").at(-2) ?? "";
+      return json(writes.approve(runId));
+    }
+    if (route.request().method() !== "GET") return route.fulfill({ status: 501, contentType: "application/json", body: JSON.stringify({ error: { message: "This screenshot fixture does not accept writes." } }) });
+    return json({});
+  });
+}
+
+async function shot(page: Page, name: string, width: number) {
+  mkdirSync(SHOTS, { recursive: true });
+  await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+  await page.screenshot({ path: join(SHOTS, `${name}-${width}.png`), fullPage: true });
+}
+
+for (const width of [1440, 390]) {
+  test.describe(`cargo dashboard ${width}px`, () => {
+    test("player home, start, finish, review, settings and privacy", async ({ page }) => {
+      await mockApi(page, "player");
+      await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+      await page.goto(`/app/${GUILD}/cargo`);
+      await expect(page.getByRole("heading", { name: "Cargo runs" })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Start run" })).toBeVisible();
+      await expect(page.getByText("Recent runs")).toBeVisible();
+      await expect(page.getByText("Saved vessels")).toBeVisible();
+      await shot(page, "cargo-home-player", width);
+
+      await page.getByRole("button", { name: "Start run" }).click();
+      await expect(page.getByRole("heading", { name: "Start cargo run" })).toBeVisible();
+      await expect(page.getByText("Seed 8066, component mods off, multiplayer hosted by me.")).toBeVisible();
+      await expect(page.getByRole("button", { name: "Coal" })).toBeVisible();
+      await page.locator(".modal.cargo-start").evaluate((node) => {
+        node.scrollTop = node.scrollHeight;
+      });
+      await expect(page.getByRole("button", { name: "Start & announce" })).toBeVisible();
+      await page.locator(".modal.cargo-start").evaluate((node) => {
+        node.scrollTop = 0;
+      });
+      await shot(page, "cargo-start", width);
+      await page.keyboard.press("Escape");
+
+      await page.goto(`/app/${GUILD}/cargo/${RUN_ACTIVE}`);
+      await expect(page.getByRole("button", { name: "Finish run" })).toBeVisible();
+      await expect(page.getByText("The Lounge")).toBeVisible();
+      await expect(page.getByText("Detected")).toBeVisible();
+      await shot(page, "cargo-active", width);
+
+      await page.goto(`/app/${GUILD}/cargo/${RUN_PAUSED}`);
+      await expect(page.getByRole("button", { name: "Resume" })).toBeVisible();
+      await shot(page, "cargo-paused", width);
+
+      await page.goto(`/app/${GUILD}/cargo/${RUN}`);
+      await expect(page.getByRole("button", { name: "Submit" })).toBeVisible();
+      await expect(page.getByText("This voyage followed the cargo rules.")).toBeVisible();
+      await expect(page.getByText("Estimated payout")).toBeVisible();
+      await expect(page.getByText("Resized copy.")).toBeVisible();
+      await shot(page, "cargo-finish", width);
+
+      await page.goto(`/app/${GUILD}/cargo/${RUN_REVIEW}`);
+      await expect(page.getByText("Awaiting review")).toBeVisible();
+      await shot(page, "cargo-awaiting", width);
+
+      await mockApi(page, "reviewer");
+      await page.goto(`/app/${GUILD}/cargo?scope=review`);
+      await expect(page.getByRole("button", { name: "Approve & pay" })).toBeVisible();
+      await expect(page.getByRole("link", { name: "Flag for review" })).toBeVisible();
+      await expect(page.getByText("Complete")).toBeVisible();
+      await expect(page.getByText("Rounded payout")).toBeVisible();
+      await shot(page, "cargo-review", width);
+
+      await page.getByRole("link", { name: "Flag for review" }).click();
+      await expect(page.getByText("Correct a reading")).toBeVisible();
+      await page.getByText("Correct a reading").click();
+      await expect(page.getByRole("button", { name: "Save correction" })).toBeVisible();
+      await shot(page, "cargo-review-detail", width);
+      await page.locator("summary", { hasText: "Attendance" }).click();
+      await expect(page.getByText("0 interruptions · 1 channel · 0 witnesses")).toBeVisible();
+      await expect(page.getByText("The Lounge")).toBeVisible();
+      await expect(page.getByText("Go Live shows a stream was on, not what it showed.")).toBeVisible();
+
+      await page.goto(`/app/${GUILD}/cargo?scope=flagged`);
+      await expect(page.getByText("oMoxxie")).toBeVisible();
+      await shot(page, "cargo-flagged", width);
+
+      await page.goto(`/app/${GUILD}/cargo/${RUN_FLAGGED}`);
+      await expect(page.getByText("Component mods reported during the voyage.")).toBeVisible();
+      await expect(page.getByRole("button", { name: "Remove distance bonus" })).toHaveCount(0);
+      await page.locator("summary", { hasText: "Distance bonus" }).click();
+      await expect(page.getByRole("button", { name: "Remove distance bonus" })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Restore distance bonus" })).toHaveCount(0);
+      await shot(page, "cargo-flagged-detail", width);
+
+      await page.goto(`/app/${GUILD}/cargo?scope=history`);
+      await expect(page.getByText("North Harbour")).toBeVisible();
+      await shot(page, "cargo-history", width);
+
+      await page.goto(`/app/${GUILD}/cargo/${RUN_PAID}`);
+      await expect(page.getByText("Paid", { exact: true })).toBeVisible();
+      await shot(page, "cargo-payment", width);
+
+      await page.goto(`/app/${GUILD}/settings`);
+      await expect(page.getByRole("heading", { name: "Cargo runs" })).toBeVisible();
+      await page.locator("summary", { hasText: "Rates" }).click();
+      await expect(page.getByText("Coal per piece")).toBeVisible();
+      await shot(page, "cargo-settings", width);
+
+      await page.goto("/privacy");
+      await expect(page.getByRole("heading", { name: "Privacy" })).toBeVisible();
+      await expect(page.getByText("privacy@corpbot.app")).toBeVisible();
+      await expect(page.getByText("CorpBot does not record voice audio or stream video.")).toBeVisible();
+      await expect(page.getByText("CorpBot uses GoatCounter for aggregate website usage on corpbot.app and sends general page labels without server or corporation IDs.")).toBeVisible();
+      await expect(page.getByText("the earliest applicable deadline")).toBeVisible();
+      await shot(page, "privacy", width);
+
+      if (width === 390) {
+        await page.goto(`/app/${GUILD}/cargo`);
+        await expect(page.getByRole("navigation", { name: "Sections" })).toBeVisible();
+        await expect(page.getByRole("link", { name: "Cargo" })).toBeVisible();
+        await shot(page, "cargo-mobile-nav", width);
+      }
+    });
+
+    test("approves consecutive voyages and ignores duplicate input", async ({ page }) => {
+      const second = {
+        ...reviewerRun,
+        id: "v0123456789abcdef01234573",
+        number: 1051,
+        quoteHash: "quote-2",
+        ownerName: "oMoxxie",
+      };
+      let queue = [reviewerRun, second];
+      const approvals: string[] = [];
+      await mockApi(page, "reviewer", {
+        reviewRuns: () => queue,
+        approve: (runId) => {
+          approvals.push(runId);
+          queue = queue.filter((run) => run.id !== runId);
+          return { runId, number: 1048, action: "approve", state: "paid", amount: 605, transactionId: "tx-2198", at: "2026-12-28T16:20:00.000Z" };
+        },
+      });
+      await page.goto(`/app/${GUILD}/cargo?scope=review`);
+      const approve = page.getByRole("button", { name: "Approve & pay" });
+      await expect(approve).toBeDisabled();
+      await page.waitForTimeout(600);
+      await expect(approve).toBeEnabled();
+      await approve.dblclick();
+      await expect.poll(() => approvals.length).toBe(1);
+      await expect(page.getByText("#1051")).toBeVisible();
+      await page.waitForTimeout(600);
+      await page.getByRole("button", { name: "Approve & pay" }).focus();
+      await page.keyboard.press("Enter");
+      await page.keyboard.press("Enter");
+      await expect.poll(() => approvals.length).toBe(2);
+      expect(approvals).toEqual([RUN_REVIEW, second.id]);
+    });
+
+    test("ignores Space and rapid taps, keeps review usable when the calculator fails, and hides Approve on a paid voyage", async ({ page }) => {
+      let queue = [reviewerRun];
+      const approvals: string[] = [];
+      await mockApi(page, "reviewer", {
+        reviewRuns: () => queue,
+        approve: (runId) => {
+          approvals.push(runId);
+          queue = queue.filter((run) => run.id !== runId);
+          return { runId, number: 1048, action: "approve", state: "paid", amount: 605, transactionId: "tx-2198", at: "2026-12-28T16:20:00.000Z" };
+        },
+      });
+      await page.route(`**/api/guilds/${GUILD}/cargo/runs/${RUN_REVIEW}/evidence/**`, async (route) => {
+        await route.fulfill({ status: 404, body: "missing" });
+      });
+      await page.goto(`/app/${GUILD}/cargo?scope=review`);
+      await expect(page.getByText("Image unavailable").first()).toBeVisible();
+      const approve = page.getByRole("button", { name: "Approve & pay" });
+      await expect(approve).toBeDisabled();
+      await page.waitForTimeout(600);
+      await expect(approve).toBeEnabled();
+      await expect(page.getByRole("link", { name: "Flag for review" })).toBeVisible();
+      await approve.focus();
+      await page.keyboard.down(" ");
+      await page.keyboard.down(" ");
+      await page.keyboard.up(" ");
+      await expect.poll(() => approvals.length).toBe(1);
+
+      await page.goto(`/app/${GUILD}/cargo/${RUN_PAID}`);
+      await expect(page.getByRole("button", { name: "Approve & pay" })).toHaveCount(0);
+      await expect(page.getByText("Correct a reading")).toHaveCount(0);
+      await page.getByRole("button", { name: "Reverse payment" }).click();
+      await expect(page.getByRole("heading", { name: "Reverse payment" })).toBeVisible();
+      await expect(page.getByText(/Reverse 605/)).toBeVisible();
+    });
+
+    test("uses the same approval safeguards on the voyage detail page", async ({ page }) => {
+      const approvals: string[] = [];
+      await mockApi(page, "reviewer", {
+        reviewRuns: () => [reviewerRun],
+        approve: (runId) => {
+          approvals.push(runId);
+          return { runId, number: 1048, action: "approve", state: "paid", amount: 605, transactionId: "tx-2198", at: "2026-12-28T16:20:00.000Z" };
+        },
+      });
+      await page.goto(`/app/${GUILD}/cargo/${RUN_REVIEW}`);
+      const approve = page.getByRole("button", { name: "Approve & pay" });
+      await expect(approve).toBeDisabled();
+      await page.waitForTimeout(600);
+      await expect(approve).toBeEnabled();
+      await approve.dblclick();
+      await expect.poll(() => approvals.length).toBe(1);
+    });
+  });
+}

@@ -2,15 +2,43 @@ import { useCallback, useEffect, useState } from "react";
 
 export class ApiError extends Error {
   readonly status: number;
-  constructor(status: number, message: string) {
+  readonly retryAfter: number;
+  constructor(status: number, message: string, retryAfter = 1) {
     super(message);
     this.name = "ApiError";
     this.status = status;
+    this.retryAfter = retryAfter;
   }
 }
 
 export async function apiGet<T>(path: string): Promise<T> {
   const response = await fetch(path, { credentials: "same-origin" });
+  return read<T>(response);
+}
+
+export async function apiUpload<T>(path: string, bytes: Blob): Promise<T> {
+  let last: Response | null = null;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    last = await fetch(path, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "content-type": "application/octet-stream", "x-csrf-token": readCsrf() },
+      body: bytes,
+    });
+    if (last.status !== 503 || attempt === 2) return read<T>(last);
+    const retryAfter = Number(last.headers.get("Retry-After") ?? "1");
+    const waitSeconds = Number.isFinite(retryAfter) ? retryAfter : 1;
+    await new Promise((resolve) => window.setTimeout(resolve, Math.min(Math.max(waitSeconds, 1), 5) * 1000));
+  }
+  return read<T>(last!);
+}
+
+export async function apiDelete<T>(path: string): Promise<T> {
+  const response = await fetch(path, {
+    method: "DELETE",
+    credentials: "same-origin",
+    headers: { "x-csrf-token": readCsrf() },
+  });
   return read<T>(response);
 }
 
@@ -27,7 +55,7 @@ export async function apiSend<T>(path: string, method: "POST" | "PATCH", payload
 async function read<T>(response: Response): Promise<T> {
   const body = (await response.json().catch(() => null)) as { error?: { message?: string } } | null;
   if (!response.ok) {
-    throw new ApiError(response.status, body?.error?.message ?? "The ledger is unreachable.");
+    throw new ApiError(response.status, body?.error?.message ?? "The ledger is unreachable.", Number(response.headers.get("Retry-After") ?? "1"));
   }
   return body as T;
 }

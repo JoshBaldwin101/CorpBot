@@ -10,7 +10,13 @@ dist/
 *.sqlite-wal
 *.sqlite-shm
 data/
+evidence/
 coverage/
+apps/web/test-results/
+apps/web/playwright-report/
+CorpBot-Cargo-Handoff-v2/
+apps/web/e2e/screenshots/
+apps/web/e2e/generated-evidence.jpg
 .DS_Store
 Thumbs.db
 .idea/

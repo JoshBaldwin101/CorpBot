@@ -9,6 +9,8 @@ import type { DiscordProfile, GuildNickname } from "../domains/universe.js";
 import { AppError, errorBody } from "../errors.js";
 import { newId, safeEqual } from "../ids.js";
 import { forumBlocker, type ForumAdapter } from "../publish/forum.js";
+import { registerCargoRoutes } from "./cargo-routes.js";
+import type { CargoCapability } from "@corpbot/shared";
 
 const sessionBody = z.object({
   tokenHash: z.string().regex(/^[a-f0-9]{64}$/),
@@ -51,6 +53,12 @@ export type ServerDeps = {
   sqlite: SqliteDatabase;
   internalToken: string;
   resolveAdmin: (guildId: string, userId: string) => Promise<boolean>;
+  resolveCargoCapabilities?: (
+    guildId: string,
+    userId: string,
+    reviewerRoleId: string | null,
+    fresh: boolean,
+  ) => Promise<CargoCapability | "unavailable" | "absent">;
   forums?: ForumAdapter;
   onPublicationQueued?: () => void;
   onNotificationQueued?: () => void;
@@ -58,6 +66,10 @@ export type ServerDeps = {
   lookupUsers?: (userIds: string[]) => Promise<DiscordProfile[]>;
   lookupMember?: (guildId: string, userId: string) => Promise<MemberLookup>;
   lookupNicknames?: (guildId: string, userIds: string[]) => Promise<GuildNickname[]>;
+  listCargoChannels?: (guildId: string) => Promise<{ id: string; name: string; type: number; tags?: { id: string; name: string }[] }[]>;
+  listCargoRoles?: (guildId: string) => Promise<{ id: string; name: string }[]>;
+  listCargoMembers?: (guildId: string, query?: string) => Promise<{ id: string; name: string }[]>;
+  readCargoReady?: (guildId: string, userId: string) => Promise<{ voiceChannel: string | null; streaming: boolean | null }>;
   logger?: boolean;
 };
 
@@ -84,13 +96,20 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   });
 
   app.setErrorHandler((error, request, reply) => {
-    if (error instanceof AppError) return reply.code(error.status).send(errorBody(error));
+    if (error instanceof AppError) {
+      if (error.status === 503 && error.details?.retryAfter) reply.header("Retry-After", String(error.details.retryAfter));
+      return reply.code(error.status).send(errorBody(error));
+    }
     if (!deps.logger) request.log.error({ err: error });
     return reply.code(500).send(errorBody(new AppError("INTERNAL", "Something went wrong.", 500)));
   });
 
   app.setNotFoundHandler((_request, reply) => {
     reply.code(404).send(errorBody(new AppError("NOT_FOUND", "Not found.", 404)));
+  });
+
+  app.addContentTypeParser("application/octet-stream", { parseAs: "buffer", bodyLimit: 4_100_000 }, (_request, body, done) => {
+    done(null, body);
   });
 
   app.get("/healthz", async () => ({ ok: true }));
@@ -114,7 +133,12 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
 
   app.get("/v1/guilds", async (request) => {
     const session = requireSession(deps, request.headers["x-session-hash"]);
-    return { guilds: deps.services.sessions.visibleGuilds(session) };
+    return {
+      guilds: deps.services.sessions.visibleGuilds(session).map((guild) => ({
+        ...guild,
+        cargoVisible: guild.botInstalled ? deps.services.cargo.runs.visible(guild.id, session.userId) : false,
+      })),
+    };
   });
 
   app.get("/v1/guilds/:guildId/overview", async (request) => {
@@ -247,6 +271,17 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   registerCompanyRoutes(app, deps, "companies");
   registerCompanyRoutes(app, deps, "corporations");
   registerGovernanceRoutes(app, deps);
+  registerCargoRoutes(app, {
+    services: deps.services,
+    requireSession: (header) => requireSession(deps, header),
+    guildParam,
+    parseBody,
+    resolveCargoCapabilities: deps.resolveCargoCapabilities,
+    listChannels: deps.listCargoChannels,
+    listRoles: deps.listCargoRoles,
+    listMembers: deps.listCargoMembers,
+    readReady: deps.readCargoReady,
+  });
 
   app.get("/v1/guilds/:guildId/corporations/:companyId/logo", async (request, reply) => {
     const session = requireSession(deps, request.headers["x-session-hash"]);

@@ -18,6 +18,7 @@ import {
   type OverviewRange,
   type SettingsResponse,
 } from "@corpbot/shared";
+import { CargoSettings } from "../components/cargo/CargoSettings";
 import { useEffect, useRef, useState } from "react";
 import { Link, Navigate, useNavigate, useParams } from "react-router";
 import { BalanceChart } from "../components/BalanceChart";
@@ -457,6 +458,7 @@ export function Settings() {
           {saving ? "Saving" : "Save"}
         </button>
       </form>
+      <CargoSettings guildId={guildId} />
       <Publications guildId={guildId} />
     </section>
   );

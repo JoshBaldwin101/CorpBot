@@ -27,6 +27,7 @@ export const guildSummarySchema = z.object({
   canManage: z.boolean(),
   botInstalled: z.boolean(),
   status: z.enum(["pending_setup", "active", "removed", "not_installed"]),
+  cargoVisible: z.boolean().default(false),
 });
 
 export const guildListSchema = z.object({
@@ -224,6 +225,7 @@ export const transactionListSchema = z.object({
 export const publicConfigSchema = z.object({
   inviteUrl: z.string().nullable(),
   origin: z.string(),
+  privacyContact: z.string().nullable().optional(),
 });
 
 export const healthSchema = z.object({

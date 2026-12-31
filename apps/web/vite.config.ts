@@ -10,7 +10,15 @@ export default defineConfig({
       "@corpbot/shared": fileURLToPath(new URL("../../packages/shared/src/index.ts", import.meta.url)),
     },
   },
-  server: { port: 5173 },
+  server: {
+    port: 5173,
+    proxy: process.env.CORPBOT_E2E_API
+      ? {
+          "/api": { target: process.env.CORPBOT_E2E_API, changeOrigin: true },
+          "/__test": { target: process.env.CORPBOT_E2E_API, changeOrigin: true },
+        }
+      : undefined,
+  },
   test: {
     environment: "node",
     include: ["src/**/*.test.ts"],

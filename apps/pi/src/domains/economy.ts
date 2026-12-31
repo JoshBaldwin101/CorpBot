@@ -494,6 +494,8 @@ function historyLabel(operation: string, delta: number, context: Record<string, 
   if (operation === "company_pay") return delta < 0 ? `Paid from ${company}` : `Payment from ${company}`;
   if (operation === "payroll") return `Payroll from ${company}`;
   if (operation === "share_trade") return delta < 0 ? `Shares of ${company}` : `Share sale of ${company}`;
+  if (operation === "cargo_payout") return `Cargo run #${typeof context.number === "number" ? context.number : ""}`.trim();
+  if (operation === "cargo_reversal") return `Cargo payment reversed #${typeof context.number === "number" ? context.number : ""}`.trim();
   return operation;
 }
 

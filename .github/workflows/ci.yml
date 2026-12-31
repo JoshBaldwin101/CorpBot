@@ -8,12 +8,20 @@ on:
 permissions:
   contents: read
 
+env:
+  OPENAI_API_KEY: ""
+  DISCORD_BOT_TOKEN: ""
+  DISCORD_CLIENT_SECRET: ""
+  PI_INTERNAL_API_TOKEN: ""
+
 jobs:
   ci:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
@@ -25,4 +33,8 @@ jobs:
       - run: pnpm --filter @corpbot/pi build
       - run: pnpm --filter @corpbot/web test
       - run: pnpm --filter @corpbot/web typecheck
+      - run: pnpm --filter @corpbot/web build
+      - run: pnpm exec playwright install --with-deps chromium
+        working-directory: apps/web
+      - run: pnpm --filter @corpbot/web test:e2e
       - run: pnpm lint

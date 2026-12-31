@@ -9,7 +9,7 @@ function render(path: string, unreadCount = 0) {
     createElement(
       MemoryRouter,
       { initialEntries: [path] },
-      createElement(MobileNav, { guildId: "100000000000000001", pollUnread: false, unreadCount }),
+      createElement(MobileNav, { guildId: "100000000000000001", pollUnread: false, unreadCount, cargoVisible: true }),
     ),
   );
 }
@@ -19,6 +19,7 @@ describe("mobile navigation", () => {
     const html = render("/app/100000000000000001");
     expect(html).toContain('href="/app/100000000000000001"');
     expect(html).toContain('href="/app/100000000000000001/corporations"');
+    expect(html).toContain('href="/app/100000000000000001/cargo"');
     expect(html).toContain('href="/app/100000000000000001/notifications"');
     expect(html).toContain("Overview");
     expect(html).toContain("Corporations");
