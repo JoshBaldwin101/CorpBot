@@ -543,6 +543,12 @@ export const cargoCapabilitySchema = z.object({
   reviewer: z.boolean(),
 });
 
+export function hasCargoReviewerAccess(
+  capabilities: { owner?: boolean; administrator?: boolean; reviewer?: boolean } | null | undefined,
+): boolean {
+  return Boolean(capabilities && (capabilities.reviewer || capabilities.owner || capabilities.administrator));
+}
+
 export const cargoMeSchema = z.object({
   capabilities: cargoCapabilitySchema.nullable(),
   unavailable: z.boolean(),

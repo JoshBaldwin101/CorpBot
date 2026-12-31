@@ -1,4 +1,4 @@
-import { canManageGuild, discordAvatarHash, snowflakeSchema } from "@corpbot/shared";
+import { canEditGuildSettings, canManageGuild, discordAvatarHash, snowflakeSchema } from "@corpbot/shared";
 import type { SqliteDatabase } from "../db/connection.js";
 import { AppError } from "../errors.js";
 import { nowIso } from "../ids.js";
@@ -121,6 +121,7 @@ export function createSessions(sqlite: SqliteDatabase, universe: UniverseDomain)
           name: row?.name || guild.name,
           icon: guild.icon,
           canManage: canManageGuild(guild.owner, guild.permissions),
+          canEditSettings: canEditGuildSettings(guild.owner, guild.permissions),
           botInstalled: installed,
           status: row?.status ?? "not_installed",
           cargoVisible: false,

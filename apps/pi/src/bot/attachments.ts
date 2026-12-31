@@ -36,6 +36,7 @@ export async function readDiscordAttachment(
   const advertised = Number(response.headers.get("content-length") ?? "0");
   if (Number.isFinite(advertised) && advertised > maxBytes) throw new AppError("INVALID", limitMessage, 422);
   const bytes = await readBounded(response, maxBytes, limitMessage);
+  if (Number.isFinite(advertised) && advertised > 0 && bytes.length !== advertised) throw downloadError();
   const contentType = response.headers.get("content-type") ?? "";
   if (isHostErrorPage(bytes, contentType)) throw downloadError();
   return bytes;

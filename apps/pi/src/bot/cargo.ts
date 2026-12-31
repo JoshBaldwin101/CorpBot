@@ -21,6 +21,7 @@ import { CARGO_RULE_BY_ID, type CargoType } from "@corpbot/shared";
 import type { Services } from "../domains/services.js";
 import { AppError } from "../errors.js";
 import { cargoHash } from "../domains/cargo/hash.js";
+import { EVIDENCE_SOURCE_MAX_BYTES } from "../cargo/evidence-store.js";
 import { readDiscordAttachment } from "./attachments.js";
 
 type PendingStart = {
@@ -372,7 +373,10 @@ export async function replyToCargoComponent(
       }
       const files = interaction.fields.getUploadedFiles("photos", true);
       for (const file of files.values()) {
-        const bytes = await readDiscordAttachment({ url: file.url, size: file.size });
+        const bytes = await readDiscordAttachment(
+          { url: file.url, size: file.size },
+          { maxBytes: EVIDENCE_SOURCE_MAX_BYTES, limitMessage: "That photo is too large to process. Keep it under 25 MB." },
+        );
         const uploaded = await services.cargo.evidence.upload(interaction.guildId, runId ?? "", actor(interaction), {
           requestId: `ix:${interaction.id}:${file.id}`,
           category,
@@ -873,5 +877,8 @@ export function wireCargoVoice(client: Client, services: Services): void {
 }
 
 export async function downloadCargoAttachment(url: string, size: number): Promise<Buffer> {
-  return readDiscordAttachment({ url, size });
+  return readDiscordAttachment(
+    { url, size },
+    { maxBytes: EVIDENCE_SOURCE_MAX_BYTES, limitMessage: "That photo is too large to process. Keep it under 25 MB." },
+  );
 }

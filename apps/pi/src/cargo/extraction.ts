@@ -58,7 +58,7 @@ function outputText(payload: unknown): string | null {
 }
 
 async function imageForSend(bytes: Buffer): Promise<string> {
-  const cleaned = await sharp(bytes, { failOn: "none", pages: 1, animated: false }).rotate().jpeg({ quality: 90 }).toBuffer();
+  const cleaned = await sharp(bytes, { failOn: "error", limitInputPixels: 40_000_000, pages: 1, animated: false }).rotate().jpeg({ quality: 90 }).toBuffer();
   return `data:image/jpeg;base64,${cleaned.toString("base64")}`;
 }
 

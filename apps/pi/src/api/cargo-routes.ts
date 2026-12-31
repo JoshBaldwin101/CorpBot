@@ -15,6 +15,7 @@ import {
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { Services } from "../domains/services.js";
+import { hasCargoReviewerAccess } from "@corpbot/shared";
 import type { Actor } from "../domains/cargo/runs.js";
 import { AppError } from "../errors.js";
 import type { SessionView } from "../domains/sessions.js";
@@ -46,6 +47,14 @@ export function registerCargoRoutes(app: FastifyInstance, deps: CargoRouteDeps):
     const capabilities = deps.resolveCargoCapabilities
       ? await deps.resolveCargoCapabilities(guildId, session.userId, settings.reviewerRoleId, fresh)
       : "unavailable";
+    if (capabilities !== "unavailable" && capabilities !== "absent" && hasCargoReviewerAccess(capabilities) && !capabilities.reviewer) {
+      return {
+        userId: session.userId,
+        username: session.username,
+        globalName: session.globalName,
+        capabilities: { ...capabilities, reviewer: true },
+      };
+    }
     return { userId: session.userId, username: session.username, globalName: session.globalName, capabilities };
   }
 
@@ -56,13 +65,13 @@ export function registerCargoRoutes(app: FastifyInstance, deps: CargoRouteDeps):
 
   function requireReviewer(who: Actor): void {
     requireAvailable(who);
-    if (!who.capabilities.reviewer) throw new AppError("FORBIDDEN", "A cargo reviewer has to do that.", 403);
+    if (!hasCargoReviewerAccess(who.capabilities)) throw new AppError("FORBIDDEN", "A cargo reviewer has to do that.", 403);
   }
 
   function requireSettings(who: Actor): void {
     requireAvailable(who);
-    if (!who.capabilities.owner && !who.capabilities.administrator && !who.capabilities.manageGuild) {
-      throw new AppError("FORBIDDEN", "A server admin has to do that.", 403);
+    if (!who.capabilities.owner && !who.capabilities.administrator) {
+      throw new AppError("FORBIDDEN", "The server owner or an Administrator has to do that.", 403);
     }
   }
 
@@ -198,7 +207,7 @@ export function registerCargoRoutes(app: FastifyInstance, deps: CargoRouteDeps):
       guildId,
       runParam(request.params),
       who,
-      Boolean(who.capabilities !== "unavailable" && who.capabilities !== "absent" && who.capabilities.reviewer),
+      Boolean(who.capabilities !== "unavailable" && who.capabilities !== "absent" && hasCargoReviewerAccess(who.capabilities)),
     );
   });
 
@@ -345,7 +354,7 @@ export function registerCargoRoutes(app: FastifyInstance, deps: CargoRouteDeps):
     const evidenceId = (request.params as { evidenceId?: string }).evidenceId ?? "";
     if (!cargoEvidenceIdSchema.safeParse(evidenceId).success) throw new AppError("NOT_FOUND", "Image unavailable.", 404);
     const size = ((request.query as { size?: string }).size ?? "full") === "thumb" ? "thumb" : "full";
-    const reviewer = who.capabilities.reviewer || who.capabilities.owner || who.capabilities.administrator;
+    const reviewer = hasCargoReviewerAccess(who.capabilities);
     const file = deps.services.cargo.evidence.read(guildId, runParam(request.params), evidenceId, who, size, reviewer);
     return reply.header("content-type", file.contentType).header("cache-control", "private, no-store").header("x-content-type-options", "nosniff").send(file.bytes);
   });
@@ -476,9 +485,9 @@ export function registerCargoRoutes(app: FastifyInstance, deps: CargoRouteDeps):
       z.object({
         requestId: cargoRequestIdSchema,
         expectedVersion: z.number().int().positive(),
-        travelledMetres: z.number().int().optional(),
-        directMetres: z.number().int().optional(),
-        maxSpeedHundredths: z.number().int().optional(),
+        travelledMetres: z.number().int().nonnegative().optional(),
+        directMetres: z.number().int().nonnegative().optional(),
+        maxSpeedHundredths: z.number().int().nonnegative().optional(),
         outcome: z.enum(["delivered", "sunk", "abandoned", "cargo_lost", "cancel_request"]).optional(),
         departure: z.enum(["yes", "no", "unknown"]).optional(),
         lines: z

@@ -162,7 +162,7 @@ async function mockApi(page: Page, role: "player" | "reviewer", writes?: { appro
     if (path === "/api/config") return json({ inviteUrl: null, origin: "http://127.0.0.1:5173", privacyContact: "privacy@corpbot.app" });
     if (path === "/api/guilds") {
       return json({
-        guilds: [{ id: GUILD, name: "My Ship Server", icon: null, canManage: true, botInstalled: true, status: "active", cargoVisible: true }],
+        guilds: [{ id: GUILD, name: "My Ship Server", icon: null, canManage: true, canEditSettings: true, botInstalled: true, status: "active", cargoVisible: true }],
       });
     }
     if (path === `/api/guilds/${GUILD}/notifications/summary`) return json({ unreadCount: 0 });
@@ -173,6 +173,7 @@ async function mockApi(page: Page, role: "player" | "reviewer", writes?: { appro
         status: "active",
         botInstalled: true,
         canManage: true,
+        canEditSettings: true,
         balance: 1200,
         currencyName: "Credits",
         currencySymbol: "$MH",

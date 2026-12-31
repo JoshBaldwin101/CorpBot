@@ -276,6 +276,7 @@ describe("shared cargo contracts", () => {
       name: "Test",
       icon: null,
       canManage: false,
+      canEditSettings: false,
       botInstalled: true,
       status: "active",
     });

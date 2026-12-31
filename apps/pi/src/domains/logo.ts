@@ -1,14 +1,7 @@
-import { createRequire } from "node:module";
 import sharp from "sharp";
 import type { Metadata, Sharp } from "sharp";
 import { AppError } from "../errors.js";
-
-const require = createRequire(import.meta.url);
-const decodeHeic = require("heic-decode") as (input: { buffer: Buffer }) => Promise<{
-  width: number;
-  height: number;
-  data: Uint8ClampedArray;
-}>;
+import { assertHeifSafeToDecode, decodeHeicRaster, readHeifDimensions } from "./heif.js";
 
 export const LOGO_MAX_BYTES = 2 * 1024 * 1024;
 export const LOGO_MAX_SOURCE_BYTES = 25 * 1024 * 1024;
@@ -58,10 +51,21 @@ export function hasImageMagic(input: Buffer): boolean {
   return input.toString("ascii", 4, 8) === "ftyp";
 }
 
+let logoQueue: Promise<void> = Promise.resolve();
+
 export async function validateLogo(input: Buffer): Promise<ValidatedLogo> {
+  const run = logoQueue.then(() => validateLogoNow(input));
+  logoQueue = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  return run;
+}
+
+async function validateLogoNow(input: Buffer): Promise<ValidatedLogo> {
   if (input.length === 0 || looksLikeMarkup(input)) throw unreadable();
   if (input.length > LOGO_MAX_SOURCE_BYTES) throw limit();
-  const declared = headerPixels(input);
+  const declared = headerPixels(input) ?? readHeifDimensions(input)?.pixels ?? null;
   if (declared !== null && declared > LOGO_MAX_INPUT_PIXELS) throw limit();
   const meta = await readMetadata(input);
   const width = meta.width ?? 0;
@@ -103,6 +107,7 @@ function headerPixels(input: Buffer): number | null {
   if (jpeg !== null) return jpeg;
   return gifHeaderPixels(input);
 }
+
 
 function pngHeaderPixels(input: Buffer): number | null {
   if (input.length < 24 || input[0] !== 0x89 || input.toString("ascii", 12, 16) !== "IHDR") return null;
@@ -170,9 +175,10 @@ function displaySize(meta: Metadata): { width: number; height: number } {
 }
 
 async function finishHeic(input: Buffer): Promise<ValidatedLogo> {
+  await assertHeifSafeToDecode(input, LOGO_MAX_INPUT_PIXELS, LOGO_LIMIT_ERROR);
   let image: { width: number; height: number; data: Uint8ClampedArray };
   try {
-    image = await decodeHeic({ buffer: input });
+    image = await decodeHeicRaster(input);
   } catch (error) {
     if (error instanceof AppError) throw error;
     throw unreadable();

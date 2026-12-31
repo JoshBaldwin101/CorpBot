@@ -59,9 +59,15 @@ describe("command adapters", () => {
     expect(executePrefix(app.services, { ...call, invocation: parsePrefix("!balance")! })).toBe(balance);
     expect(executePrefix(app.services, { ...call, invocation: parsePrefix("!bal")! })).toBe(balance);
 
-    const setup = executeSlash(app.services, { ...call, name: "setup" });
+    const setup = executeSlash(app.services, { ...call, name: "setup", guildOwnerId: USER_A });
     expect(setup).toContain("https://corpbot.app/app/");
-    expect(executePrefix(app.services, { ...call, invocation: parsePrefix("!setup")! })).toBe(setup);
+    expect(executePrefix(app.services, { ...call, guildOwnerId: USER_A, invocation: parsePrefix("!setup")! })).toBe(setup);
+    expect(executeSlash(app.services, { ...call, name: "setup", user: person(USER_B, "bea"), memberPermissions: 0n })).toBe(
+      "The server owner or an Administrator has to open settings.",
+    );
+    expect(executeSlash(app.services, { ...call, name: "setup", user: person(USER_B, "bea"), memberPermissions: 0x8n })).toContain(
+      "https://corpbot.app/app/",
+    );
 
     const status = executeSlash(app.services, { ...call, name: "status" });
     expect(executePrefix(app.services, { ...call, invocation: parsePrefix("!status")! })).toBe(status);

@@ -619,13 +619,13 @@ describe("cargo section 24 remaining", async () => {
     ).toBe(404);
     reviewer = false;
     const payable = await preparePayable(app, started.run.id);
-    const denied = await server.inject({
+    const stillOwner = await server.inject({
       method: "POST",
       url: `/v1/guilds/${GUILD_A}/cargo/runs/${payable.id}/approve`,
       headers,
       payload: { requestId: "approve-role-gone", expectedVersion: payable.version, quoteHash: app.services.cargo.runs.quoteHash(payable) },
     });
-    expect(denied.statusCode).toBe(403);
+    expect(stillOwner.statusCode).toBe(200);
     await server.close();
     void from;
     void to;

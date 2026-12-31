@@ -18,7 +18,7 @@ import { createCargo } from "./cargo/index.js";
 
 export function createServices(
   sqlite: SqliteDatabase,
-  options: { governanceEnabled?: boolean; clock?: Clock; policy?: GovernancePolicy; cargo?: { fetchImpl?: typeof fetch; directory?: import("../cargo/attendance-tracker.js").VoiceDirectory | null } } = {},
+  options: { governanceEnabled?: boolean; clock?: Clock; policy?: GovernancePolicy; cargo?: { fetchImpl?: typeof fetch; directory?: import("../cargo/attendance-tracker.js").VoiceDirectory | null; publicWebOrigin?: string } } = {},
 ) {
   const universe = createUniverse(sqlite);
   const economy = createEconomy(sqlite, universe);
@@ -108,6 +108,7 @@ export function createServices(
         status: guild?.status ?? "not_installed",
         botInstalled: installed,
         canManage: sessions.visibleGuilds(session).find((item) => item.id === guildId)?.canManage ?? false,
+        canEditSettings: sessions.visibleGuilds(session).find((item) => item.id === guildId)?.canEditSettings ?? false,
         balance: installed ? (wallet?.balance ?? 0) : null,
         currencyName: settings.currencyName,
         currencySymbol: settings.currencySymbol,

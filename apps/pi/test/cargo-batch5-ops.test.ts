@@ -188,7 +188,8 @@ describe("batch 5 operations and disabled cargo", () => {
     expect(listed?.cargoVisible).toBe(true);
     expect((await harness.bff("admin", "GET", `/api/guilds/${GUILD_A}/cargo/settings`)).status).toBe(503);
     expect((await harness.bff("player", "GET", "/api/me")).status).toBe(200);
-    expect((await harness.bff("player", "GET", `/api/guilds/${GUILD_A}/settings`)).status).toBe(200);
+    expect((await harness.bff("player", "GET", `/api/guilds/${GUILD_A}/settings`)).status).toBe(403);
+    expect((await harness.bff("admin", "GET", `/api/guilds/${GUILD_A}/settings`)).status).toBe(200);
     expect((await harness.bff("player", "GET", `/api/guilds/${GUILD_A}/corporations`)).status).toBe(200);
     expect((await harness.bff("player", "GET", `/api/guilds/${GUILD_A}/notifications/summary`)).status).toBe(200);
   });

@@ -53,7 +53,10 @@ export async function createCargoHarness() {
     services: app.services,
     sqlite: app.sqlite,
     internalToken: "pi-test-token",
-    resolveAdmin: async () => true,
+    resolveAdmin: async (_guild, userId) => {
+      const caps = roles.get(userId);
+      return Boolean(caps?.owner || caps?.administrator);
+    },
     resolveCargoCapabilities: async (_guild, userId) => {
       if (discordDown) return "unavailable";
       if (userId === FORMER) return "absent";

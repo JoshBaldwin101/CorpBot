@@ -12,7 +12,18 @@ export type SlashCall = {
   options: Record<string, string | number | PersonRef | undefined>;
   idempotencyKey: string;
   origin: string;
+  guildOwnerId?: string | null;
+  memberPermissions?: bigint | string | null;
 };
+
+const ADMINISTRATOR = 0x8n;
+
+export function canConfigureServer(input: { userId: string; guildOwnerId?: string | null; memberPermissions?: bigint | string | null }): boolean {
+  if (input.guildOwnerId && input.guildOwnerId === input.userId) return true;
+  if (input.memberPermissions == null) return false;
+  const bits = typeof input.memberPermissions === "bigint" ? input.memberPermissions : BigInt(input.memberPermissions);
+  return (bits & ADMINISTRATOR) === ADMINISTRATOR;
+}
 
 export type PrefixCommand = "work" | "balance" | "setup" | "status" | "help";
 
@@ -86,7 +97,12 @@ function dispatch(services: Services, call: SlashCall): DispatchBody {
   if (call.name === "balance") return { content: runBalance(services, call, call.guildId) };
   if (call.name === "pay") return runPay(services, call, call.guildId);
   if (call.name === "corporation") return { content: runCorporation(services, call, call.guildId) };
-  if (call.name === "setup") return { content: `Configure this server at ${call.origin}/app/${call.guildId}/settings` };
+  if (call.name === "setup") {
+    if (!canConfigureServer({ userId: call.user.userId, guildOwnerId: call.guildOwnerId, memberPermissions: call.memberPermissions })) {
+      throw new AppError("FORBIDDEN", "The server owner or an Administrator has to open settings.", 403);
+    }
+    return { content: `Configure this server at ${call.origin}/app/${call.guildId}/settings` };
+  }
   if (call.name === "status") return { content: "CorpBot is online. The ledger for this server is available." };
   throw new AppError("INVALID", "That command is not on the books.", 422);
 }
@@ -110,6 +126,8 @@ export function executePrefix(
     options,
     idempotencyKey: call.idempotencyKey,
     origin: call.origin,
+    guildOwnerId: call.guildOwnerId,
+    memberPermissions: call.memberPermissions,
   });
 }
 

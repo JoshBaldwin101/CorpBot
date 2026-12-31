@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_GUILD_SETTINGS, parseGuildSettings, parseGuildSettingsPatch } from "./settings.js";
-import { canManageGuild, discordInviteUrl, withGuildInvite } from "./discord.js";
+import { canEditGuildSettings, canManageGuild, discordInviteUrl, withGuildInvite } from "./discord.js";
 
 describe("guild settings", () => {
   it("accepts the seeded defaults", () => {
@@ -101,5 +101,8 @@ describe("discord helpers", () => {
     expect(canManageGuild(false, "8")).toBe(true);
     expect(canManageGuild(false, "32")).toBe(true);
     expect(canManageGuild(false, "2048")).toBe(false);
+    expect(canEditGuildSettings(true, "0")).toBe(true);
+    expect(canEditGuildSettings(false, "8")).toBe(true);
+    expect(canEditGuildSettings(false, "32")).toBe(false);
   });
 });

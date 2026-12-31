@@ -198,7 +198,7 @@ describe("v3 attendance privacy", () => {
     restarted.cargo.close();
   });
 
-  it("hides live attendance and stream links from a closed administrator view", async () => {
+  it("lets an Administrator review a closed voyage without live stream links", async () => {
     const harness = await setupHarness();
     const runId = await start(harness);
     harness.app.services.cargo.attendance.setStreamer(GUILD_A, runId, USER_B, STREAM_LINK);
@@ -219,14 +219,14 @@ describe("v3 attendance privacy", () => {
     ).toBe(200);
     const admin = await harness.call("admin", "GET", `/v1/guilds/${GUILD_A}/cargo/runs/${runId}`);
     expect(admin.status).toBe(200);
-    expect(admin.body.view).toBe("admin");
+    expect(admin.body.view).toBe("reviewer");
     const encoded = JSON.stringify(admin.body);
     expect(encoded).not.toContain(STREAM_LINK);
-    expect(encoded).not.toContain(SENTINEL);
+    expect(encoded).toContain(SENTINEL);
     expect(encoded).not.toContain("streamLink");
     expect(encoded).not.toContain("channelName");
     expect((admin.body.run as { liveAttendance?: unknown }).liveAttendance ?? null).toBeNull();
-    expect((await harness.call("admin", "GET", `/v1/guilds/${GUILD_A}/cargo/runs/${runId}/attendance`)).status).toBe(403);
+    expect((await harness.call("admin", "GET", `/v1/guilds/${GUILD_A}/cargo/runs/${runId}/attendance`)).status).toBe(200);
     void ADMIN;
   });
 });
