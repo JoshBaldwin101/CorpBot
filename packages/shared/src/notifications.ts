@@ -1,5 +1,8 @@
 import { z } from "zod";
+import { cargoRunIdSchema } from "./cargo.js";
 import { snowflakeSchema } from "./settings.js";
+
+export { cargoRunIdSchema };
 
 export const NOTIFICATION_FILTERS = ["all", "unread", "informational", "interactive"] as const;
 
@@ -22,6 +25,7 @@ export const notificationDetailSchema = z.object({
   display: z.string(),
   companyId: companyIdSchema.nullable().optional(),
   channelId: snowflakeSchema.nullable().optional(),
+  voyageId: cargoRunIdSchema.nullable().optional(),
 });
 
 export const notificationActionSchema = z.object({

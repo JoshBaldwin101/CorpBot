@@ -147,6 +147,11 @@ export function AppShell() {
                   <NavLink to={`/app/${guildId}/corporations`} className={({ isActive }) => (isActive ? "active" : "")}>
                     Corporations
                   </NavLink>
+                  {current?.cargoVisible ? (
+                    <NavLink to={`/app/${guildId}/cargo`} className={({ isActive }) => (isActive ? "active" : "")}>
+                      Cargo runs
+                    </NavLink>
+                  ) : null}
                   <NavLink to={`/app/${guildId}/notifications`} className={({ isActive }) => (isActive ? "active" : "")}>
                     Notifications
                   </NavLink>
@@ -178,7 +183,7 @@ export function AppShell() {
         <main className="app-main">
           <Outlet />
         </main>
-        {guildKnown && guildId ? <MobileNav guildId={guildId} pollUnread={Boolean(current?.botInstalled)} /> : null}
+        {guildKnown && guildId ? <MobileNav guildId={guildId} pollUnread={Boolean(current?.botInstalled)} cargoVisible={Boolean(current?.cargoVisible)} /> : null}
       </div>
     </ShellContext.Provider>
   );

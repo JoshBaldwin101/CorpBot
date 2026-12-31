@@ -1,6 +1,7 @@
-import { REST, type Client } from "discord.js";
+import { ChannelType, REST, type Client } from "discord.js";
 import { buildServer } from "./api/server.js";
 import { createDiscordAdminChecker, fetchDiscordProfiles, fetchGuildMember, fetchGuildNicknames, startBot } from "./bot/client.js";
+import { createCargoPermissionChecker } from "./bot/cargo-permissions.js";
 import { retireLegacyGuildCommands } from "./bot/legacy-commands.js";
 import { loadConfig } from "./config.js";
 import { activateGovernance, assertBuildCompatible } from "./db/compat.js";
@@ -13,6 +14,10 @@ import { createDiscordForums } from "./publish/discord-forum.js";
 import { createDeliveryWorker, type DeliveryWorker } from "./notifications/delivery.js";
 import { createDiscordTransport } from "./notifications/discord-transport.js";
 import { createPublisher, type Publisher } from "./publish/worker.js";
+import { createCargoOutbox } from "./cargo/outbox.js";
+import { createCommandSync } from "./cargo/command-sync.js";
+import { createCargoDiscordSender, createDiscordCargoAdapter } from "./cargo/discord-posts.js";
+import type { VoiceDirectory } from "./cargo/attendance-tracker.js";
 import type { ForumAdapter } from "./publish/forum.js";
 
 const config = loadConfig();
@@ -37,6 +42,8 @@ const live: {
   publicationTimer?: ReturnType<typeof setInterval>;
   payrollTimer?: ReturnType<typeof setInterval>;
   notificationTimer?: ReturnType<typeof setInterval>;
+  cargoTimer?: ReturnType<typeof setInterval>;
+  cargoDailyTimer?: ReturnType<typeof setInterval>;
 } = { botReady: false, shuttingDown: false };
 const rest = new REST({ version: "10" }).setToken(config.discordBotToken);
 const app = buildServer({
@@ -44,6 +51,7 @@ const app = buildServer({
   sqlite,
   internalToken: config.internalToken,
   resolveAdmin: createDiscordAdminChecker(config.discordBotToken),
+  resolveCargoCapabilities: createCargoPermissionChecker(config.discordBotToken).check,
   forums: {
     listForums: (guildId) => live.forums?.listForums(guildId) ?? Promise.resolve([]),
     getForum: (guildId, channelId) => {
@@ -72,6 +80,56 @@ const app = buildServer({
   lookupUsers: (userIds) => (live.discord ? fetchDiscordProfiles(live.discord, userIds) : Promise.resolve([])),
   lookupNicknames: (guildId, userIds) => (live.discord ? fetchGuildNicknames(live.discord, guildId, userIds) : Promise.resolve([])),
   lookupMember: (guildId, userId) => (live.discord ? fetchGuildMember(live.discord, guildId, userId) : Promise.resolve({ status: "unknown" as const })),
+  listCargoChannels: async (guildId) => {
+    if (!live.discord) return [];
+    const guild = await live.discord.guilds.fetch(guildId).catch(() => null);
+    if (!guild) return [];
+    const channels = await guild.channels.fetch();
+    return [...channels.values()]
+      .filter((channel): channel is NonNullable<typeof channel> => Boolean(channel))
+      .map((channel) => ({
+        id: channel.id,
+        name: channel.name,
+        type: channel.type,
+        tags:
+          channel.type === ChannelType.GuildForum && "availableTags" in channel
+            ? channel.availableTags.map((tag) => ({ id: tag.id, name: tag.name }))
+            : undefined,
+        requiresTag: channel.type === ChannelType.GuildForum && "availableTags" in channel ? channel.availableTags.length > 0 : undefined,
+      }));
+  },
+  listCargoRoles: async (guildId) => {
+    if (!live.discord) return [];
+    const guild = await live.discord.guilds.fetch(guildId).catch(() => null);
+    if (!guild) return [];
+    const roles = await guild.roles.fetch();
+    return [...roles.values()]
+      .filter((role) => role.id !== guild.id)
+      .sort((left, right) => right.position - left.position)
+      .map((role) => ({ id: role.id, name: role.name }));
+  },
+  listCargoMembers: async (guildId, query = "") => {
+    if (!live.discord) return [];
+    const guild = await live.discord.guilds.fetch(guildId).catch(() => null);
+    if (!guild) return [];
+    const members = await guild.members.fetch({ query: query.trim(), limit: 25 }).catch(() => null);
+    if (!members) return [];
+    return [...members.values()]
+      .filter((member) => !member.user.bot)
+      .map((member) => ({ id: member.id, name: member.displayName || member.user.globalName || member.user.username }))
+      .sort((left, right) => left.name.localeCompare(right.name));
+  },
+  readCargoReady: async (guildId, userId) => {
+    if (!live.discord) return { voiceChannel: null, streaming: null };
+    const guild = await live.discord.guilds.fetch(guildId).catch(() => null);
+    if (!guild) return { voiceChannel: null, streaming: null };
+    const member = await guild.members.fetch(userId).catch(() => null);
+    if (!member) return { voiceChannel: null, streaming: null };
+    return {
+      voiceChannel: member.voice.channel?.name ?? null,
+      streaming: member.voice.streaming ?? false,
+    };
+  },
   logger: true,
 });
 
@@ -82,7 +140,10 @@ async function shutdown(code = 0): Promise<void> {
   if (live.publicationTimer) clearInterval(live.publicationTimer);
   if (live.payrollTimer) clearInterval(live.payrollTimer);
   if (live.notificationTimer) clearInterval(live.notificationTimer);
+  if (live.cargoTimer) clearInterval(live.cargoTimer);
+  if (live.cargoDailyTimer) clearInterval(live.cargoDailyTimer);
   await app.close();
+  services.cargo.close();
   sqlite.close();
   process.exit(code);
 }
@@ -124,6 +185,7 @@ live.notifier = createDeliveryWorker(sqlite, {
   present: (guildId, notificationId) => services.notifications.presentById(guildId, notificationId),
   transport: createDiscordTransport(bot),
   origin: config.publicWebOrigin,
+  holdCargo: (guildId) => !services.cargo.accessOn(guildId),
 });
 live.notifier.resume();
 services.notifications.expireDue();
@@ -133,6 +195,55 @@ live.notificationTimer = setInterval(() => {
   services.governance.sweep();
   void live.notifier?.sweep();
 }, 15_000);
+const cargoDirectory: VoiceDirectory = {
+  async member(guildId, userId) {
+    const guild = live.discord?.guilds.cache.get(guildId) ?? (await live.discord?.guilds.fetch(guildId).catch(() => null));
+    if (!guild) return null;
+    const member = await guild.members.fetch(userId).catch(() => null);
+    if (!member) return null;
+    return {
+      channelId: member.voice.channelId,
+      channelName: member.voice.channel?.name ?? null,
+      streaming: member.voice.streaming ?? false,
+      bot: member.user.bot,
+    };
+  },
+  async channelMembers(guildId, channelId) {
+    const guild = live.discord?.guilds.cache.get(guildId) ?? (await live.discord?.guilds.fetch(guildId).catch(() => null));
+    const channel = guild?.channels.cache.get(channelId) ?? (await guild?.channels.fetch(channelId).catch(() => null));
+    if (!channel || channel.isThread() || !("members" in channel)) return [];
+    const members = channel.members;
+    if (!("values" in members)) return [];
+    return [...members.values()].map((member) => ({ userId: member.id, bot: member.user.bot }));
+  },
+  async afkChannelId(guildId) {
+    const guild = live.discord?.guilds.cache.get(guildId) ?? (await live.discord?.guilds.fetch(guildId).catch(() => null));
+    return guild?.afkChannelId ?? null;
+  },
+};
+services.cargo.tracker.setDirectory(cargoDirectory);
+void services.cargo.tracker.directoryReady([...bot.guilds.cache.keys()]).catch((error: unknown) => {
+  console.error("cargo attendance snapshot failed", error instanceof Error ? error.message : "error");
+});
+const cargoOutbox = createCargoOutbox(
+  sqlite,
+  createCargoDiscordSender(sqlite, services.cargo.settings, live.discord ? createDiscordCargoAdapter(live.discord) : null),
+);
+const cargoCommands = createCommandSync(sqlite, services.cargo.settings, config.discordBotToken, config.discordClientId);
+void cargoCommands.sweep();
+void cargoOutbox.sweep();
+services.cargo.retention.sweep();
+services.cargo.runs.sweepOverdue();
+void services.cargo.extraction.resumePending();
+live.cargoTimer = setInterval(() => {
+  void cargoCommands.sweep();
+  void cargoOutbox.sweep();
+  services.cargo.tracker.heartbeat();
+}, 30_000);
+live.cargoDailyTimer = setInterval(() => {
+  services.cargo.retention.sweep();
+  services.cargo.runs.sweepOverdue();
+}, 24 * 60 * 60 * 1000);
 live.botReady = true;
 bot.once("shardDisconnect", () => {
   live.botReady = false;

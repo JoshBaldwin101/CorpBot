@@ -5,6 +5,7 @@ export type StoredDetail = {
   type: "text" | "money" | "user" | "datetime";
   value: string;
   companyId?: string;
+  voyageId?: string;
 };
 
 export type NotificationPayload = {

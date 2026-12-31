@@ -49,6 +49,7 @@ function publicConfig(env: BffEnv): Response {
   return json(200, {
     inviteUrl: env.discordClientId ? discordInviteUrl(env.discordClientId) : null,
     origin: env.origins[0] ?? "",
+    privacyContact: env.privacyContact || null,
   });
 }
 
@@ -157,7 +158,7 @@ async function logout(request: Request, deps: BffDeps): Promise<Response> {
 }
 
 async function proxy(request: Request, pathname: string, search: URLSearchParams, deps: BffDeps): Promise<Response> {
-  if (request.method === "PATCH" || request.method === "POST") {
+  if (request.method === "PATCH" || request.method === "POST" || request.method === "DELETE") {
     const denied = assertMutation(request, deps.env);
     if (denied) return denied;
   }
@@ -166,6 +167,15 @@ async function proxy(request: Request, pathname: string, search: URLSearchParams
   const path = toPiPath(pathname, search);
   if (!path) return json(404, { error: { code: "NOT_FOUND", message: "Not found." } });
   if (pathname.endsWith("/logo")) return proxyLogo(deps, path, hash);
+  if (/\/cargo\/runs\/v[0-9a-f]{24}\/evidence\/ev[0-9a-f]{24}$/.test(pathname) && request.method === "GET") {
+    return proxyCargoImage(deps, path, hash);
+  }
+  if (
+    request.method === "POST" &&
+    (/\/cargo\/runs\/v[0-9a-f]{24}\/evidence$/.test(pathname) || /\/cargo\/runs\/v[0-9a-f]{24}\/findings\/fd[0-9a-f]{24}\/attachments$/.test(pathname))
+  ) {
+    return proxyCargoUpload(request, deps, path, hash);
+  }
   let body: unknown;
   if (request.method === "PATCH" || request.method === "POST") {
     const text = await request.text();
@@ -193,9 +203,11 @@ async function proxy(request: Request, pathname: string, search: URLSearchParams
                   ? {}
                   : governanceRoute
                     ? governanceAction(parsed)
-                    : request.method === "POST"
-                      ? publicationAction(parsed)
-                      : settingsPatch(parsed);
+                    : pathname.includes("/cargo/")
+                      ? cargoBody(parsed)
+                      : request.method === "POST"
+                        ? publicationAction(parsed)
+                        : settingsPatch(parsed);
     } catch {
       return json(422, { error: { code: "INVALID", message: "That request is not valid." } });
     }
@@ -217,13 +229,15 @@ async function proxy(request: Request, pathname: string, search: URLSearchParams
     }
   }
   const upstream = await piFetch(deps, path, { method: request.method, sessionHash: hash, body, timeoutMs: profileRouteTimeout(pathname) });
-  return json(upstream.status, upstream.body ?? { error: { code: "UNAVAILABLE", message: "The ledger is unreachable." } });
+  const response = json(upstream.status, upstream.body ?? { error: { code: "UNAVAILABLE", message: "The ledger is unreachable." } });
+  if (upstream.retryAfter) response.headers.set("Retry-After", upstream.retryAfter);
+  return response;
 }
 
 function safeNext(value: string | null): string | null {
   if (!value || !value.startsWith("/app")) return null;
   if (value.includes("\\") || value.includes("//") || value.includes("?") || value.includes("#")) return null;
-  if (!/^\/app(?:\/[0-9]{17,20}(?:\/(?:corporations|companies|settings|notifications|add-server)(?:\/[A-Za-z0-9]+)?)?)?$/.test(value)) return null;
+  if (!/^\/app(?:\/[0-9]{17,20}(?:\/(?:corporations|companies|settings|notifications|add-server|cargo)(?:\/[A-Za-z0-9]+)?)?)?$/.test(value)) return null;
   return value;
 }
 
@@ -275,6 +289,7 @@ async function piFetchRaw(
   deps: BffDeps,
   path: string,
   sessionHash: string,
+  timeoutMs = 8000,
 ): Promise<{ ok: boolean; status: number; contentType: string; bytes: Uint8Array; jsonBody: unknown } | null> {
   if (!deps.env.piBaseUrl || !deps.env.piToken) return null;
   const headers: Record<string, string> = { authorization: `Bearer ${deps.env.piToken}`, "x-session-hash": sessionHash };
@@ -283,7 +298,7 @@ async function piFetchRaw(
     headers["CF-Access-Client-Secret"] = deps.env.cfSecret;
   }
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 8000);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const response = await deps.fetchImpl(`${deps.env.piBaseUrl}${path}`, { method: "GET", headers, signal: controller.signal, redirect: "manual" });
     if (response.status >= 300 && response.status < 400) return null;
@@ -306,14 +321,71 @@ async function piFetchRaw(
 }
 
 function profileRouteTimeout(pathname: string): number {
+  if (/\/cargo\/runs\/v[0-9a-f]{24}\/(?:evidence|findings\/fd[0-9a-f]{24}\/attachments)$/.test(pathname)) return 30_000;
+  if (/\/cargo\/runs\/v[0-9a-f]{24}\/evidence\/ev[0-9a-f]{24}$/.test(pathname)) return 15_000;
   return /\/corporations\/c[0-9a-f]{24}\/profile$/.test(pathname) ? 30_000 : 8000;
+}
+
+function cargoBody(input: unknown): Record<string, unknown> | null {
+  if (input === null || typeof input !== "object" || Array.isArray(input)) return null;
+  return input as Record<string, unknown>;
+}
+
+async function proxyCargoImage(deps: BffDeps, path: string, sessionHash: string): Promise<Response> {
+  const upstream = await piFetchRaw(deps, path, sessionHash, 15_000);
+  if (!upstream) return json(503, unavailable("The ledger is unreachable."));
+  const type = upstream.contentType;
+  if (!upstream.ok || !type.startsWith("image/")) {
+    return json(upstream.status, upstream.jsonBody ?? { error: { code: "NOT_FOUND", message: "Image unavailable." } });
+  }
+  return new Response(new Uint8Array(upstream.bytes), {
+    status: 200,
+    headers: {
+      "content-type": type,
+      "cache-control": "private, no-store",
+      "x-content-type-options": "nosniff",
+    },
+  });
+}
+
+async function proxyCargoUpload(request: Request, deps: BffDeps, path: string, sessionHash: string): Promise<Response> {
+  if (!deps.env.piBaseUrl || !deps.env.piToken) return json(503, unavailable("The ledger is not configured."));
+  const bytes = new Uint8Array(await request.arrayBuffer());
+  if (bytes.byteLength > 4_100_000) return json(413, { error: { code: "INVALID", message: "That request is too large." } });
+  const headers: Record<string, string> = {
+    authorization: `Bearer ${deps.env.piToken}`,
+    "content-type": "application/octet-stream",
+    "x-session-hash": sessionHash,
+  };
+  if (deps.env.cfId && deps.env.cfSecret) {
+    headers["CF-Access-Client-Id"] = deps.env.cfId;
+    headers["CF-Access-Client-Secret"] = deps.env.cfSecret;
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 30_000);
+  try {
+    const response = await deps.fetchImpl(`${deps.env.piBaseUrl}${path}`, { method: "POST", headers, body: bytes, signal: controller.signal, redirect: "manual" });
+    const text = await response.text();
+    try {
+      const proxied = json(response.status, text ? JSON.parse(text) : null);
+      const retryAfter = response.headers.get("retry-after");
+      if (retryAfter) proxied.headers.set("Retry-After", retryAfter);
+      return proxied;
+    } catch {
+      return json(503, unavailable("The ledger is unreachable."));
+    }
+  } catch {
+    return json(503, unavailable("The ledger is unreachable."));
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 async function piFetch(
   deps: BffDeps,
   path: string,
   init: { method: string; body?: unknown; sessionHash?: string; timeoutMs?: number },
-): Promise<{ status: number; body: unknown }> {
+): Promise<{ status: number; body: unknown; retryAfter?: string }> {
   if (!deps.env.piBaseUrl || !deps.env.piToken) {
     return { status: 503, body: unavailable("The ledger is not configured.") };
   }
@@ -339,7 +411,7 @@ async function piFetch(
     }
     const text = await response.text();
     try {
-      return { status: response.status, body: text ? JSON.parse(text) : null };
+      return { status: response.status, body: text ? JSON.parse(text) : null, retryAfter: response.headers.get("retry-after") ?? undefined };
     } catch {
       return { status: 503, body: unavailable("The ledger is unreachable.") };
     }

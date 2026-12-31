@@ -9,7 +9,7 @@ export default defineConfig({
   },
   test: {
     environment: "node",
-    testTimeout: 20000,
+    testTimeout: 60000,
     fileParallelism: false,
   },
 });

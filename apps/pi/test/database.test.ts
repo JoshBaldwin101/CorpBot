@@ -38,6 +38,12 @@ describe("sqlite", () => {
       "0013_companies_nullable_ceo.sql",
       "0014_share_offers.sql",
       "0015_succession.sql",
+      "0016_cargo.sql",
+      "0017_cargo_discord.sql",
+      "0018_cargo_vessel_facts.sql",
+      "0019_cargo_reading_reuse.sql",
+      "0020_cargo_calculator_decode.sql",
+      "0021_cargo_ruleset_immutable.sql",
     ]);
     expect(second).toEqual([]);
     sqlite

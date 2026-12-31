@@ -274,7 +274,7 @@ function Detail({
 }
 
 function DetailValue({ guildId, view, detail }: { guildId: string; view: NotificationView; detail: NotificationView["details"][number] }) {
-  const href = corporationHref(guildId, detail.companyId);
+  const href = detail.voyageId ? `/app/${guildId}/cargo/${detail.voyageId}` : corporationHref(guildId, detail.companyId);
   const display = receivedAmountDisplay(view, detail);
   if (!href) return display;
   return (

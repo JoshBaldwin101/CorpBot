@@ -14,6 +14,9 @@
     "db:verify-bench": "tsx src/cli/verify-bench.ts",
     "db:audit-holdings": "tsx src/cli/audit-holdings.ts",
     "bot:register": "tsx src/register-commands.ts",
+    "cargo:access": "tsx src/cli/cargo-access.ts",
+    "cargo:delete-user": "tsx src/cli/cargo-delete-user.ts",
+    "cargo:check": "tsx src/cli/cargo-check.ts",
     "start": "node dist/main.js"
   },
   "dependencies": {

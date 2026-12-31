@@ -9,6 +9,7 @@ export type BffEnv = {
   discordClientSecret: string;
   sessionSecret: string;
   origins: string[];
+  privacyContact: string;
 };
 
 export function readBffEnv(env: NodeJS.ProcessEnv = process.env): BffEnv {
@@ -26,6 +27,7 @@ export function readBffEnv(env: NodeJS.ProcessEnv = process.env): BffEnv {
     discordClientSecret: env.DISCORD_CLIENT_SECRET ?? "",
     sessionSecret: env.SESSION_SIGNING_SECRET ?? "",
     origins: [primary, ...aliases].filter(Boolean),
+    privacyContact: (env.PRIVACY_CONTACT ?? "").trim(),
   };
 }
 

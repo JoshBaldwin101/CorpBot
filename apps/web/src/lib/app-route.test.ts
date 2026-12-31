@@ -33,6 +33,14 @@ describe("application routes", () => {
       kind: "guild",
       guildId: "100000000000000001",
     });
+    expect(classifyAppPath("/app/100000000000000001/cargo")).toEqual({
+      kind: "guild",
+      guildId: "100000000000000001",
+    });
+    expect(classifyAppPath("/app/100000000000000001/cargo/v0123456789abcdef01234567")).toEqual({
+      kind: "guild",
+      guildId: "100000000000000001",
+    });
     expect(classifyAppPath("/app/100000000000000001/companies/c0123456789abcdef01234567")).toEqual({
       kind: "guild",
       guildId: "100000000000000001",

@@ -1,5 +1,5 @@
 import type { NotificationSummary } from "@corpbot/shared";
-import { Bell, Building2 } from "lucide-react";
+import { Bell, Building2, Ship } from "lucide-react";
 import { useEffect } from "react";
 import { NavLink } from "react-router";
 import { useGet } from "../lib/api";
@@ -9,11 +9,13 @@ export function MobileNav({
   pollUnread,
   unreadCount,
   previewActive,
+  cargoVisible = false,
 }: {
   guildId: string;
   pollUnread: boolean;
   unreadCount?: number;
-  previewActive?: "overview" | "corporations" | "notifications";
+  previewActive?: "overview" | "corporations" | "cargo" | "notifications";
+  cargoVisible?: boolean;
 }) {
   const summary = useGet<NotificationSummary>(
     unreadCount === undefined && pollUnread ? `/api/guilds/${guildId}/notifications/summary` : null,
@@ -45,6 +47,15 @@ export function MobileNav({
         <Building2 className="tab-glyph" size={26} strokeWidth={1.9} aria-hidden="true" />
         <span>Corporations</span>
       </NavLink>
+      {cargoVisible ? (
+        <NavLink
+          to={`/app/${guildId}/cargo`}
+          className={({ isActive }) => ((previewActive ? previewActive === "cargo" : isActive) ? "active" : "")}
+        >
+          <Ship className="tab-glyph" size={26} strokeWidth={1.9} aria-hidden="true" />
+          <span>Cargo</span>
+        </NavLink>
+      ) : null}
       <NavLink
         to={`/app/${guildId}/notifications`}
         aria-label={notificationsLabel}

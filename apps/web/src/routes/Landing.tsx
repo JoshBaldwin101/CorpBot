@@ -60,6 +60,9 @@ export function Landing() {
           </span>
         </div>
       </main>
+      <a className="privacy-link" href="/privacy">
+        Privacy
+      </a>
       <a
         className="github-link"
         href={GITHUB_REPO}

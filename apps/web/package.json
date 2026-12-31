@@ -8,6 +8,7 @@
     "build": "pnpm --filter @corpbot/shared build && tsc -p tsconfig.json --noEmit && vite build",
     "typecheck": "pnpm --filter @corpbot/shared build && tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
+    "test:e2e": "playwright test",
     "preview": "vite preview"
   },
   "dependencies": {
@@ -23,6 +24,7 @@
     "zod": "^3.25.76"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "@tailwindcss/vite": "^4.1.17",
     "@types/node": "^24.10.1",
     "@types/react": "^19.2.7",

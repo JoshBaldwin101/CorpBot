@@ -40,6 +40,7 @@ export function createDeliveryWorker(
     present: (guildId: string, notificationId: string) => NotificationView | null;
     transport: DmTransport;
     origin: string;
+    holdCargo?: (guildId: string) => boolean;
   },
 ) {
   let active: Promise<void> | null = null;
@@ -124,6 +125,10 @@ export function createDeliveryWorker(
       const view = input.present(row.guild_id, row.notification_id);
       if (!view) {
         finish(row, owner, { status: "failed", error: "Notification is missing." });
+        return;
+      }
+      if ((view.kind === "cargo_update" || view.kind === "cargo_request") && input.holdCargo?.(row.guild_id)) {
+        finish(row, owner, { status: "pending", error: "held", nextAttemptAt: new Date(now.getTime() + 60_000).toISOString() });
         return;
       }
       const channelId = row.discord_channel_id ?? (await input.transport.openChannel(row.recipient_user_id));

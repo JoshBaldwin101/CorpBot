@@ -13,6 +13,7 @@ const env: BffEnv = {
   discordClientSecret: "oauth-secret",
   sessionSecret: "session-secret",
   origins: ["https://corpbot.app", "http://localhost:8888"],
+  privacyContact: "",
 };
 
 function deps(fetchImpl: typeof fetch, now = () => Date.parse("2026-01-01T00:00:00.000Z")): BffDeps {

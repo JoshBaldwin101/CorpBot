@@ -21,6 +21,7 @@ import { executeCommand, executePrefix, parsePrefix, type PersonRef } from "./ex
 import { renderNotificationDm } from "../notifications/discord.js";
 import { confirmRow, parseConfirmId, parseNotificationAction, parsePayIntentId, payConfirmRow, renderFoundingPreview } from "./preview.js";
 import { handleManageInteraction, parseManageCustomId, replyToManageCommand } from "./manage.js";
+import { replyToCargoAutocomplete, replyToCargoComponent, replyToCargoSlash, wireCargoVoice } from "./cargo.js";
 import { QuoteChangedError, type CorporationSuggestScope } from "../domains/companies.js";
 import { SELF_EMPLOYMENT_NAME, SELF_EMPLOYMENT_VALUE } from "../domains/economy.js";
 import { PAY_FROM_WALLET_NAME, PAY_FROM_WALLET_VALUE } from "../domains/payments.js";
@@ -142,7 +143,9 @@ async function launch(
   messageContent: boolean,
 ): Promise<DiscordClient> {
   const client = new Client({
-    intents: messageContent ? [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent] : [GatewayIntentBits.Guilds],
+    intents: messageContent
+      ? [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent, GatewayIntentBits.GuildVoiceStates]
+      : [GatewayIntentBits.Guilds, GatewayIntentBits.GuildVoiceStates],
     partials: [Partials.Channel],
     allowedMentions: { parse: [] },
   });
@@ -171,17 +174,44 @@ export function wireBot(
   });
   client.on("guildDelete", (guild: Guild) => {
     services.universe.markRemoved(guild.id);
+    try {
+      services.cargo.settings.saveCommand(guild.id, null, null);
+    } catch {
+      // Settings may not exist yet.
+    }
+    for (const run of services.cargo.runs.activeInGuild(guild.id)) {
+      services.cargo.attendance.closeOpen(guild.id, run.id, new Date().toISOString());
+    }
   });
+  wireCargoVoice(client, services);
   client.on("interactionCreate", (interaction) => {
     if (interaction.isButton() || interaction.isAnySelectMenu() || interaction.isModalSubmit()) {
+      if (interaction.customId.startsWith("cg:") && (interaction.isButton() || interaction.isModalSubmit() || interaction.isStringSelectMenu() || interaction.isUserSelectMenu())) {
+        void replyToCargoComponent(interaction, services, origin).catch((error: unknown) => {
+          console.error("cargo component failed", error instanceof Error ? error.message : "error");
+        });
+        return;
+      }
       void replyToComponent(interaction, services, origin, client, onPublicationQueued, onNotificationQueued);
       return;
     }
     if (interaction.isAutocomplete()) {
+      if (interaction.commandName === "cargo") {
+        void replyToCargoAutocomplete(interaction, services).catch((error: unknown) => {
+          console.error("cargo autocomplete failed", error instanceof Error ? error.message : "error");
+        });
+        return;
+      }
       void replyToAutocomplete(interaction, services);
       return;
     }
     if (!interaction.isChatInputCommand()) return;
+    if (interaction.commandName === "cargo") {
+      void replyToCargoSlash(interaction, services, origin).catch((error: unknown) => {
+        console.error("cargo command failed", error instanceof Error ? error.message : "error");
+      });
+      return;
+    }
     void replyToSlash(interaction, services, origin, onPublicationQueued, onNotificationQueued);
   });
   client.on("messageCreate", (message) => {

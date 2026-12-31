@@ -77,7 +77,7 @@ function tableExists(sqlite: SqliteDatabase, name: string): boolean {
   return Boolean(sqlite.prepare("SELECT 1 AS ok FROM sqlite_master WHERE type = 'table' AND name = ?").get(name));
 }
 
-const SINCE_TABLES = ["ledger_transactions", "share_offers", "succession_processes", "ceo_changes", "notifications"] as const;
+const SINCE_TABLES = ["ledger_transactions", "share_offers", "succession_processes", "ceo_changes", "notifications", "cargo_runs"] as const;
 
 export function changesSince(live: SqliteDatabase, backup: SqliteDatabase): { table: string; ids: string[] }[] {
   const report: { table: string; ids: string[] }[] = [];

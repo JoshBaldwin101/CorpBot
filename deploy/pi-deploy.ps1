@@ -11,8 +11,8 @@ $Archive = Join-Path $env:TEMP "corpbot-src.tgz"
 Push-Location $Root
 try {
   if (Test-Path $Archive) { Remove-Item $Archive }
-  tar --exclude=node_modules --exclude=node --exclude=dist --exclude=.git --exclude=.env --exclude=*.secret --exclude=data --exclude=coverage -czf $Archive .
-  $bad = tar -tzf $Archive | Select-String -Pattern '(^|/)node_modules/|(^|/)\.env$|\.secret$'
+  tar --exclude=node_modules --exclude=node --exclude=dist --exclude=.git --exclude=.env --exclude=.env.* --exclude=*.secret --exclude=*.sqlite --exclude=*.sqlite-wal --exclude=*.sqlite-shm --exclude=data --exclude=evidence --exclude=coverage --exclude=LOCAL_OPS.md --exclude=pi-host.local -czf $Archive .
+  $bad = tar -tzf $Archive | Select-String -Pattern '(^|/)node_modules/|(^|/)\.env($|\.)|\.secret$|\.sqlite|LOCAL_OPS|(^|/)evidence/'
   if ($bad) {
     throw "Archive contains dependencies or secrets. Refusing to upload."
   }

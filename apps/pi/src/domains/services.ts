@@ -14,8 +14,12 @@ import { createPayroll } from "./payroll.js";
 import { createNotifications } from "../notifications/service.js";
 import { createSessions, type SessionView } from "./sessions.js";
 import { createUniverse } from "./universe.js";
+import { createCargo } from "./cargo/index.js";
 
-export function createServices(sqlite: SqliteDatabase, options: { governanceEnabled?: boolean; clock?: Clock; policy?: GovernancePolicy } = {}) {
+export function createServices(
+  sqlite: SqliteDatabase,
+  options: { governanceEnabled?: boolean; clock?: Clock; policy?: GovernancePolicy; cargo?: { fetchImpl?: typeof fetch; directory?: import("../cargo/attendance-tracker.js").VoiceDirectory | null } } = {},
+) {
   const universe = createUniverse(sqlite);
   const economy = createEconomy(sqlite, universe);
   const notifications = createNotifications(sqlite, universe);
@@ -38,6 +42,7 @@ export function createServices(sqlite: SqliteDatabase, options: { governanceEnab
   notifications.register("succession_notice", { actions: () => [], outcomeLabel: (resolution) => resolution });
   notifications.register("share_offer_outcome", { actions: () => [], outcomeLabel: (resolution) => resolution });
   notifications.setActionVisible((kind) => (kind === "share_offer" || kind === "ceo_offer" ? gate.canMutate() : true));
+  const cargo = createCargo(sqlite, universe, notifications, clock, options.cargo);
   const jobOffers = createJobOffers(sqlite, universe, notifications);
   notifications.register("job_offer", jobOffers.kind);
   notifications.register("job_offer_outcome", jobOffers.outcomeKind);
@@ -84,6 +89,7 @@ export function createServices(sqlite: SqliteDatabase, options: { governanceEnab
     sessions,
     notifications,
     jobOffers,
+    cargo,
     governance,
     governanceGate: gate,
     overview(session: SessionView, guildId: string) {

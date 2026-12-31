@@ -27,6 +27,10 @@ export function defaultMigrationsDir(): string {
   return fileURLToPath(new URL("../../migrations", import.meta.url));
 }
 
+export function defaultPrivateMigrationsDir(): string {
+  return fileURLToPath(new URL("../../migrations-private", import.meta.url));
+}
+
 export function parseMigrationHeaders(sql: string): MigrationHeaders {
   let foreignKeysOff = false;
   let raisesFloor: number | null = null;

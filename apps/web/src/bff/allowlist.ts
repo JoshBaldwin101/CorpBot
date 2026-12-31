@@ -4,6 +4,12 @@ const GUILD = "[0-9]{17,20}";
 const COMPANY = "c[0-9a-f]{24}";
 const NOTIFICATION = "n[0-9a-f]{24}";
 const OFFER = "o[0-9a-f]{24}";
+const RUN = "v[0-9a-f]{24}";
+const EVIDENCE = "ev[0-9a-f]{24}";
+const FINDING = "fd[0-9a-f]{24}";
+const REQUEST = "er[0-9a-f]{24}";
+const PORT = "pt[0-9a-f]{24}";
+const VESSEL = "vs[0-9a-f]{24}";
 
 const routes: { method: string; pattern: RegExp }[] = [
   { method: "GET", pattern: /^\/api\/health$/ },
@@ -46,6 +52,37 @@ const routes: { method: string; pattern: RegExp }[] = [
   { method: "POST", pattern: new RegExp(`^/api/guilds/${GUILD}/corporations/${COMPANY}/succession/vote$`) },
   { method: "POST", pattern: new RegExp(`^/api/guilds/${GUILD}/corporations/${COMPANY}/resign$`) },
   { method: "GET", pattern: new RegExp(`^/api/guilds/${GUILD}/corporations/${COMPANY}/member-search$`) },
+  { method: "GET", pattern: new RegExp(`^/api/guilds/${GUILD}/cargo/me$`) },
+  { method: "GET", pattern: new RegExp(`^/api/guilds/${GUILD}/cargo/ports$`) },
+  { method: "GET", pattern: new RegExp(`^/api/guilds/${GUILD}/cargo/vessels$`) },
+  { method: "POST", pattern: new RegExp(`^/api/guilds/${GUILD}/cargo/vessels$`) },
+  { method: "PATCH", pattern: new RegExp(`^/api/guilds/${GUILD}/cargo/vessels/${VESSEL}$`) },
+  { method: "POST", pattern: new RegExp(`^/api/guilds/${GUILD}/cargo/vessels/${VESSEL}/archive$`) },
+  { method: "GET", pattern: new RegExp(`^/api/guilds/${GUILD}/cargo/runs$`) },
+  { method: "POST", pattern: new RegExp(`^/api/guilds/${GUILD}/cargo/runs$`) },
+  { method: "GET", pattern: new RegExp(`^/api/guilds/${GUILD}/cargo/runs/${RUN}$`) },
+  { method: "POST", pattern: new RegExp(`^/api/guilds/${GUILD}/cargo/runs/${RUN}/(?:pause|resume|finish|submit|loss|cancel|approve|deny|record-loss|close|reverse|correct|distance-bonus|verify-attendance|notes|findings|evidence-requests|streamer)$`) },
+  { method: "PATCH", pattern: new RegExp(`^/api/guilds/${GUILD}/cargo/runs/${RUN}/draft$`) },
+  { method: "POST", pattern: new RegExp(`^/api/guilds/${GUILD}/cargo/runs/${RUN}/evidence$`) },
+  { method: "DELETE", pattern: new RegExp(`^/api/guilds/${GUILD}/cargo/runs/${RUN}/evidence/${EVIDENCE}$`) },
+  { method: "POST", pattern: new RegExp(`^/api/guilds/${GUILD}/cargo/runs/${RUN}/evidence/${EVIDENCE}/read$`) },
+  { method: "GET", pattern: new RegExp(`^/api/guilds/${GUILD}/cargo/runs/${RUN}/evidence/${EVIDENCE}$`) },
+  { method: "GET", pattern: new RegExp(`^/api/guilds/${GUILD}/cargo/runs/${RUN}/attendance$`) },
+  { method: "GET", pattern: new RegExp(`^/api/guilds/${GUILD}/cargo/runs/${RUN}/reversal$`) },
+  { method: "POST", pattern: new RegExp(`^/api/guilds/${GUILD}/cargo/runs/${RUN}/findings/${FINDING}/(?:dismiss|confirm|except|reopen|attachments)$`) },
+  { method: "POST", pattern: new RegExp(`^/api/guilds/${GUILD}/cargo/runs/${RUN}/evidence-requests/${REQUEST}/(?:reply|clarify|resolve|withdraw)$`) },
+  { method: "GET", pattern: new RegExp(`^/api/guilds/${GUILD}/cargo/settings$`) },
+  { method: "GET", pattern: new RegExp(`^/api/guilds/${GUILD}/cargo/channels$`) },
+  { method: "GET", pattern: new RegExp(`^/api/guilds/${GUILD}/cargo/roles$`) },
+  { method: "GET", pattern: new RegExp(`^/api/guilds/${GUILD}/cargo/members$`) },
+  { method: "GET", pattern: new RegExp(`^/api/guilds/${GUILD}/cargo/ready$`) },
+  { method: "PATCH", pattern: new RegExp(`^/api/guilds/${GUILD}/cargo/settings$`) },
+  { method: "POST", pattern: new RegExp(`^/api/guilds/${GUILD}/cargo/ports$`) },
+  { method: "PATCH", pattern: new RegExp(`^/api/guilds/${GUILD}/cargo/ports/${PORT}$`) },
+  { method: "POST", pattern: new RegExp(`^/api/guilds/${GUILD}/cargo/rulesets$`) },
+  { method: "POST", pattern: new RegExp(`^/api/guilds/${GUILD}/cargo/settings/repair$`) },
+  { method: "POST", pattern: new RegExp(`^/api/guilds/${GUILD}/cargo/consent$`) },
+  { method: "DELETE", pattern: new RegExp(`^/api/guilds/${GUILD}/cargo/consent$`) },
 ];
 
 export function normalizeApiPath(pathname: string): string {
@@ -64,6 +101,12 @@ export function toPiPath(pathname: string, search: URLSearchParams): string | nu
   if (pathname === "/api/health") return "/healthz";
   if (pathname === "/api/me") return "/v1/me";
   if (pathname === "/api/guilds") return "/v1/guilds";
+  const cargo = pathname.match(new RegExp(`^/api/guilds/(${GUILD})/cargo(/.*)?$`));
+  if (cargo) {
+    const rest = cargo[2] ?? "";
+    const query = search.toString();
+    return `/v1/guilds/${cargo[1]}/cargo${rest}${query ? `?${query}` : ""}`;
+  }
   const summary = pathname.match(new RegExp(`^/api/guilds/(${GUILD})/notifications/summary$`));
   if (summary) return `/v1/guilds/${summary[1]}/notifications/summary`;
   const notificationRead = pathname.match(new RegExp(`^/api/guilds/(${GUILD})/notifications/(${NOTIFICATION})/read$`));

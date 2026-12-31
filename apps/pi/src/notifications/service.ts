@@ -115,6 +115,7 @@ export function createNotifications(sqlite: SqliteDatabase, universe: UniverseDo
         display: row.kind === "share_offer" || row.kind === "share_offer_outcome" ? formatShareDetailDisplay(detail, display) : display,
         companyId: linked.companyId,
         channelId: linked.channelId,
+        voyageId: detail.voyageId ?? null,
       };
     });
     const outcome =
