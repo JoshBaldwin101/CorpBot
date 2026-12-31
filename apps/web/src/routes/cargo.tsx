@@ -576,7 +576,7 @@ function StartDialog({ guildId, open, onClose }: { guildId: string; open: boolea
   );
   const ready = useGet<{ voiceChannel: string | null; streaming: boolean | null }>(open && isGuildId(guildId) ? `/api/guilds/${guildId}/cargo/ready` : null);
   const me = useGet<{ user: { id: string; globalName: string | null; username: string } }>(open ? "/api/me" : null);
-  const [vesselId, setVesselId] = useState("");
+  const [vesselChoice, setVesselChoice] = useState<string | null>(null);
   const [vesselName, setVessel] = useState("");
   const [fromPortId, setFrom] = useState("");
   const [toPortId, setTo] = useState("");
@@ -590,28 +590,26 @@ function StartDialog({ guildId, open, onClose }: { guildId: string; open: boolea
   const [streamLink, setStreamLink] = useState("");
   const [declared, setDeclared] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const primed = useRef(false);
   const activePorts = (ports.data?.ports ?? []).filter((port) => port.active);
-  const saved = (vessels.data?.vessels ?? []).filter((vessel) => !vessel.archived);
+  const vesselsReady = !vessels.loading;
+  const portsReady = !ports.loading;
+  const formReady = vesselsReady && portsReady;
+  const saved = vesselsReady ? (vessels.data?.vessels ?? []).filter((vessel) => !vessel.archived) : [];
+  const selectedVesselId = vesselChoice ?? saved[0]?.id ?? "";
+  const selectedSaved = saved.find((vessel) => vessel.id === selectedVesselId);
   const selfName = me.data?.user.globalName || me.data?.user.username || "Me";
   useEffect(() => {
-    if (!open) {
-      primed.current = false;
-      return;
-    }
-    const first = (vessels.data?.vessels ?? []).find((vessel) => !vessel.archived);
-    if (primed.current || !first) return;
-    primed.current = true;
-    setVesselId(first.id);
-    setVessel(first.name);
-    setPropulsion(first.propulsion);
-  }, [open, vessels.data]);
+    if (!open) setVesselChoice(null);
+  }, [open]);
   return (
     <Modal open={open} title="Start cargo run" onClose={onClose} className="cargo-start">
       <form
         className="modal-form"
+        data-ready={formReady ? "true" : "false"}
+        aria-busy={!formReady}
         onSubmit={(event) => {
           event.preventDefault();
+          if (!formReady) return;
           if (cargo.length === 0) {
             setError("Choose at least one cargo type.");
             return;
@@ -620,7 +618,7 @@ function StartDialog({ guildId, open, onClose }: { guildId: string; open: boolea
             setError("Confirm the voyage settings.");
             return;
           }
-          const selected = saved.find((vessel) => vessel.id === vesselId);
+          const selected = selectedSaved;
           void apiSend<{ run: { id: string } }>(`/api/guilds/${guildId}/cargo/runs`, "POST", {
             requestId: cargoRequestId(),
             vesselId: selected?.id,
@@ -640,14 +638,15 @@ function StartDialog({ guildId, open, onClose }: { guildId: string; open: boolea
             .catch((caught: unknown) => setError(caught instanceof Error ? caught.message : "Could not start."));
         }}
       >
-        {saved.length > 0 ? (
+        {!vesselsReady ? <p className="muted">Loading vessels.</p> : null}
+        {vesselsReady && saved.length > 0 ? (
           <label className="cargo-field">
             <span>Vessel</span>
             <select
-              value={vesselId}
+              value={selectedVesselId}
               onChange={(event) => {
                 const next = event.target.value;
-                setVesselId(next);
+                setVesselChoice(next);
                 const vessel = saved.find((item) => item.id === next);
                 if (vessel) {
                   setVessel(vessel.name);
@@ -664,7 +663,7 @@ function StartDialog({ guildId, open, onClose }: { guildId: string; open: boolea
             </select>
           </label>
         ) : null}
-        {!vesselId ? (
+        {vesselsReady && !selectedSaved ? (
           <>
             <label className="cargo-field">
               <span>Ship name</span>
@@ -772,7 +771,7 @@ function StartDialog({ guildId, open, onClose }: { guildId: string; open: boolea
           <button className="pill ghost" type="button" onClick={onClose}>
             Back
           </button>
-          <button className="pill" type="submit">
+          <button className="pill" type="submit" disabled={!formReady}>
             Start & announce
           </button>
         </div>

@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
+import { selectStartVessel, waitForStartForm } from "./start-cargo";
 
 const GUILD = "100000000000000001";
 const PHOTO = join(process.cwd(), "e2e", "generated-evidence.jpg");
@@ -39,7 +40,7 @@ for (const width of [1440, 390]) {
       await page.keyboard.press("Escape");
       await expect(page.getByRole("heading", { name: "Start cargo run" })).toHaveCount(0);
       await page.getByRole("button", { name: "Start run" }).click();
-      if (await page.getByLabel("Ship name").count()) await page.getByLabel("Ship name").fill("Kestrel");
+      await selectStartVessel(page, "Kestrel");
       await page.getByLabel("Departure").selectOption({ label: "Oconomowoc" });
       await page.getByLabel("Destination").selectOption({ label: "Milwaukee" });
       await expect(page.getByRole("button", { name: "Coal" })).toHaveAttribute("aria-pressed", "true");
@@ -77,12 +78,8 @@ for (const width of [1440, 390]) {
 
     test("keeps Submit usable after one of two uploads fails", async ({ page }) => {
       await login(page, "player");
-      const vesselsLoaded = page.waitForResponse((response) => response.url().includes("/cargo/vessels") && response.request().method() === "GET" && response.ok());
       await page.getByRole("button", { name: "Start run" }).click();
-      await expect(page.getByRole("heading", { name: "Start cargo run" })).toBeVisible();
-      await vesselsLoaded;
-      if (await page.getByLabel("Vessel").count()) await expect(page.getByLabel("Vessel")).toBeVisible();
-      else await page.getByLabel("Ship name").fill("Kestrel");
+      await selectStartVessel(page, "Kestrel");
       await page.getByLabel("Departure").selectOption({ label: "Oconomowoc" });
       await page.getByLabel("Destination").selectOption({ label: "Milwaukee" });
       await page.getByRole("button", { name: "Start & announce" }).click();
@@ -132,7 +129,7 @@ for (const width of [1440, 390]) {
       await expect(page.getByRole("heading", { name: "Cargo runs" })).toBeVisible();
       await page.getByRole("button", { name: "Start run" }).focus();
       await page.keyboard.press("Enter");
-      await expect(page.getByRole("heading", { name: "Start cargo run" })).toBeVisible();
+      await waitForStartForm(page);
       await page.keyboard.press("Escape");
       await expect(page.getByRole("button", { name: "Start run" })).toBeFocused();
       await page.goto(`/app/${GUILD}/cargo`);
@@ -164,4 +161,48 @@ test("hides cargo navigation when the module is off and keeps the rest of the Da
   await page.goto(`/app/${other}/settings`);
   await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
   await page.goto(`/__test/module?enabled=1&guild=${other}`);
+});
+
+test("keeps vessel input when saved vessels arrive after the Start Run dialog opens", async ({ page }) => {
+  await login(page, "player");
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/api/guilds/**/cargo/vessels", async (route) => {
+    if (route.request().method() !== "GET") {
+      await route.continue();
+      return;
+    }
+    await held;
+    await route.continue();
+  });
+  await page.getByRole("button", { name: "Start run" }).click();
+  await expect(page.getByRole("heading", { name: "Start cargo run" })).toBeVisible();
+  await expect(page.locator(".cargo-start form")).toHaveAttribute("data-ready", "false");
+  await expect(page.getByText("Loading vessels.")).toBeVisible();
+  await expect(page.getByLabel("Ship name")).toHaveCount(0);
+  await expect(page.getByLabel("Vessel")).toHaveCount(0);
+  await page.getByLabel("Departure").selectOption({ label: "Oconomowoc" });
+  release();
+  await waitForStartForm(page);
+  const vessel = page.getByLabel("Vessel");
+  if (await vessel.isVisible()) {
+    await vessel.selectOption({ label: "New vessel" });
+  }
+  await page.getByLabel("Ship name").fill("Nightjar");
+  await expect(page.getByLabel("Ship name")).toHaveValue("Nightjar");
+  if (await vessel.isVisible()) {
+    const labels = await vessel.locator("option").allTextContents();
+    const saved = labels.find((label) => label !== "New vessel");
+    if (saved) {
+      await vessel.selectOption({ label: saved });
+      await expect(vessel.locator("option:checked")).toHaveText(saved);
+      await vessel.selectOption({ label: "New vessel" });
+      await page.getByLabel("Ship name").fill("Nightjar");
+    }
+  }
+  await expect(page.getByLabel("Ship name")).toHaveValue("Nightjar");
+  await expect(page.getByLabel("Departure").locator("option:checked")).toHaveText("Oconomowoc");
+  await page.keyboard.press("Escape");
 });

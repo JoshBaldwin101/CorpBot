@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { cargoMeSchema, cargoPlayerRunSchema, cargoPortSchema, cargoReviewerRunSchema, cargoVesselSchema } from "@corpbot/shared";
+import { waitForStartForm } from "./start-cargo";
 
 const GUILD = "100000000000000001";
 const RUN = "v0123456789abcdef01234567";
@@ -331,7 +332,8 @@ for (const width of [1440, 390]) {
       await shot(page, "cargo-home-player", width);
 
       await page.getByRole("button", { name: "Start run" }).click();
-      await expect(page.getByRole("heading", { name: "Start cargo run" })).toBeVisible();
+      await waitForStartForm(page);
+      await expect(page.getByLabel("Vessel")).toBeVisible();
       await expect(page.getByText("Seed 8066, component mods off, multiplayer hosted by me.")).toBeVisible();
       await expect(page.getByRole("button", { name: "Coal" })).toBeVisible();
       await page.locator(".modal.cargo-start").evaluate((node) => {
@@ -513,3 +515,42 @@ for (const width of [1440, 390]) {
     });
   });
 }
+
+test("keeps a typed vessel name and later selection when saved vessels load late", async ({ page }) => {
+  await mockApi(page, "player");
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(`**/api/guilds/${GUILD}/cargo/vessels`, async (route) => {
+    await held;
+    await route.fallback();
+  });
+  await page.goto(`/app/${GUILD}/cargo`);
+  await expect(page.getByRole("heading", { name: "Cargo runs" })).toBeVisible();
+  await page.getByRole("button", { name: "Start run" }).click();
+  await expect(page.getByRole("heading", { name: "Start cargo run" })).toBeVisible();
+  await expect(page.locator(".cargo-start form")).toHaveAttribute("data-ready", "false");
+  await expect(page.getByText("Loading vessels.")).toBeVisible();
+  await expect(page.getByLabel("Ship name")).toHaveCount(0);
+  await expect(page.getByLabel("Vessel")).toHaveCount(0);
+  await page.getByLabel("Departure").selectOption({ label: "North Harbour" });
+  await expect(page.getByRole("button", { name: "Start & announce" })).toBeDisabled();
+  release();
+  await waitForStartForm(page);
+  await expect(page.getByLabel("Vessel")).toBeVisible();
+  await expect(page.getByLabel("Vessel").locator("option:checked")).toHaveText("Oconomowoc · Steam");
+  await expect(page.getByLabel("Departure")).toHaveValue(FROM);
+  await page.getByLabel("Vessel").selectOption({ label: "New vessel" });
+  await page.getByLabel("Ship name").fill("Nightjar");
+  await page.getByLabel("Propulsion").selectOption("diesel");
+  await expect(page.getByLabel("Ship name")).toHaveValue("Nightjar");
+  await expect(page.getByLabel("Propulsion")).toHaveValue("diesel");
+  await page.getByLabel("Vessel").selectOption({ label: "S.S. Montserrat · Steam" });
+  await expect(page.getByLabel("Vessel").locator("option:checked")).toHaveText("S.S. Montserrat · Steam");
+  await expect(page.getByLabel("Ship name")).toHaveCount(0);
+  await page.getByLabel("Vessel").selectOption({ label: "New vessel" });
+  await page.getByLabel("Ship name").fill("Nightjar");
+  await expect(page.getByLabel("Ship name")).toHaveValue("Nightjar");
+  await expect(page.getByLabel("Departure")).toHaveValue(FROM);
+});

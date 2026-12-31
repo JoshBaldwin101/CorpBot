@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
+import { selectStartVessel } from "./start-cargo";
 
 const GUILD = "100000000000000001";
 const PHOTO = join(process.cwd(), "e2e", "generated-evidence.jpg");
@@ -31,7 +32,7 @@ async function submitCleanVoyage(page: Page) {
   await login(page, "player");
   await expect(page.getByRole("heading", { name: "Cargo runs" })).toBeVisible();
   await page.getByRole("button", { name: "Start run" }).click();
-  if (await page.getByLabel("Ship name").count()) await page.getByLabel("Ship name").fill("Kestrel");
+  await selectStartVessel(page, "Kestrel");
   await page.getByLabel("Departure").selectOption({ label: "Oconomowoc" });
   await page.getByLabel("Destination").selectOption({ label: "Milwaukee" });
   await page.getByRole("button", { name: "Start & announce" }).click();
