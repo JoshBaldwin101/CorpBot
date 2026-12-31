@@ -12,8 +12,11 @@ import { createCargoHarness, REVIEWER } from "./cargo-harness.js";
 const STREAMER = "200000000000000007";
 const apps: ReturnType<typeof tempApp>[] = [];
 const harnesses: Awaited<ReturnType<typeof createCargoHarness>>[] = [];
+const previousOpenAiKey = process.env.OPENAI_API_KEY;
 
 afterEach(async () => {
+  if (previousOpenAiKey === undefined) delete process.env.OPENAI_API_KEY;
+  else process.env.OPENAI_API_KEY = previousOpenAiKey;
   for (const app of apps.splice(0)) app.close();
   for (const harness of harnesses.splice(0)) await harness.close();
 });
@@ -392,6 +395,7 @@ describe("batch 3 Discord lifecycle", () => {
   });
 
   it("opens the Discord photo category menu and upload modal", async () => {
+    process.env.OPENAI_API_KEY = "test-openai-key";
     const { app, from, to } = setup();
     const started = app.services.cargo.runs.start(GUILD_A, owner, {
       requestId: "photos-life",
@@ -411,7 +415,31 @@ describe("batch 3 Discord lifecycle", () => {
     await replyToCargoComponent(pick.interaction as never, app.services, "https://corpbot.app");
     expect(pick.modals).toHaveLength(1);
     expect(jsonOf(pick.modals[0])).toContain(`cg:upload:${started.run.id}:distance_calculator`);
+    expect(jsonOf(pick.modals[0])).toContain("Fill in values automatically");
+    expect(jsonOf(pick.modals[0])).toContain("Sends screenshots to OpenAI");
     expect(jsonOf(pick.modals[0])).toContain("https://corpbot.app/privacy");
+  });
+
+  it("keeps Discord photo upload available without consent when reading is unavailable", async () => {
+    process.env.OPENAI_API_KEY = "";
+    const { app, from, to } = setup();
+    const started = app.services.cargo.runs.start(GUILD_A, owner, {
+      requestId: "photos-no-reading",
+      vesselName: "Kestrel",
+      propulsion: "steam",
+      registrationStatus: "registered",
+      fromPortId: from.id,
+      toPortId: to.id,
+      cargo: ["coal"],
+    });
+    const pick = interaction(`cg:photocat:${started.run.id}`, { kind: "select", values: ["distance_calculator"] });
+    await replyToCargoComponent(pick.interaction as never, app.services, "https://corpbot.app");
+    expect(pick.modals).toHaveLength(1);
+    expect(jsonOf(pick.modals[0])).toContain(`cg:upload:${started.run.id}:distance_calculator`);
+    expect(jsonOf(pick.modals[0])).toContain("Photos");
+    expect(jsonOf(pick.modals[0])).not.toContain("Fill in values automatically");
+    expect(jsonOf(pick.modals[0])).not.toContain("consent");
+    expect(jsonOf(pick.modals[0])).not.toContain("https://corpbot.app/privacy");
   });
 
   it("stores a Discord photo after downloading the attachment", async () => {
