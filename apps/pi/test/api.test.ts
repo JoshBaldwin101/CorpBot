@@ -493,9 +493,15 @@ describe("pi api", () => {
       internalToken: "pi-test-token",
       resolveAdmin: async () => false,
       lookupMember: async (_guildId, userId) =>
-        userId === USER_B
-          ? { status: "member", isBot: false, username: "bea", globalName: "Bea" }
-          : { status: "absent" },
+        userId === USER_A
+          ? { status: "member", isBot: false, username: "ada", globalName: "Ada" }
+          : userId === USER_B
+            ? { status: "member", isBot: false, username: "bea", globalName: "Bea" }
+            : { status: "absent" },
+      searchMembers: async (_guildId, query) =>
+        "bea".startsWith(query.toLowerCase()) || query === USER_B
+          ? [{ userId: USER_B, username: "bea", globalName: "Bea", nickname: null, displayName: "Bea", avatar: null }]
+          : [],
     });
     const ceo = { authorization: "Bearer pi-test-token", "x-session-hash": ceoHash };
     const member = { authorization: "Bearer pi-test-token", "x-session-hash": memberHash };
@@ -548,6 +554,9 @@ describe("pi api", () => {
       sqlite: app.sqlite,
       internalToken: "pi-test-token",
       resolveAdmin: async () => false,
+      searchMembers: async () => [
+        { userId: USER_B, username: "ensign", globalName: "Ensign", nickname: null, displayName: "Ensign", avatar },
+      ],
     });
     const found = await server.inject({
       method: "GET",
@@ -558,6 +567,56 @@ describe("pi api", () => {
     expect(found.json().members).toEqual([
       expect.objectContaining({ userId: USER_B, username: "ensign", globalName: "Ensign", avatar }),
     ]);
+    await server.close();
+  });
+
+  it("does not use the local economy roster for member search", async () => {
+    const app = tempApp();
+    apps.push(app);
+    primeWork(app.services, GUILD_A, 9, 0);
+    app.services.economy.work({ guildId: GUILD_A, person: person(USER_A, "ada"), idempotencyKey: "search-live" });
+    const created = app.services.companies.create({
+      guildId: GUILD_A,
+      founder: person(USER_A, "ada"),
+      name: "Live Search Co",
+      idempotencyKey: "live-search-co",
+    });
+    app.services.universe.ensurePersonUnlocked(GUILD_A, USER_B, "ensign", "Ensign");
+    app.services.sessions.create({
+      tokenHash: hash,
+      userId: USER_A,
+      username: "ada",
+      globalName: "Ada",
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      guilds: [{ id: GUILD_A, name: "Alpha", icon: null, owner: false, permissions: "0" }],
+    });
+    const newcomer = "200000000000000021";
+    const server = buildServer({
+      services: app.services,
+      sqlite: app.sqlite,
+      internalToken: "pi-test-token",
+      resolveAdmin: async () => false,
+      searchMembers: async (_guildId, query) =>
+        query.toLowerCase().startsWith("new")
+          ? [{ userId: newcomer, username: "newbie", globalName: "New Bee", nickname: null, displayName: "New Bee", avatar: null }]
+          : [],
+    });
+    const headers = { authorization: "Bearer pi-test-token", "x-session-hash": hash };
+    const localOnly = await server.inject({
+      method: "GET",
+      url: `/v1/guilds/${GUILD_A}/corporations/${created.companyId}/people-search?q=ens`,
+      headers,
+    });
+    expect(localOnly.statusCode).toBe(200);
+    expect(localOnly.json().members).toEqual([]);
+    const live = await server.inject({
+      method: "GET",
+      url: `/v1/guilds/${GUILD_A}/corporations/${created.companyId}/people-search?q=new`,
+      headers,
+    });
+    expect(live.statusCode).toBe(200);
+    expect(live.json().members).toEqual([expect.objectContaining({ userId: newcomer, username: "newbie" })]);
+    expect(app.sqlite.prepare("SELECT COUNT(*) AS count FROM universe_members WHERE user_id = ?").get(newcomer)).toEqual({ count: 0 });
     await server.close();
   });
 });

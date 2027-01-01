@@ -7,6 +7,7 @@ import { commandDefinitions } from "../src/bot/definitions.js";
 import { executeCommand } from "../src/bot/execute.js";
 import { parseNotificationAction } from "../src/bot/preview.js";
 import { renderNotificationDm } from "../src/notifications/discord.js";
+import { createAttestation } from "../src/governance/attestation.js";
 import { GUILD_A, GUILD_B, USER_A, USER_B, person, primeWork, tempApp } from "./helpers.js";
 
 const USER_C = "200000000000000003";
@@ -15,6 +16,15 @@ const apps: { close(): void }[] = [];
 afterEach(() => {
   for (const app of apps.splice(0)) app.close();
 });
+
+function jobAccept(userId = USER_B) {
+  return createAttestation({
+    guildId: GUILD_A,
+    subjectUserId: userId,
+    purpose: "job_recipient",
+    lookup: { status: "member", isBot: false, username: userId },
+  });
+}
 
 function open() {
   const app = tempApp();
@@ -96,7 +106,7 @@ describe("job offers", () => {
     expect(() => offer(app, company.name, 0, "again")).toThrow(/open offer/);
     expect(() => app.sqlite.prepare("UPDATE job_offers SET wage = -1 WHERE guild_id = ? AND id = ?").run(GUILD_A, sent.offerId)).toThrow(/CHECK/);
     app.services.companies.join({ guildId: GUILD_A, person: person(USER_B, "bea"), company: company.name, idempotencyKey: "join-during-offer" });
-    expect(() => app.services.notifications.respond({ guildId: GUILD_A, userId: USER_B, id: sent.notificationId, action: "accept", via: "web" })).toThrow(
+    expect(() => app.services.notifications.respond({ guildId: GUILD_A, userId: USER_B, id: sent.notificationId, action: "accept", via: "web", attestation: jobAccept() })).toThrow(
       /already work/,
     );
     expect(offerRow(app, sent.offerId).status).toBe("pending");
@@ -130,7 +140,7 @@ describe("job offers", () => {
     const offeredBy = rendered.embeds[0]?.fields?.find((field) => field.name === "Offered by");
     expect(offeredBy?.value).toBe(`<@${USER_A}>`);
     expect(view.details.find((detail) => detail.label === "Corporation")?.channelId).toBeNull();
-    const accepted = app.services.notifications.respond({ guildId: GUILD_A, userId: USER_B, id: sent.notificationId, action: "accept", via: "web" });
+    const accepted = app.services.notifications.respond({ guildId: GUILD_A, userId: USER_B, id: sent.notificationId, action: "accept", via: "web", attestation: jobAccept() });
     expect(accepted.outcome?.resolution).toBe("accepted");
     expect(accepted.readAt).toBeNull();
     expect(membership(app, company.companyId, USER_B)?.wage).toBe(0);
@@ -186,7 +196,7 @@ describe("job offers", () => {
     expect(linked.details.find((detail) => detail.label === "Corporation")?.channelId).toBe(threadId);
     expect(corporationField(linked)).toBe(`${company.name}\n<#${threadId}>`);
 
-    app.services.notifications.respond({ guildId: GUILD_A, userId: USER_B, id: sent.notificationId, action: "accept", via: "web" });
+    app.services.notifications.respond({ guildId: GUILD_A, userId: USER_B, id: sent.notificationId, action: "accept", via: "web", attestation: jobAccept() });
     const outcomeId = outcomes(app)[0]?.id;
     expect(outcomeId).toBeTruthy();
     const outcome = app.services.notifications.get(GUILD_A, USER_A, outcomeId ?? "");
@@ -212,7 +222,7 @@ describe("job offers", () => {
     const company = found(app);
     const blocked = offer(app, company.name, 4, "cap");
     app.services.universe.updateSettings(GUILD_A, USER_A, { memberCap: 1 });
-    expect(() => app.services.notifications.respond({ guildId: GUILD_A, userId: USER_B, id: blocked.notificationId, action: "accept", via: "web" })).toThrow(
+    expect(() => app.services.notifications.respond({ guildId: GUILD_A, userId: USER_B, id: blocked.notificationId, action: "accept", via: "web", attestation: jobAccept() })).toThrow(
       /limit is 1/,
     );
     expect(offerRow(app, blocked.offerId).status).toBe("pending");
@@ -220,14 +230,14 @@ describe("job offers", () => {
     expect(outcomes(app)).toHaveLength(0);
     app.services.universe.updateSettings(GUILD_A, USER_A, { memberCap: 100 });
     app.sqlite.prepare("UPDATE companies SET status = 'dissolved' WHERE guild_id = ? AND id = ?").run(GUILD_A, company.companyId);
-    expect(() => app.services.notifications.respond({ guildId: GUILD_A, userId: USER_B, id: blocked.notificationId, action: "accept", via: "web" })).toThrow(
+    expect(() => app.services.notifications.respond({ guildId: GUILD_A, userId: USER_B, id: blocked.notificationId, action: "accept", via: "web", attestation: jobAccept() })).toThrow(
       /no longer active/,
     );
     expect(offerRow(app, blocked.offerId).status).toBe("pending");
     app.sqlite.prepare("UPDATE companies SET status = 'active' WHERE guild_id = ? AND id = ?").run(GUILD_A, company.companyId);
     app.services.companies.join({ guildId: GUILD_A, person: person(USER_B, "bea"), company: company.name, idempotencyKey: "joined" });
     app.services.companies.leave({ guildId: GUILD_A, person: person(USER_B, "bea"), company: company.name, idempotencyKey: "left" });
-    const accepted = app.services.notifications.respond({ guildId: GUILD_A, userId: USER_B, id: blocked.notificationId, action: "accept", via: "discord" });
+    const accepted = app.services.notifications.respond({ guildId: GUILD_A, userId: USER_B, id: blocked.notificationId, action: "accept", via: "discord", attestation: jobAccept() });
     expect(accepted.outcome?.via).toBe("discord");
     expect(accepted.readAt).toBeNull();
     expect(membership(app, company.companyId, USER_B)?.status).toBe("active");
@@ -258,7 +268,7 @@ describe("job offers", () => {
     app.sqlite
       .prepare("UPDATE notification_deliveries SET status = 'sent', rendered_revision = 1, discord_message_id = 'm', discord_channel_id = 'c' WHERE notification_id = ?")
       .run(sent.notificationId);
-    expect(() => app.services.notifications.respond({ guildId: GUILD_A, userId: USER_B, id: sent.notificationId, action: "accept", via: "web" })).toThrow(
+    expect(() => app.services.notifications.respond({ guildId: GUILD_A, userId: USER_B, id: sent.notificationId, action: "accept", via: "web", attestation: jobAccept() })).toThrow(
       /expired/,
     );
     expect(offerRow(app, sent.offerId).status).toBe("expired");
@@ -277,7 +287,7 @@ describe("job offers", () => {
     expect(delivery.status).toBe("sent");
     expect(delivery.rendered_revision).toBeLessThan(row.state_revision);
     expect(outcomes(app)).toHaveLength(1);
-    expect(() => app.services.notifications.respond({ guildId: GUILD_A, userId: USER_B, id: sent.notificationId, action: "accept", via: "discord" })).toThrow(
+    expect(() => app.services.notifications.respond({ guildId: GUILD_A, userId: USER_B, id: sent.notificationId, action: "accept", via: "discord", attestation: jobAccept() })).toThrow(
       /already expired/,
     );
     expect(app.services.notifications.expireDue()).toBe(0);
@@ -438,7 +448,7 @@ describe("job offers", () => {
         }
       ).count,
     ).toBe(1);
-    expect(() => app.services.notifications.respond({ guildId: GUILD_A, userId: USER_B, id: sent.notificationId, action: "accept", via: "web" })).toThrow(
+    expect(() => app.services.notifications.respond({ guildId: GUILD_A, userId: USER_B, id: sent.notificationId, action: "accept", via: "web", attestation: jobAccept() })).toThrow(
       /already rescinded/,
     );
     expect(() => app.services.notifications.respond({ guildId: GUILD_A, userId: USER_B, id: sent.notificationId, action: "decline", via: "discord" })).toThrow(
@@ -461,7 +471,7 @@ describe("job offers", () => {
     const app = open();
     const company = found(app);
     const accepted = offer(app, company.name, 4, "accepted");
-    app.services.notifications.respond({ guildId: GUILD_A, userId: USER_B, id: accepted.notificationId, action: "accept", via: "web" });
+    app.services.notifications.respond({ guildId: GUILD_A, userId: USER_B, id: accepted.notificationId, action: "accept", via: "web", attestation: jobAccept() });
     expect(() =>
       app.services.jobOffers.rescind({ guildId: GUILD_A, actorUserId: USER_A, companyId: company.companyId, offerId: accepted.offerId }),
     ).toThrow(/no longer open/);
@@ -546,7 +556,7 @@ describe("notification commands and api", () => {
     });
     expect(reply.ephemeral).toBe(true);
     expect(reply.content).toContain("/corporation manage");
-    expect(() => app.services.notifications.respond({ guildId: GUILD_A, userId: USER_C, id: "n0123456789abcdef01234567", action: "accept", via: "web" })).toThrow(
+    expect(() => app.services.notifications.respond({ guildId: GUILD_A, userId: USER_C, id: "n0123456789abcdef01234567", action: "accept", via: "web", attestation: jobAccept() })).toThrow(
       /not in this server/,
     );
   });
@@ -569,6 +579,7 @@ describe("notification commands and api", () => {
       sqlite: app.sqlite,
       internalToken: "pi-test-token",
       resolveAdmin: async () => false,
+      lookupMember: async () => ({ status: "member", isBot: false, pending: false, username: "bea", globalName: "Bea" }),
     });
     const headers = { authorization: "Bearer pi-test-token", "x-session-hash": hash };
     expect((await server.inject({ method: "GET", url: `/v1/guilds/${GUILD_A}/notifications` })).statusCode).toBe(401);

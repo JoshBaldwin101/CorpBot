@@ -6,7 +6,7 @@ import { createCargoDiscordSender, type CargoDiscordAdapter } from "../src/cargo
 import { createCargoOutbox, enqueueCargoPost } from "../src/cargo/outbox.js";
 import { replyToCargoComponent, replyToCargoSlash, wireCargoVoice } from "../src/bot/cargo.js";
 import { withImmediate } from "../src/db/tx.js";
-import { GUILD_A, USER_A, USER_B, primeWork, tempApp } from "./helpers.js";
+import { GUILD_A, USER_A, USER_B, eligibleLookup, primeWork, tempApp } from "./helpers.js";
 import { createCargoHarness, REVIEWER } from "./cargo-harness.js";
 
 const STREAMER = "200000000000000007";
@@ -156,14 +156,14 @@ describe("batch 3 Discord lifecycle", () => {
         replies.push(payload);
       },
     };
-    await replyToCargoSlash(slash as never, app.services, "https://corpbot.app");
+    await replyToCargoSlash(slash as never, app.services, "https://corpbot.app", eligibleLookup());
     expect(jsonOf(replies[0])).toContain("Start & announce");
     expect(jsonOf(replies[0])).toContain("Voice: Not in voice");
     expect(jsonOf(replies[0])).toContain("Livestream: Not detected");
     assertDiscordLimits(replies[0]);
     const goId = JSON.parse(jsonOf(replies[0])).components[0].components[0].custom_id as string;
     const go = interaction(goId, { kind: "button" });
-    await replyToCargoComponent(go.interaction as never, app.services, "https://corpbot.app");
+    await replyToCargoComponent(go.interaction as never, app.services, "https://corpbot.app", eligibleLookup());
     const active = app.services.cargo.runs.list(GUILD_A, owner, "mine").find((run) => run.state === "active");
     expect(active?.vesselName).toBe("Kestrel");
     const posts = app.sqlite.prepare("SELECT kind FROM cargo_outbox WHERE run_id = ?").all(active!.id) as { kind: string }[];
@@ -188,10 +188,11 @@ describe("batch 3 Discord lifecycle", () => {
       } as never,
       app.services,
       "https://corpbot.app",
+      eligibleLookup(),
     );
     const goId = JSON.parse(jsonOf(replies[0])).components[0].components[0].custom_id as string;
     const go = interaction(goId, { kind: "button" });
-    await replyToCargoComponent(go.interaction as never, app.services, "https://corpbot.app");
+    await replyToCargoComponent(go.interaction as never, app.services, "https://corpbot.app", eligibleLookup());
     expect(go.modals).toHaveLength(1);
     const modalId = (go.modals[0] as { data?: { custom_id?: string }; toJSON?: () => { custom_id: string } }).toJSON?.().custom_id
       ?? (go.modals[0] as { data: { custom_id: string } }).data.custom_id;
@@ -199,7 +200,7 @@ describe("batch 3 Discord lifecycle", () => {
       kind: "modal",
       fields: { propulsion: "steam", registration: "registered", auxiliary: "no", navigation: "no" },
     });
-    await replyToCargoComponent(modal.interaction as never, app.services, "https://corpbot.app");
+    await replyToCargoComponent(modal.interaction as never, app.services, "https://corpbot.app", eligibleLookup());
     expect(app.services.cargo.runs.list(GUILD_A, owner, "mine").some((run) => run.state === "active" && run.vesselName === "Newboat")).toBe(true);
   });
 
@@ -216,37 +217,37 @@ describe("batch 3 Discord lifecycle", () => {
     });
     let run = app.services.cargo.runs.load(GUILD_A, started.run.id);
     const pause = interaction(`cg:pause:${run.id}:${run.edit_version}`, { kind: "button" });
-    await replyToCargoComponent(pause.interaction as never, app.services, "https://corpbot.app");
+    await replyToCargoComponent(pause.interaction as never, app.services, "https://corpbot.app", eligibleLookup());
     expect(app.services.cargo.runs.load(GUILD_A, run.id).state).toBe("paused");
     run = app.services.cargo.runs.load(GUILD_A, run.id);
     const resume = interaction(`cg:resume:${run.id}:${run.edit_version}`, { kind: "button" });
-    await replyToCargoComponent(resume.interaction as never, app.services, "https://corpbot.app");
+    await replyToCargoComponent(resume.interaction as never, app.services, "https://corpbot.app", eligibleLookup());
     expect(app.services.cargo.runs.load(GUILD_A, run.id).state).toBe("active");
     const more = interaction(`cg:more:${run.id}`, { kind: "select", values: ["streamer"] });
-    await replyToCargoComponent(more.interaction as never, app.services, "https://corpbot.app");
+    await replyToCargoComponent(more.interaction as never, app.services, "https://corpbot.app", eligibleLookup());
     const pick = interaction(`cg:streamer:${run.id}`, { kind: "user", values: [STREAMER] });
-    await replyToCargoComponent(pick.interaction as never, app.services, "https://corpbot.app");
+    await replyToCargoComponent(pick.interaction as never, app.services, "https://corpbot.app", eligibleLookup());
     expect(app.services.cargo.attendance.streamer(GUILD_A, run.id)?.userId).toBe(STREAMER);
     run = app.services.cargo.runs.load(GUILD_A, run.id);
     const finish = interaction(`cg:finish:${run.id}:${run.edit_version}`, { kind: "button" });
-    await replyToCargoComponent(finish.interaction as never, app.services, "https://corpbot.app");
+    await replyToCargoComponent(finish.interaction as never, app.services, "https://corpbot.app", eligibleLookup());
     expect(app.services.cargo.runs.load(GUILD_A, run.id).state).toBe("ended");
     run = app.services.cargo.runs.load(GUILD_A, run.id);
     const edit = interaction(`cg:edit:${run.id}:${run.edit_version}`, { kind: "button" });
-    await replyToCargoComponent(edit.interaction as never, app.services, "https://corpbot.app");
+    await replyToCargoComponent(edit.interaction as never, app.services, "https://corpbot.app", eligibleLookup());
     expect(edit.modals).toHaveLength(1);
     const values = interaction(`cg:values:${run.id}:coal:0`, {
       kind: "modal",
       fields: { travelled: "37.4", speed: "14.1", delivered: "150262" },
     });
-    await replyToCargoComponent(values.interaction as never, app.services, "https://corpbot.app");
+    await replyToCargoComponent(values.interaction as never, app.services, "https://corpbot.app", eligibleLookup());
     const declare = interaction(`cg:declare:${run.id}`, { kind: "button" });
-    await replyToCargoComponent(declare.interaction as never, app.services, "https://corpbot.app");
+    await replyToCargoComponent(declare.interaction as never, app.services, "https://corpbot.app", eligibleLookup());
     const view = app.services.cargo.runs.playerView(app.services.cargo.runs.load(GUILD_A, run.id));
     expect(view.travelledMetres).toBe(37400);
     run = app.services.cargo.runs.load(GUILD_A, run.id);
     const submit = interaction(`cg:submit:${run.id}:${run.edit_version}:${"x"}`, { kind: "button" });
-    await replyToCargoComponent(submit.interaction as never, app.services, "https://corpbot.app");
+    await replyToCargoComponent(submit.interaction as never, app.services, "https://corpbot.app", eligibleLookup());
     expect(app.services.cargo.runs.load(GUILD_A, run.id).state).toBe("ended");
   });
 
@@ -288,7 +289,7 @@ describe("batch 3 Discord lifecycle", () => {
     });
     expect(asked.status).toBe(200);
     const reply = interaction(`cg:answered:${runId}`, { kind: "modal", fields: { message: "Uploaded a clearer photo." } });
-    await replyToCargoComponent(reply.interaction as never, harness.app.services, "https://corpbot.app");
+    await replyToCargoComponent(reply.interaction as never, harness.app.services, "https://corpbot.app", eligibleLookup());
     const view = harness.app.services.cargo.runs.playerView(harness.app.services.cargo.runs.load(GUILD_A, runId));
     expect(view.openRequest?.status).toBe("answered");
     run = harness.app.services.cargo.runs.load(GUILD_A, runId);
@@ -316,7 +317,7 @@ describe("batch 3 Discord lifecycle", () => {
       fields: { reason: "Never left" },
       checks: { affirm: true },
     });
-    await replyToCargoComponent(cancel.interaction as never, app.services, "https://corpbot.app");
+    await replyToCargoComponent(cancel.interaction as never, app.services, "https://corpbot.app", eligibleLookup());
     expect(["cancelled", "submitted"]).toContain(app.services.cargo.runs.load(GUILD_A, cancelRun.run.id).state);
 
     const lossRun = app.services.cargo.runs.start(GUILD_A, owner, {
@@ -329,7 +330,7 @@ describe("batch 3 Discord lifecycle", () => {
       cargo: ["coal"],
     });
     const loss = interaction(`cg:loss:${lossRun.run.id}:sunk`, { kind: "modal", fields: { reason: "Hit a rock" } });
-    await replyToCargoComponent(loss.interaction as never, app.services, "https://corpbot.app");
+    await replyToCargoComponent(loss.interaction as never, app.services, "https://corpbot.app", eligibleLookup());
     expect(app.services.cargo.runs.load(GUILD_A, lossRun.run.id).outcome).toBe("sunk");
     const submitted = app.services.cargo.runs.load(GUILD_A, lossRun.run.id);
     const pendingView = app.services.cargo.runs.playerView(submitted) as { playerStatement?: string | null; decisionReason?: string | null };
@@ -420,12 +421,12 @@ describe("batch 3 Discord lifecycle", () => {
       cargo: ["coal"],
     });
     const photos = interaction(`cg:photos:${started.run.id}`, { kind: "button" });
-    await replyToCargoComponent(photos.interaction as never, app.services, "https://corpbot.app");
+    await replyToCargoComponent(photos.interaction as never, app.services, "https://corpbot.app", eligibleLookup());
     expect(jsonOf(photos.replies[0])).toContain("Distance calculator");
     expect(jsonOf(photos.replies[0])).toContain("Cargo amount");
     assertDiscordLimits(photos.replies[0]);
     const pick = interaction(`cg:photocat:${started.run.id}`, { kind: "select", values: ["distance_calculator"] });
-    await replyToCargoComponent(pick.interaction as never, app.services, "https://corpbot.app");
+    await replyToCargoComponent(pick.interaction as never, app.services, "https://corpbot.app", eligibleLookup());
     expect(pick.modals).toHaveLength(1);
     expect(jsonOf(pick.modals[0])).toContain(`cg:upload:${started.run.id}:distance_calculator`);
     expect(jsonOf(pick.modals[0])).toContain("Fill in values automatically");
@@ -446,7 +447,7 @@ describe("batch 3 Discord lifecycle", () => {
       cargo: ["coal"],
     });
     const pick = interaction(`cg:photocat:${started.run.id}`, { kind: "select", values: ["distance_calculator"] });
-    await replyToCargoComponent(pick.interaction as never, app.services, "https://corpbot.app");
+    await replyToCargoComponent(pick.interaction as never, app.services, "https://corpbot.app", eligibleLookup());
     expect(pick.modals).toHaveLength(1);
     expect(jsonOf(pick.modals[0])).toContain(`cg:upload:${started.run.id}:distance_calculator`);
     expect(jsonOf(pick.modals[0])).toContain("Photos");
@@ -474,7 +475,7 @@ describe("batch 3 Discord lifecycle", () => {
         kind: "modal",
         files: new Map([["photo-1", { id: "photo-1", url: "https://cdn.discordapp.com/attachments/1/2/other.jpg", size: bytes.length }]]),
       });
-      await replyToCargoComponent(other.interaction as never, app.services, "https://corpbot.app");
+      await replyToCargoComponent(other.interaction as never, app.services, "https://corpbot.app", eligibleLookup());
       expect(other.replies).toContain("Photos saved.");
       const stored = app.services.cargo.runs.playerView(app.services.cargo.runs.load(GUILD_A, started.run.id));
       expect(stored.evidence.some((item) => item.category === "other")).toBe(true);
@@ -483,15 +484,15 @@ describe("batch 3 Discord lifecycle", () => {
       const submitted = app.services.cargo.runs.playerView(app.services.cargo.runs.load(GUILD_A, started.run.id));
       expect(submitted.state).toBe("submitted");
       const panelOpen = interaction(`cg:open:${started.run.id}`, { kind: "button" });
-      await replyToCargoComponent(panelOpen.interaction as never, app.services, "https://corpbot.app");
+      await replyToCargoComponent(panelOpen.interaction as never, app.services, "https://corpbot.app", eligibleLookup());
       expect(jsonOf(panelOpen.replies[0])).toContain("Awaiting review");
       expect(jsonOf(panelOpen.replies[0])).not.toContain("Add photos");
 
       const photos = interaction(`cg:photos:${started.run.id}`, { kind: "button" });
-      await replyToCargoComponent(photos.interaction as never, app.services, "https://corpbot.app");
+      await replyToCargoComponent(photos.interaction as never, app.services, "https://corpbot.app", eligibleLookup());
       expect(jsonOf(photos.replies[0])).toMatch(/already submitted/);
       const pick = interaction(`cg:photocat:${started.run.id}`, { kind: "select", values: ["other"] });
-      await replyToCargoComponent(pick.interaction as never, app.services, "https://corpbot.app");
+      await replyToCargoComponent(pick.interaction as never, app.services, "https://corpbot.app", eligibleLookup());
       expect(pick.modals).toHaveLength(0);
       expect(jsonOf(pick.replies[0])).toMatch(/already submitted/);
 
@@ -500,7 +501,7 @@ describe("batch 3 Discord lifecycle", () => {
         kind: "modal",
         files: new Map([["photo-2", { id: "photo-2", url: "https://cdn.discordapp.com/attachments/1/2/late.jpg", size: bytes.length }]]),
       });
-      await replyToCargoComponent(uploadModal.interaction as never, app.services, "https://corpbot.app");
+      await replyToCargoComponent(uploadModal.interaction as never, app.services, "https://corpbot.app", eligibleLookup());
       expect(uploadModal.replies).not.toContain("Photos saved.");
       expect(jsonOf(uploadModal.replies)).toMatch(/already submitted/);
       expect((app.sqlite.prepare("SELECT COUNT(*) AS n FROM cargo_evidence WHERE run_id = ? AND removed = 0").get(started.run.id) as { n: number }).n).toBe(before);
@@ -554,13 +555,13 @@ describe("batch 3 Discord lifecycle", () => {
     globalThis.fetch = async () => new Response(bytes, { status: 200, headers: { "content-type": "image/jpeg", "content-length": String(bytes.length) } });
     try {
       const panelOpen = interaction(`cg:open:${runId}`, { kind: "button" });
-      await replyToCargoComponent(panelOpen.interaction as never, harness.app.services, "https://corpbot.app");
+      await replyToCargoComponent(panelOpen.interaction as never, harness.app.services, "https://corpbot.app", eligibleLookup());
       expect(jsonOf(panelOpen.replies[0])).toContain("Add photos");
       const uploadModal = interaction(`cg:upload:${runId}:other`, {
         kind: "modal",
         files: new Map([["photo-1", { id: "photo-1", url: "https://cdn.discordapp.com/attachments/1/2/request-other.jpg", size: bytes.length }]]),
       });
-      await replyToCargoComponent(uploadModal.interaction as never, harness.app.services, "https://corpbot.app");
+      await replyToCargoComponent(uploadModal.interaction as never, harness.app.services, "https://corpbot.app", eligibleLookup());
       expect(uploadModal.replies).toContain("Photos saved.");
       const player = harness.app.services.cargo.runs.playerView(harness.app.services.cargo.runs.load(GUILD_A, runId));
       const reviewerRun = harness.app.services.cargo.runs.reviewerView(harness.app.services.cargo.runs.load(GUILD_A, runId));
@@ -591,7 +592,7 @@ describe("batch 3 Discord lifecycle", () => {
         kind: "modal",
         files: new Map([["photo-1", { id: "photo-1", url: "https://cdn.discordapp.com/attachments/1/2/departure.jpg", size: bytes.length }]]),
       });
-      await replyToCargoComponent(uploadModal.interaction as never, app.services, "https://corpbot.app");
+      await replyToCargoComponent(uploadModal.interaction as never, app.services, "https://corpbot.app", eligibleLookup());
       expect(uploadModal.replies).toContain("Photos saved.");
       const stored = app.sqlite.prepare("SELECT category, removed FROM cargo_evidence WHERE run_id = ?").all(started.run.id) as { category: string; removed: number }[];
       expect(stored).toEqual([{ category: "departure", removed: 0 }]);
@@ -612,7 +613,7 @@ describe("batch 3 Discord lifecycle", () => {
       cargo: ["coal"],
     });
     const open = interaction(`cg:open:${started.run.id}`, { kind: "button" });
-    await replyToCargoComponent(open.interaction as never, app.services, "https://corpbot.app");
+    await replyToCargoComponent(open.interaction as never, app.services, "https://corpbot.app", eligibleLookup());
     expect(jsonOf(open.replies[0])).toContain("Voice:");
     expect(jsonOf(open.replies[0])).toContain("Livestream:");
   });
@@ -673,14 +674,14 @@ describe("batch 3 Discord lifecycle", () => {
       cargo: ["coal"],
     });
     const stale = interaction(`cg:pause:${started.run.id}:99`, { kind: "button" });
-    await replyToCargoComponent(stale.interaction as never, app.services, "https://corpbot.app");
+    await replyToCargoComponent(stale.interaction as never, app.services, "https://corpbot.app", eligibleLookup());
     expect(app.services.cargo.runs.load(GUILD_A, started.run.id).state).toBe("active");
     expect(jsonOf(stale.replies[0])).toContain(`#${started.run.number}`);
     const stranger = interaction(`cg:pause:${started.run.id}:${app.services.cargo.runs.load(GUILD_A, started.run.id).edit_version}`, {
       kind: "button",
       user: { id: STREAMER, username: "Sam" },
     });
-    await replyToCargoComponent(stranger.interaction as never, app.services, "https://corpbot.app");
+    await replyToCargoComponent(stranger.interaction as never, app.services, "https://corpbot.app", eligibleLookup());
     expect(app.services.cargo.runs.load(GUILD_A, started.run.id).state).toBe("active");
     expect(jsonOf(stranger.replies[0])).toMatch(/owner|voyage|cannot|failed/i);
   });
@@ -703,7 +704,7 @@ describe("batch 3 Discord lifecycle", () => {
     broken.interaction.update = async () => {
       throw new Error("discord update failed");
     };
-    await expect(replyToCargoComponent(broken.interaction as never, app.services, "https://corpbot.app")).resolves.toBe(true);
+    await expect(replyToCargoComponent(broken.interaction as never, app.services, "https://corpbot.app", eligibleLookup())).resolves.toBe(true);
     const handlers = new Map<string, (...args: never[]) => unknown>();
     wireCargoVoice(
       {
@@ -877,7 +878,7 @@ describe("batch 3 command registration and members", () => {
     queries.push("Sam");
     expect(members.body.members).toEqual([{ id: "200000000000000007", name: "Samantha" }]);
     const blank = await harness.call("player", "GET", `/v1/guilds/${GUILD_A}/cargo/members?query=`);
-    expect((blank.body.members as { name: string }[]).map((member) => member.name)).toEqual(["Bea", "Samantha", "Witness"]);
+    expect(blank.body.members).toEqual([]);
   });
 });
 

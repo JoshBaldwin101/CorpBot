@@ -18,7 +18,10 @@ import { z } from "zod";
 import type { Services } from "../domains/services.js";
 import { hasCargoReviewerAccess } from "@corpbot/shared";
 import type { Actor } from "../domains/cargo/runs.js";
+import { parseMemberSearchQuery } from "../discord/member-search.js";
+import { requireEligibleMembers, type MembershipLookup } from "../discord/membership.js";
 import { AppError } from "../errors.js";
+import { createRateLimit } from "../governance/limit.js";
 import type { SessionView } from "../domains/sessions.js";
 
 type Caps = Actor["capabilities"];
@@ -33,6 +36,7 @@ export type CargoRouteDeps = {
   listRoles?: (guildId: string) => Promise<{ id: string; name: string }[]>;
   listMembers?: (guildId: string, query?: string) => Promise<{ id: string; name: string }[]>;
   readReady?: (guildId: string, userId: string) => Promise<{ voiceChannel: string | null; streaming: boolean | null }>;
+  lookupMember?: MembershipLookup;
 };
 
 function runParam(params: unknown): string {
@@ -40,6 +44,8 @@ function runParam(params: unknown): string {
   if (!cargoRunIdSchema.safeParse(id).success) throw new AppError("NOT_FOUND", "That voyage is not in this server.", 404);
   return id;
 }
+
+const cargoMemberLooks = createRateLimit();
 
 export function registerCargoRoutes(app: FastifyInstance, deps: CargoRouteDeps): void {
   async function actor(session: SessionView, guildId: string, fresh: boolean): Promise<Actor> {
@@ -180,7 +186,12 @@ export function registerCargoRoutes(app: FastifyInstance, deps: CargoRouteDeps):
     const guildId = deps.guildParam(request.params);
     const who = await actor(session, guildId, true);
     requireAvailable(who);
-    const started = deps.services.cargo.runs.start(guildId, who, deps.parseBody(cargoStartBodySchema, request.body));
+    const body = deps.parseBody(cargoStartBodySchema, request.body);
+    await requireEligibleMembers(deps.lookupMember, guildId, [
+      { userId: session.userId, role: "actor" },
+      { userId: body.streamerUserId ?? session.userId, role: "streamer" },
+    ]);
+    const started = deps.services.cargo.runs.start(guildId, who, body);
     await deps.services.cargo.tracker.begin(guildId, started.run.id);
     return { ...started, run: deps.services.cargo.runs.playerView(deps.services.cargo.runs.load(guildId, started.run.id)) };
   });
@@ -222,6 +233,10 @@ export function registerCargoRoutes(app: FastifyInstance, deps: CargoRouteDeps):
       cargoActionBodySchema.extend({ streamerUserId: snowflakeSchema.nullable().optional(), streamLink: z.string().nullable().optional() }),
       request.body,
     );
+    await requireEligibleMembers(deps.lookupMember, guildId, [
+      { userId: session.userId, role: "actor" },
+      ...(body.streamerUserId ? [{ userId: body.streamerUserId, role: "streamer" as const }] : []),
+    ]);
     const previous = deps.services.cargo.attendance.streamer(guildId, runParam(request.params));
     deps.services.cargo.runs.setStreamer(guildId, runParam(request.params), who, body.expectedEditVersion, body.streamerUserId ?? null, body.streamLink ?? null);
     await deps.services.cargo.tracker.streamerChanged(guildId, runParam(request.params), previous?.userId ?? null);
@@ -663,6 +678,8 @@ export function registerCargoRoutes(app: FastifyInstance, deps: CargoRouteDeps):
     const who = await actor(session, guildId, false);
     requireAvailable(who);
     const query = String((request.query as { query?: string }).query ?? "").trim();
+    if (query && !parseMemberSearchQuery(query).query) return { members: [] };
+    cargoMemberLooks.hit(`cargo-members:${session.userId}:${guildId}`);
     const members = deps.listMembers ? await deps.listMembers(guildId, query) : [];
     return { members };
   });

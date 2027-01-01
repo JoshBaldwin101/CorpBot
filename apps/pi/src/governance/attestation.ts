@@ -3,11 +3,12 @@ import { AppError } from "../errors.js";
 
 const brand = Symbol("corpbot.attestation");
 
-export type AttestationPurpose = "share_recipient" | "share_buyer" | "voter" | "candidate" | "initiator" | "ceo_recipient";
+export type AttestationPurpose = "share_recipient" | "share_buyer" | "voter" | "candidate" | "initiator" | "ceo_recipient" | "job_recipient";
 
 export type MemberLookup = {
   status: "member" | "absent" | "unknown";
   isBot?: boolean;
+  pending?: boolean;
   username?: string | null;
   globalName?: string | null;
 };
@@ -19,6 +20,7 @@ export type Attestation = {
   readonly purpose: AttestationPurpose;
   readonly status: "member" | "absent" | "unknown";
   readonly isBot: boolean;
+  readonly pending: boolean;
   readonly lookedUpAt: string;
   readonly username: string | null;
   readonly globalName: string | null;
@@ -38,6 +40,7 @@ export function createAttestation(input: {
     purpose: input.purpose,
     status: input.lookup.status,
     isBot: input.lookup.isBot === true,
+    pending: input.lookup.pending === true,
     lookedUpAt: (input.lookedUpAt ?? new Date()).toISOString(),
     username: input.lookup.username ?? null,
     globalName: input.lookup.globalName ?? null,
@@ -62,15 +65,16 @@ export function classifyAttestation(
   if (!Number.isFinite(age) || age < 0 || age > DEFAULT_GOVERNANCE_POLICY.attestationTtlMs) {
     throw new AppError("CONFLICT", "That member check expired. Try again.", 409);
   }
-  if (attestation.isBot) throw new AppError("FORBIDDEN", "That member is not eligible.", 403);
+  if (attestation.isBot) throw new AppError("INVALID", "Bots cannot take part in that action.", 422);
   if (attestation.status === "unknown") throw new AppError("UNAVAILABLE", "Discord could not confirm that member. Try again.", 503);
   if (attestation.status === "absent") return "absent";
+  if (attestation.pending) throw new AppError("FORBIDDEN", "That person has not finished joining this server.", 403);
   if (attestation.status !== "member") throw new AppError("FORBIDDEN", "That member is not eligible.", 403);
   return "member";
 }
 
 export function requireMember(attestation: Attestation | undefined, input: { guildId: string; userId: string; purpose: AttestationPurpose; now: string }): void {
   if (classifyAttestation(attestation, input) !== "member") {
-    throw new AppError("FORBIDDEN", "That member is not eligible.", 403);
+    throw new AppError("NOT_FOUND", "That person is not in this server.", 404);
   }
 }

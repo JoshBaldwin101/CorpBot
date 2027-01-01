@@ -32,6 +32,8 @@ import { VoyageRun } from "../components/cargo/VoyageRun";
 import { UnitInput } from "../components/UnitInput";
 import { Brand, Modal } from "../components/ui";
 import { apiDelete, apiGet, apiSend, apiUpload, useGet } from "../lib/api";
+import { useDebouncedValue } from "../lib/debounce";
+import { MEMBER_SEARCH_DEBOUNCE_MS, memberSearchMessage, memberSearchQuery } from "../lib/members";
 import { cargoRequestId } from "../lib/cargo-action";
 import {
   applyCorrectionRefresh,
@@ -629,8 +631,12 @@ function StartDialog({ guildId, open, onClose }: { guildId: string; open: boolea
   const ports = useGet<{ ports: Port[] }>(open && isGuildId(guildId) ? `/api/guilds/${guildId}/cargo/ports` : null);
   const vessels = useGet<{ vessels: Vessel[] }>(open && isGuildId(guildId) ? `/api/guilds/${guildId}/cargo/vessels` : null);
   const [memberQuery, setMemberQuery] = useState("");
+  const debouncedMemberQuery = useDebouncedValue(memberQuery, MEMBER_SEARCH_DEBOUNCE_MS);
+  const memberSearch = memberSearchQuery(debouncedMemberQuery);
   const members = useGet<{ members: Member[] }>(
-    open && isGuildId(guildId) ? `/api/guilds/${guildId}/cargo/members?query=${encodeURIComponent(memberQuery)}` : null,
+    open && isGuildId(guildId) && memberSearch.query
+      ? `/api/guilds/${guildId}/cargo/members?query=${encodeURIComponent(memberSearch.query)}`
+      : null,
   );
   const ready = useGet<{ voiceChannel: string | null; streaming: boolean | null }>(open && isGuildId(guildId) ? `/api/guilds/${guildId}/cargo/ready` : null);
   const me = useGet<{ user: { id: string; globalName: string | null; username: string } }>(open ? "/api/me" : null);
@@ -819,6 +825,18 @@ function StartDialog({ guildId, open, onClose }: { guildId: string; open: boolea
           onQueryChange={setMemberQuery}
           placeholder="Search members"
           empty={`Me · ${selfName}`}
+          remote
+          status={
+            memberQuery.trim() && !memberSearch.query
+              ? "Type at least two characters."
+              : members.loading
+                ? memberSearchMessage("loading")
+                : members.error
+                  ? memberSearchMessage("error", members.error)
+                  : memberSearch.query && (members.data?.members.length ?? 0) === 0
+                    ? memberSearchMessage("empty")
+                    : null
+          }
         />
         <div className="cargo-ready">
           <span>Voice channel</span>
@@ -1506,7 +1524,11 @@ function PlayerMore({ guildId, run, onDone }: { guildId: string; run: CargoPlaye
   const [neverLeft, setNeverLeft] = useState(false);
   const [outcome, setOutcome] = useState<"sunk" | "abandoned" | "cargo_lost">("sunk");
   const [memberQuery, setMemberQuery] = useState("");
-  const members = useGet<{ members: Member[] }>(`/api/guilds/${guildId}/cargo/members?query=${encodeURIComponent(memberQuery)}`);
+  const debouncedMemberQuery = useDebouncedValue(memberQuery, MEMBER_SEARCH_DEBOUNCE_MS);
+  const memberSearch = memberSearchQuery(debouncedMemberQuery);
+  const members = useGet<{ members: Member[] }>(
+    memberSearch.query ? `/api/guilds/${guildId}/cargo/members?query=${encodeURIComponent(memberSearch.query)}` : null,
+  );
   const [streamer, setStreamer] = useState("");
   const [streamLink, setStreamLink] = useState("");
   return (
@@ -1519,6 +1541,18 @@ function PlayerMore({ guildId, run, onDone }: { guildId: string; run: CargoPlaye
         onChange={setStreamer}
         onQueryChange={setMemberQuery}
         placeholder="Search members"
+        remote
+        status={
+          memberQuery.trim() && !memberSearch.query
+            ? "Type at least two characters."
+            : members.loading
+              ? memberSearchMessage("loading")
+              : members.error
+                ? memberSearchMessage("error", members.error)
+                : memberSearch.query && (members.data?.members.length ?? 0) === 0
+                  ? memberSearchMessage("empty")
+                  : null
+        }
       />
       <label className="cargo-field">
         <span>External stream link</span>

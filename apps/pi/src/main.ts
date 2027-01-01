@@ -1,6 +1,8 @@
 import { ChannelType, REST, type Client } from "discord.js";
 import { buildServer } from "./api/server.js";
-import { createDiscordAdminChecker, fetchDiscordProfiles, fetchGuildMember, fetchGuildNicknames, startBot } from "./bot/client.js";
+import { createDiscordAdminChecker, fetchDiscordProfiles, fetchGuildNicknames, startBot } from "./bot/client.js";
+import { CARGO_MEMBER_SEARCH_LIMIT, createMemberSearch, createRestMemberDirectory } from "./discord/member-search.js";
+import { lookupFromDirectory } from "./discord/membership.js";
 import { createCargoPermissionChecker } from "./bot/cargo-permissions.js";
 import { retireLegacyGuildCommands } from "./bot/legacy-commands.js";
 import { loadConfig } from "./config.js";
@@ -46,6 +48,13 @@ const live: {
   cargoDailyTimer?: ReturnType<typeof setInterval>;
 } = { botReady: false, shuttingDown: false };
 const rest = new REST({ version: "10" }).setToken(config.discordBotToken);
+const memberDirectory = createRestMemberDirectory(rest);
+const memberSearch = createMemberSearch({
+  directory: memberDirectory,
+  sqlite,
+  memberNameStyle: (guildId) => services.universe.getSettings(guildId).memberName,
+});
+const lookupMember = lookupFromDirectory(memberDirectory);
 const app = buildServer({
   services,
   sqlite,
@@ -79,7 +88,8 @@ const app = buildServer({
   botStatus: () => (live.botReady ? "ready" : "connecting"),
   lookupUsers: (userIds) => (live.discord ? fetchDiscordProfiles(live.discord, userIds) : Promise.resolve([])),
   lookupNicknames: (guildId, userIds) => (live.discord ? fetchGuildNicknames(live.discord, guildId, userIds) : Promise.resolve([])),
-  lookupMember: (guildId, userId) => (live.discord ? fetchGuildMember(live.discord, guildId, userId) : Promise.resolve({ status: "unknown" as const })),
+  lookupMember,
+  searchMembers: (guildId, query, limit) => memberSearch.search(guildId, query, limit),
   listCargoChannels: async (guildId) => {
     if (!live.discord) return [];
     const guild = await live.discord.guilds.fetch(guildId).catch(() => null);
@@ -109,15 +119,8 @@ const app = buildServer({
       .map((role) => ({ id: role.id, name: role.name }));
   },
   listCargoMembers: async (guildId, query = "") => {
-    if (!live.discord) return [];
-    const guild = await live.discord.guilds.fetch(guildId).catch(() => null);
-    if (!guild) return [];
-    const members = await guild.members.fetch({ query: query.trim(), limit: 25 }).catch(() => null);
-    if (!members) return [];
-    return [...members.values()]
-      .filter((member) => !member.user.bot)
-      .map((member) => ({ id: member.id, name: member.displayName || member.user.globalName || member.user.username }))
-      .sort((left, right) => left.name.localeCompare(right.name));
+    const members = await memberSearch.search(guildId, query, CARGO_MEMBER_SEARCH_LIMIT);
+    return members.map((member) => ({ id: member.userId, name: member.displayName }));
   },
   readCargoReady: async (guildId, userId) => {
     if (!live.discord) return { voiceChannel: null, streaming: null };
@@ -168,6 +171,7 @@ const bot = await startBot({
   onNotificationQueued: () => {
     void live.notifier?.sweep();
   },
+  lookupMember,
 });
 live.discord = bot;
 live.forums = createDiscordForums(bot);

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { createDeliveryWorker, type DmTransport, type ListedDm } from "../src/notifications/delivery.js";
 import { refersToNotification, type OutboundDm } from "../src/notifications/discord.js";
+import { createAttestation } from "../src/governance/attestation.js";
 import { GUILD_A, USER_A, USER_B, person, primeWork, tempApp } from "./helpers.js";
 
 const apps: { close(): void }[] = [];
@@ -250,7 +251,19 @@ describe("discord delivery", () => {
     await notifier.sweep(new Date(Date.now() + 120_000));
     expect(held.calls).toHaveLength(1);
 
-    app.services.notifications.respond({ guildId: GUILD_A, userId: USER_B, id: sent.notificationId, action: "accept", via: "web" });
+    app.services.notifications.respond({
+      guildId: GUILD_A,
+      userId: USER_B,
+      id: sent.notificationId,
+      action: "accept",
+      via: "web",
+      attestation: createAttestation({
+        guildId: GUILD_A,
+        subjectUserId: USER_B,
+        purpose: "job_recipient",
+        lookup: { status: "member", isBot: false },
+      }),
+    });
     let edits = 0;
     const stubborn = fake(undefined, async () => {
       edits += 1;

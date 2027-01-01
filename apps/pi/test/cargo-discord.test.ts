@@ -5,7 +5,7 @@ import { createCargoDiscordSender, type CargoDiscordAdapter } from "../src/cargo
 import { createCargoOutbox, enqueueCargoPost } from "../src/cargo/outbox.js";
 import { replyToCargoComponent, replyToCargoSlash } from "../src/bot/cargo.js";
 import { withImmediate } from "../src/db/tx.js";
-import { GUILD_A, USER_A, USER_B, primeWork, tempApp } from "./helpers.js";
+import { GUILD_A, USER_A, USER_B, eligibleLookup, primeWork, tempApp } from "./helpers.js";
 
 const apps: ReturnType<typeof tempApp>[] = [];
 
@@ -143,7 +143,7 @@ describe("cargo discord", () => {
         replies.push(payload);
       },
     };
-    await replyToCargoSlash(slash as never, app.services, "https://corpbot.app");
+    await replyToCargoSlash(slash as never, app.services, "https://corpbot.app", eligibleLookup());
     expect(JSON.stringify(replies[0])).toContain("Manage run".slice(0, 0) + `#${started.run.number}`);
     const run = app.services.cargo.runs.load(GUILD_A, started.run.id);
     const button = {
@@ -161,7 +161,7 @@ describe("cargo discord", () => {
         replies.push(payload);
       },
     };
-    await replyToCargoComponent(button as never, app.services, "https://corpbot.app");
+    await replyToCargoComponent(button as never, app.services, "https://corpbot.app", eligibleLookup());
     expect(app.services.cargo.runs.load(GUILD_A, started.run.id).state).toBe("paused");
   });
 

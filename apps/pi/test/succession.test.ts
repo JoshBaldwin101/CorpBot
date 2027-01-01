@@ -185,7 +185,7 @@ describe("succession voting", () => {
         voter: attest(gov, USER_A, "voter"),
         candidate: attest(gov, USER_D, "candidate", "member", true),
       }),
-    ).toThrow(/not eligible/);
+    ).toThrow(/Bots cannot/);
     expect(gov.sqlite.prepare("SELECT COUNT(*) AS count FROM succession_ballots WHERE voter_user_id = ?").get(USER_A)).toEqual({ count: 1 });
     castVote(gov, companyId, USER_A, USER_D, "switch");
     expect(gov.sqlite.prepare("SELECT candidate_user_id, weight FROM succession_ballots WHERE voter_user_id = ?").get(USER_A)).toEqual({ candidate_user_id: USER_D, weight: 40 });

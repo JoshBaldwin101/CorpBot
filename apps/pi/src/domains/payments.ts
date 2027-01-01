@@ -371,7 +371,17 @@ export function createPayments(sqlite: SqliteDatabase, universe: UniverseDomain)
     });
   }
 
-  return { pay, confirm, cancel };
+  function inspect(guildId: string, intentId: string): { issuerUserId: string; recipientUserId: string | null; state: IntentRow["state"] } | undefined {
+    const row = intentById(guildId, intentId);
+    if (!row) return undefined;
+    return {
+      issuerUserId: row.issuer_user_id,
+      recipientUserId: row.destination_kind === "wallet" && row.destination_account_id.startsWith("w") ? row.destination_account_id.slice(1) : null,
+      state: row.state,
+    };
+  }
+
+  return { pay, confirm, cancel, inspect };
 }
 
 function sideFrom(row: IntentRow, which: "source" | "destination"): Side {

@@ -156,6 +156,25 @@ describe("CEO offers", () => {
       }),
     ).toThrow(/confirm/);
     expect(gov.sqlite.prepare("SELECT status FROM ceo_offers WHERE company_id = ?").get(unknown)).toEqual({ status: "pending" });
+    expect(gov.sqlite.prepare("SELECT status FROM succession_processes WHERE company_id = ?").get(unknown)).toEqual({ status: "active" });
+    expect(ceo(gov.sqlite, unknown)).toBe(USER_A);
+
+    const screening = majority(gov, "Screening");
+    const screeningNotice = (gov.sqlite.prepare("SELECT notification_id AS id FROM ceo_offers WHERE company_id = ?").get(screening) as { id: string }).id;
+    expect(() =>
+      gov.services.notifications.respond({
+        guildId: GUILD_A,
+        userId: USER_C,
+        id: screeningNotice,
+        action: "accept",
+        via: "web",
+        now: gov.now(),
+        attestation: attest(gov, USER_C, "ceo_recipient", "member", false, true),
+      }),
+    ).toThrow(/finished joining/);
+    expect(gov.sqlite.prepare("SELECT status FROM ceo_offers WHERE company_id = ?").get(screening)).toEqual({ status: "pending" });
+    expect(gov.sqlite.prepare("SELECT status FROM succession_processes WHERE company_id = ?").get(screening)).toEqual({ status: "active" });
+    expect(ceo(gov.sqlite, screening)).toBe(USER_A);
 
     const employed = found(gov, "Employed").companyId;
     setShares(gov.sqlite, employed, [{ userId: USER_A, shares: 1000 }]);

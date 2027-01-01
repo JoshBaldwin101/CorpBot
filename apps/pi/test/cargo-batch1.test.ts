@@ -3,7 +3,7 @@ import { cargoStartBodySchema } from "@corpbot/shared";
 import { replyToCargoComponent, replyToCargoSlash } from "../src/bot/cargo.js";
 import { writeAccess } from "../src/domains/cargo/access.js";
 import { withImmediate } from "../src/db/tx.js";
-import { GUILD_A, USER_A, USER_B, primeWork, tempApp } from "./helpers.js";
+import { GUILD_A, USER_A, USER_B, eligibleLookup, primeWork, tempApp } from "./helpers.js";
 import { createCargoHarness } from "./cargo-harness.js";
 
 const apps: ReturnType<typeof tempApp>[] = [];
@@ -84,15 +84,15 @@ describe("cargo batch 1 discord and integrity", () => {
     const { app, from, to } = setup();
     const started = start(app, from, to, ["coal"]);
     const more = interaction(`cg:more:${started.run.id}`, { kind: "select", values: ["cancel"] });
-    await replyToCargoComponent(more.interaction as never, app.services, "https://corpbot.app");
+    await replyToCargoComponent(more.interaction as never, app.services, "https://corpbot.app", eligibleLookup());
     const modal = JSON.stringify(more.modals[0] ?? more.replies[0]);
     expect(modal).toContain("The ship never left port and no cargo was lost.");
     expect(modal).toContain("affirm");
     const submit = interaction(`cg:cancel:${started.run.id}`, { kind: "modal", fields: { reason: "Started by mistake" }, checks: { affirm: false } });
-    await replyToCargoComponent(submit.interaction as never, app.services, "https://corpbot.app");
+    await replyToCargoComponent(submit.interaction as never, app.services, "https://corpbot.app", eligibleLookup());
     expect(app.services.cargo.runs.load(GUILD_A, started.run.id).state).toBe("active");
     const affirmed = interaction(`cg:cancel:${started.run.id}`, { kind: "modal", fields: { reason: "Started by mistake" }, checks: { affirm: true } });
-    await replyToCargoComponent(affirmed.interaction as never, app.services, "https://corpbot.app");
+    await replyToCargoComponent(affirmed.interaction as never, app.services, "https://corpbot.app", eligibleLookup());
     expect(["cancelled", "submitted"]).toContain(app.services.cargo.runs.load(GUILD_A, started.run.id).state);
   });
 
@@ -101,12 +101,12 @@ describe("cargo batch 1 discord and integrity", () => {
       const { app, from, to } = setup();
       const started = start(app, from, to, ["coal"]);
       const pick = interaction(`cg:lossout:${started.run.id}`, { kind: "select", values: [outcome] });
-      await replyToCargoComponent(pick.interaction as never, app.services, "https://corpbot.app");
+      await replyToCargoComponent(pick.interaction as never, app.services, "https://corpbot.app", eligibleLookup());
       const submit = interaction(`cg:loss:${started.run.id}:${outcome}`, {
         kind: "modal",
         fields: { reason: `${outcome} in the channel` },
       });
-      await replyToCargoComponent(submit.interaction as never, app.services, "https://corpbot.app");
+      await replyToCargoComponent(submit.interaction as never, app.services, "https://corpbot.app", eligibleLookup());
       const row = app.services.cargo.runs.load(GUILD_A, started.run.id);
       expect(row.state).toBe("submitted");
       expect(row.outcome).toBe(outcome);
@@ -119,12 +119,12 @@ describe("cargo batch 1 discord and integrity", () => {
     const started = start(app, from, to, ["coal"]);
     app.services.cargo.runs.finish(GUILD_A, started.run.id, owner, "finish-decl1", app.services.cargo.runs.load(GUILD_A, started.run.id).edit_version);
     const open = interaction(`cg:declare:${started.run.id}`, { kind: "button" });
-    await replyToCargoComponent(open.interaction as never, app.services, "https://corpbot.app");
+    await replyToCargoComponent(open.interaction as never, app.services, "https://corpbot.app", eligibleLookup());
     const shown = JSON.stringify(open.replies[0] ?? open.modals[0]);
     expect(shown).toContain("Component mods during transport");
     expect(shown).toContain('"label":"Component mods during transport"');
     const choose = interaction(`cg:declpick:${started.run.id}`, { kind: "select", values: ["component_mods"] });
-    await replyToCargoComponent(choose.interaction as never, app.services, "https://corpbot.app");
+    await replyToCargoComponent(choose.interaction as never, app.services, "https://corpbot.app", eligibleLookup());
     const row = app.services.cargo.runs.load(GUILD_A, started.run.id);
     expect(row.state).toBe("ended");
     expect(JSON.parse(row.declarations_json)).toContain("component_mods");
@@ -145,7 +145,7 @@ describe("cargo batch 1 discord and integrity", () => {
         replies.push(payload);
       },
     };
-    await replyToCargoSlash(slash as never, app.services, "https://corpbot.app");
+    await replyToCargoSlash(slash as never, app.services, "https://corpbot.app", eligibleLookup());
     const preview = JSON.stringify(replies[0]);
     expect(preview).toContain("Large crate");
     expect(preview).toContain("Small crate");
@@ -173,7 +173,7 @@ describe("cargo batch 1 discord and integrity", () => {
       kind: "modal",
       fields: { travelled: "20", speed: "14", delivered: "4000", loaded: "5000" },
     });
-    await replyToCargoComponent(editOil.interaction as never, app.services, "https://corpbot.app");
+    await replyToCargoComponent(editOil.interaction as never, app.services, "https://corpbot.app", eligibleLookup());
     const afterOil = app.services.cargo.runs.lines(GUILD_A, started.run.id);
     expect(afterOil.find((line) => line.type === "coal")).toMatchObject({ loaded: 1000, delivered: 800, lost: 200 });
     expect(afterOil.find((line) => line.type === "oil")).toMatchObject({ loaded: 5000, delivered: 4000, lost: 1000 });
@@ -181,7 +181,7 @@ describe("cargo batch 1 discord and integrity", () => {
       kind: "modal",
       fields: { travelled: "20", speed: "14", delivered: "700", loaded: "1000" },
     });
-    await replyToCargoComponent(editCoal.interaction as never, app.services, "https://corpbot.app");
+    await replyToCargoComponent(editCoal.interaction as never, app.services, "https://corpbot.app", eligibleLookup());
     const afterCoal = app.services.cargo.runs.lines(GUILD_A, started.run.id);
     expect(afterCoal.find((line) => line.type === "oil")).toMatchObject({ loaded: 5000, delivered: 4000, lost: 1000 });
     expect(afterCoal.find((line) => line.type === "coal")).toMatchObject({ loaded: 1000, delivered: 700, lost: 300 });
@@ -192,7 +192,7 @@ describe("cargo batch 1 discord and integrity", () => {
     const started = start(app, from, to, ["coal", "oil"]);
     app.services.cargo.runs.finish(GUILD_A, started.run.id, owner, "finish-mix2", app.services.cargo.runs.load(GUILD_A, started.run.id).edit_version);
     const lost = interaction(`cg:eline:${started.run.id}`, { kind: "select", values: ["lost"] });
-    await replyToCargoComponent(lost.interaction as never, app.services, "https://corpbot.app");
+    await replyToCargoComponent(lost.interaction as never, app.services, "https://corpbot.app", eligibleLookup());
     const shown = JSON.stringify(lost.modals[0] ?? lost.replies[0]);
     expect(shown.includes("oil") || shown.includes("Oil")).toBe(true);
   });

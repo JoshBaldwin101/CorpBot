@@ -10,6 +10,8 @@ export function SearchSelect({
   placeholder = "Search",
   empty = "None",
   onQueryChange,
+  remote = false,
+  status,
 }: {
   label: string;
   value: string;
@@ -18,16 +20,19 @@ export function SearchSelect({
   placeholder?: string;
   empty?: string;
   onQueryChange?: (query: string) => void;
+  remote?: boolean;
+  status?: string | null;
 }) {
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
   const selected = options.find((option) => option.id === value);
   const filtered = useMemo(() => {
+    if (remote) return options;
     const needle = query.trim().toLowerCase();
     if (!needle) return options;
     return options.filter((option) => option.name.toLowerCase().includes(needle));
-  }, [options, query]);
+  }, [options, query, remote]);
   return (
     <label className="cargo-field search-select">
       <span>{label}</span>
@@ -87,6 +92,11 @@ export function SearchSelect({
               </button>
             </li>
           ))}
+          {status ? (
+            <li className="muted" role="status">
+              {status}
+            </li>
+          ) : null}
         </ul>
       ) : null}
     </label>

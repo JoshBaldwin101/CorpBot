@@ -1,6 +1,7 @@
 import { openDatabase } from "../src/db/connection.js";
 import { createServices } from "../src/domains/services.js";
 import { AppError } from "../src/errors.js";
+import { createAttestation } from "../src/governance/attestation.js";
 
 type Job = {
   dbPath: string;
@@ -20,6 +21,15 @@ process.on("message", (job: Job) => {
       id: job.notificationId,
       action: job.action,
       via: job.action === "accept" ? "web" : "discord",
+      attestation:
+        job.action === "accept"
+          ? createAttestation({
+              guildId: job.guildId,
+              subjectUserId: job.userId,
+              purpose: "job_recipient",
+              lookup: { status: "member", isBot: false },
+            })
+          : undefined,
     });
     sqlite.close();
     process.send?.({ ok: true });

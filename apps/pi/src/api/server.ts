@@ -1,5 +1,7 @@
 import { discordAvatarHash, isNotificationFilter, isOverviewRange, MAX_MONEY, snowflakeSchema } from "@corpbot/shared";
+import { MEMBER_SEARCH_LIMIT, parseMemberSearchQuery, type MemberHit } from "../discord/member-search.js";
 import { createAttestation, type AttestationPurpose, type MemberLookup } from "../governance/attestation.js";
+import { requireEligibleMembers } from "../discord/membership.js";
 import { createRateLimit } from "../governance/limit.js";
 import Fastify, { type FastifyInstance } from "fastify";
 import { z } from "zod";
@@ -69,6 +71,7 @@ export type ServerDeps = {
   listCargoChannels?: (guildId: string) => Promise<{ id: string; name: string; type: number; tags?: { id: string; name: string }[] }[]>;
   listCargoRoles?: (guildId: string) => Promise<{ id: string; name: string }[]>;
   listCargoMembers?: (guildId: string, query?: string) => Promise<{ id: string; name: string }[]>;
+  searchMembers?: (guildId: string, query: string, limit?: number) => Promise<MemberHit[]>;
   readCargoReady?: (guildId: string, userId: string) => Promise<{ voiceChannel: string | null; streaming: boolean | null }>;
   logger?: boolean;
 };
@@ -207,7 +210,9 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
         ? await attest(deps, guildId, session.userId, "share_buyer")
         : body.action === "accept" && existing?.kind === "ceo_offer"
           ? await attest(deps, guildId, session.userId, "ceo_recipient")
-          : undefined;
+          : body.action === "accept" && existing?.kind === "job_offer"
+            ? await attest(deps, guildId, session.userId, "job_recipient")
+            : undefined;
     const view = deps.services.notifications.respond({
       guildId,
       userId: session.userId,
@@ -281,6 +286,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     listRoles: deps.listCargoRoles,
     listMembers: deps.listCargoMembers,
     readReady: deps.readCargoReady,
+    lookupMember: deps.lookupMember,
   });
 
   app.get("/v1/guilds/:guildId/corporations/:companyId/logo", async (request, reply) => {
@@ -448,7 +454,18 @@ function registerCompanyRoutes(app: FastifyInstance, deps: ServerDeps, prefix: "
       }),
       request.body,
     );
-    const recipient = await lookupRecipient(deps, guildId, body.recipientUserId);
+    const checked = await requireEligibleMembers(deps.lookupMember, guildId, [
+      { userId: session.userId, role: "actor" },
+      { userId: body.recipientUserId, role: "recipient" },
+    ]);
+    const recipientLookup = checked.get(body.recipientUserId);
+    if (!recipientLookup) throw new AppError("UNAVAILABLE", "Discord could not confirm that member. Try again.", 503);
+    const recipient = {
+      userId: body.recipientUserId,
+      username: recipientLookup.username?.trim() || "Member",
+      globalName: recipientLookup.globalName ?? null,
+      isBot: false,
+    };
     const sent = deps.services.jobOffers.send({
       guildId,
       actor: { userId: session.userId, username: session.username, globalName: session.globalName },
@@ -494,9 +511,9 @@ function registerCompanyRoutes(app: FastifyInstance, deps: ServerDeps, prefix: "
     const company = deps.services.companies.detail(guildId, companyId, session.userId);
     if (!company.isCeo) throw new AppError("FORBIDDEN", "Only the chief executive can change this corporation.", 403);
     const query = ((request.query as { q?: string }).q ?? "").trim();
-    if (query.length < 2 || query.length > 40) throw new AppError("INVALID", "Enter at least two characters.", 422);
+    if (!parseMemberSearchQuery(query).query) throw new AppError("INVALID", "Enter at least two characters.", 422);
     governanceLooks.hit(`people:${session.userId}:${guildId}`);
-    return { members: searchGuildPeople(deps, guildId, query) };
+    return { members: await searchGuildPeople(deps, guildId, query, MEMBER_SEARCH_LIMIT) };
   });
 }
 
@@ -573,6 +590,7 @@ function registerGovernanceRoutes(app: FastifyInstance, deps: ServerDeps): void 
     deps.services.overview(session, guildId);
     const body = parseBody(governanceRequest.extend({ recipientUserId: snowflakeSchema, shares: z.number().int().positive(), price: z.number().int().nonnegative() }), request.body);
     governanceLooks.hit(`${session.userId}:${guildId}`);
+    await requireEligibleMembers(deps.lookupMember, guildId, [{ userId: session.userId, role: "actor" }]);
     const created = deps.services.governance.createShareOffer({
       guildId,
       sellerUserId: session.userId,
@@ -668,48 +686,24 @@ function registerGovernanceRoutes(app: FastifyInstance, deps: ServerDeps): void 
     deps.services.overview(session, guildId);
     deps.services.governanceGate.assertOpen();
     const query = ((request.query as { q?: string }).q ?? "").trim();
-    if (query.length < 2 || query.length > 40) throw new AppError("INVALID", "Enter at least two characters.", 422);
+    if (!parseMemberSearchQuery(query).query) throw new AppError("INVALID", "Enter at least two characters.", 422);
     governanceLooks.hit(`search:${session.userId}:${guildId}`);
-    return { members: await withFreshAvatars(deps, searchGuildPeople(deps, guildId, query)) };
+    return { members: await searchGuildPeople(deps, guildId, query, MEMBER_SEARCH_LIMIT) };
   });
 }
 
 async function attest(deps: ServerDeps, guildId: string, userId: string, purpose: AttestationPurpose) {
   if (!deps.lookupMember) throw new AppError("UNAVAILABLE", "Discord could not confirm that member. Try again.", 503);
-  return createAttestation({ guildId, subjectUserId: userId, purpose, lookup: await deps.lookupMember(guildId, userId) });
+  try {
+    return createAttestation({ guildId, subjectUserId: userId, purpose, lookup: await deps.lookupMember(guildId, userId) });
+  } catch {
+    return createAttestation({ guildId, subjectUserId: userId, purpose, lookup: { status: "unknown" } });
+  }
 }
 
-async function lookupRecipient(deps: ServerDeps, guildId: string, userId: string) {
-  if (!deps.lookupMember) throw new AppError("UNAVAILABLE", "Discord could not confirm that member. Try again.", 503);
-  const lookup = await deps.lookupMember(guildId, userId);
-  if (lookup.status === "unknown") throw new AppError("UNAVAILABLE", "Discord could not confirm that member. Try again.", 503);
-  if (lookup.status !== "member") throw new AppError("NOT_FOUND", "That person is not in this server.", 404);
-  if (lookup.isBot) throw new AppError("INVALID", "Bots cannot take a job.", 422);
-  const username = lookup.username?.trim() || "Member";
-  return { userId, username, globalName: lookup.globalName ?? null, isBot: false };
-}
-
-function searchGuildPeople(deps: ServerDeps, guildId: string, query: string) {
-  const rows = deps.sqlite
-    .prepare(
-      `SELECT m.user_id AS userId, u.username AS username, u.global_name AS globalName, u.avatar AS avatar
-       FROM universe_members m
-       JOIN discord_users u ON u.user_id = m.user_id
-       WHERE m.guild_id = ? AND (u.username LIKE ? ESCAPE '\\' OR u.global_name LIKE ? ESCAPE '\\' OR m.user_id = ?)
-       LIMIT 8`,
-    )
-    .all(guildId, `%${query.replace(/[\\%_]/g, (character) => `\\${character}`)}%`, `%${query.replace(/[\\%_]/g, (character) => `\\${character}`)}%`, query) as {
-    userId: string;
-    username: string | null;
-    globalName: string | null;
-    avatar: string | null;
-  }[];
-  return rows.map((row) => ({
-    userId: row.userId,
-    username: row.username,
-    globalName: row.globalName,
-    avatar: discordAvatarHash(row.avatar),
-  }));
+async function searchGuildPeople(deps: ServerDeps, guildId: string, query: string, limit: number) {
+  if (!deps.searchMembers) throw new AppError("UNAVAILABLE", "Discord could not search members. Try again.", 503);
+  return deps.searchMembers(guildId, query, limit);
 }
 
 function decodeLogo(value: string): Buffer {

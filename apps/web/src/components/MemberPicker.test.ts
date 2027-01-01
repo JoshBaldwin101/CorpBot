@@ -48,4 +48,53 @@ describe("member picker", () => {
     expect(html).toContain("Clear candidate");
     expect(html).not.toContain("Name or user ID");
   });
+
+  it("shows loading, empty and error states", () => {
+    const loading = renderToStaticMarkup(
+      createElement(MemberPicker, {
+        label: "Recipient",
+        labelId: "job-offer-recipient-label",
+        query: "ens",
+        selected: null,
+        hits: [],
+        status: "loading",
+        resultsLabel: "Recipient search results",
+        onQueryChange: () => undefined,
+        onChoose: () => undefined,
+        onClear: () => undefined,
+      }),
+    );
+    expect(loading).toContain("Searching…");
+    const empty = renderToStaticMarkup(
+      createElement(MemberPicker, {
+        label: "Recipient",
+        labelId: "job-offer-recipient-label",
+        query: "zz",
+        selected: null,
+        hits: [],
+        status: "empty",
+        resultsLabel: "Recipient search results",
+        onQueryChange: () => undefined,
+        onChoose: () => undefined,
+        onClear: () => undefined,
+      }),
+    );
+    expect(empty).toContain("No matching members.");
+    const failed = renderToStaticMarkup(
+      createElement(MemberPicker, {
+        label: "Recipient",
+        labelId: "job-offer-recipient-label",
+        query: "ens",
+        selected: null,
+        hits: [],
+        status: "error",
+        error: "Discord could not search members. Try again.",
+        resultsLabel: "Recipient search results",
+        onQueryChange: () => undefined,
+        onChoose: () => undefined,
+        onClear: () => undefined,
+      }),
+    );
+    expect(failed).toContain("Discord could not search members. Try again.");
+  });
 });
