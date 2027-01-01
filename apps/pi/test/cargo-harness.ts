@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { buildServer } from "../src/api/server.js";
 import { writeAccess } from "../src/domains/cargo/access.js";
 import { withImmediate } from "../src/db/tx.js";
-import { GUILD_A, USER_A, USER_B, primeWork, tempApp } from "./helpers.js";
+import { GUILD_A, USER_A, USER_B, eligibleLookup, primeWork, tempApp } from "./helpers.js";
 
 export const REVIEWER = "200000000000000003";
 export const ADMIN = "200000000000000004";
@@ -62,6 +62,7 @@ export async function createCargoHarness(options: { clock?: () => Date } = {}) {
       if (userId === FORMER) return "absent";
       return roles.get(userId) ?? { owner: false, administrator: false, manageGuild: false, reviewer: false };
     },
+    lookupMember: eligibleLookup({ [FORMER]: { status: "absent" } }),
     listCargoMembers: async (_guild, query = "") => {
       const roster = [
         { id: USER_B, name: "Bea" },
@@ -69,7 +70,7 @@ export async function createCargoHarness(options: { clock?: () => Date } = {}) {
         { id: "200000000000000008", name: "Witness" },
       ];
       const needle = query.trim().toLowerCase();
-      return needle ? roster.filter((member) => member.name.toLowerCase().includes(needle)) : roster;
+      return needle.length >= 2 ? roster.filter((member) => member.name.toLowerCase().includes(needle)) : [];
     },
   });
   const auth = { authorization: "Bearer pi-test-token" };

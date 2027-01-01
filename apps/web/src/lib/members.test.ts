@@ -4,6 +4,7 @@ import { memberHitDisplayName, memberHitUsername, memberSearchQuery } from "./me
 describe("member search", () => {
   it("prefers a display name and keeps the Discord username", () => {
     expect(memberHitDisplayName({ globalName: "Ensign", username: "ensign" })).toBe("Ensign");
+    expect(memberHitDisplayName({ displayName: "Harbour", globalName: "Ensign", username: "ensign" })).toBe("Harbour");
     expect(memberHitDisplayName({ globalName: "  ", username: "ensign" })).toBe("ensign");
     expect(memberHitUsername({ username: " ensign " })).toBe("ensign");
     expect(memberHitUsername({ username: null })).toBeNull();

@@ -23,6 +23,7 @@ import { AppError } from "../errors.js";
 import { cargoHash } from "../domains/cargo/hash.js";
 import { EVIDENCE_SOURCE_MAX_BYTES } from "../cargo/evidence-store.js";
 import { readDiscordAttachment } from "./attachments.js";
+import { requireEligibleMembers, type MembershipLookup } from "../discord/membership.js";
 
 type PendingStart = {
   guildId: string;
@@ -129,7 +130,12 @@ function startPreview(pending: PendingStart, token: string, services: Services) 
   };
 }
 
-export async function replyToCargoSlash(interaction: ChatInputCommandInteraction, services: Services, origin: string): Promise<void> {
+export async function replyToCargoSlash(
+  interaction: ChatInputCommandInteraction,
+  services: Services,
+  origin: string,
+  lookup?: MembershipLookup,
+): Promise<void> {
   if (!interaction.guildId) {
     await interaction.reply({ content: "Cargo runs work in a server.", flags: MessageFlags.Ephemeral });
     return;
@@ -138,6 +144,7 @@ export async function replyToCargoSlash(interaction: ChatInputCommandInteraction
     await interaction.reply({ content: "Cargo runs are temporarily unavailable.", flags: MessageFlags.Ephemeral });
     return;
   }
+  try {
   const sub = interaction.options.getSubcommand();
   if (sub === "start" && !services.cargo.settings.get(interaction.guildId).enabled) {
     await interaction.reply({ content: "Cargo runs are off in this server.", flags: MessageFlags.Ephemeral });
@@ -149,6 +156,10 @@ export async function replyToCargoSlash(interaction: ChatInputCommandInteraction
     const to = interaction.options.getString("to", true);
     const cargo = interaction.options.getString("cargo", true);
     const streamer = interaction.options.getUser("streamer");
+    await requireEligibleMembers(lookup, interaction.guildId, [
+      { userId: interaction.user.id, role: "actor" },
+      ...(streamer ? [{ userId: streamer.id, role: "streamer" as const }] : []),
+    ]);
     const ports = services.cargo.settings.listPorts(interaction.guildId);
     const fromPort = ports.find((port) => port.id === from || port.name === from);
     const toPort = ports.find((port) => port.id === to || port.name === to);
@@ -197,6 +208,11 @@ export async function replyToCargoSlash(interaction: ChatInputCommandInteraction
       ),
     ],
   });
+  } catch (error) {
+    const message = error instanceof AppError ? error.message : "That cargo action failed.";
+    if (interaction.deferred || interaction.replied) await interaction.followUp({ content: message, flags: MessageFlags.Ephemeral }).catch(() => undefined);
+    else await interaction.reply({ content: message, flags: MessageFlags.Ephemeral }).catch(() => undefined);
+  }
 }
 
 export async function replyToCargoAutocomplete(interaction: AutocompleteInteraction, services: Services): Promise<void> {
@@ -224,6 +240,7 @@ export async function replyToCargoComponent(
   interaction: ButtonInteraction | ModalSubmitInteraction | import("discord.js").StringSelectMenuInteraction | import("discord.js").UserSelectMenuInteraction,
   services: Services,
   origin: string,
+  lookup?: MembershipLookup,
 ): Promise<boolean> {
   const id = interaction.customId;
   if (!id.startsWith("cg:")) return false;
@@ -278,6 +295,7 @@ export async function replyToCargoComponent(
         await interaction.showModal(modal);
         return true;
       }
+      await assertCargoMembers(lookup, interaction.guildId, interaction.user.id, pending.streamerUserId ?? interaction.user.id);
       const started = services.cargo.runs.start(interaction.guildId, actor(interaction), {
         requestId: `ix:${interaction.id}`,
         vesselId: saved.id,
@@ -303,6 +321,7 @@ export async function replyToCargoComponent(
       if (registration !== "registered" && registration !== "pending" && registration !== "unregistered") {
         throw new AppError("INVALID", "Choose registered, pending or unregistered.", 422);
       }
+      await assertCargoMembers(lookup, interaction.guildId, interaction.user.id, pending.streamerUserId ?? interaction.user.id);
       const started = services.cargo.runs.start(interaction.guildId, actor(interaction), {
         requestId: `ix:${interaction.id}`,
         vesselName: pending.vesselName,
@@ -620,6 +639,7 @@ export async function replyToCargoComponent(
       const runId = id.slice("cg:streamer:".length);
       const run = services.cargo.runs.load(interaction.guildId, runId);
       const previous = services.cargo.attendance.streamer(interaction.guildId, runId);
+      await assertCargoMembers(lookup, interaction.guildId, interaction.user.id, interaction.values[0] ?? null);
       services.cargo.runs.setStreamer(interaction.guildId, runId, actor(interaction), run.edit_version, interaction.values[0] ?? null, null);
       await services.cargo.tracker.streamerChanged(interaction.guildId, runId, previous?.userId ?? null);
       await interaction.update(panel(services.cargo.runs.playerView(services.cargo.runs.load(interaction.guildId, runId)), origin, interaction.guildId));
@@ -931,6 +951,18 @@ export function wireCargoVoice(client: Client, services: Services): void {
       console.error("cargo voice restart failed", error instanceof Error ? error.message : "error");
     });
   });
+}
+
+async function assertCargoMembers(
+  lookup: MembershipLookup | undefined,
+  guildId: string,
+  actorUserId: string,
+  streamerUserId: string | null,
+): Promise<void> {
+  await requireEligibleMembers(lookup, guildId, [
+    { userId: actorUserId, role: "actor" },
+    ...(streamerUserId ? [{ userId: streamerUserId, role: "streamer" as const }] : []),
+  ]);
 }
 
 export async function downloadCargoAttachment(url: string, size: number): Promise<Buffer> {

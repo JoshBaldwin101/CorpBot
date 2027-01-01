@@ -65,12 +65,13 @@ export function attest(
   purpose: AttestationPurpose,
   status: "member" | "absent" | "unknown" = "member",
   isBot = false,
+  pending = false,
 ) {
   return createAttestation({
     guildId: GUILD_A,
     subjectUserId: userId,
     purpose,
-    lookup: { status, username: userId, isBot },
+    lookup: { status, username: userId, isBot, pending },
     lookedUpAt: app.now(),
   });
 }

@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import sharp from "sharp";
 import { prepareEvidenceImage } from "../src/cargo/evidence-store.js";
 import { replyToCargoComponent } from "../src/bot/cargo.js";
-import { GUILD_A, USER_B, plantRequiredPhotos } from "./helpers.js";
+import { GUILD_A, USER_B, eligibleLookup, plantRequiredPhotos } from "./helpers.js";
 import { createCargoHarness } from "./cargo-harness.js";
 
 const harnesses: Awaited<ReturnType<typeof createCargoHarness>>[] = [];
@@ -205,7 +205,7 @@ describe("batch 2 calculator integrity and Discord categories", () => {
     });
     const runId = (started.body.run as { id: string }).id;
     const photos = interaction(`cg:photos:${runId}`, { kind: "button" });
-    await replyToCargoComponent(photos.interaction as never, harness.app.services, "https://corpbot.app");
+    await replyToCargoComponent(photos.interaction as never, harness.app.services, "https://corpbot.app", eligibleLookup());
     const shown = JSON.stringify(photos.modals[0] && typeof (photos.modals[0] as { toJSON?: () => unknown }).toJSON === "function" ? (photos.modals[0] as { toJSON: () => unknown }).toJSON() : photos.replies[0] ?? photos.modals[0]);
     expect(shown).toContain("Distance calculator");
     expect(shown).toContain("Cargo amount");
@@ -227,13 +227,13 @@ describe("batch 2 calculator integrity and Discord categories", () => {
     });
     const runId = (started.body.run as { id: string }).id;
     const photos = interaction(`cg:photos:${runId}`, { kind: "button" });
-    await replyToCargoComponent(photos.interaction as never, harness.app.services, "https://corpbot.app");
+    await replyToCargoComponent(photos.interaction as never, harness.app.services, "https://corpbot.app", eligibleLookup());
     const shown = JSON.stringify(photos.replies[0] ?? photos.modals[0]);
     expect(shown).toContain("Coal gauge");
     expect(shown).toContain("Oil gauge");
     expect(shown).not.toContain("cargo_amount_coal");
     const choose = interaction(`cg:photocat:${runId}`, { kind: "select", values: ["cargo_amount:oil"] });
-    await replyToCargoComponent(choose.interaction as never, harness.app.services, "https://corpbot.app");
+    await replyToCargoComponent(choose.interaction as never, harness.app.services, "https://corpbot.app", eligibleLookup());
     const modal = choose.modals[0] as { toJSON?: () => { custom_id?: string } };
     const serialized = JSON.stringify(typeof modal?.toJSON === "function" ? modal.toJSON() : modal);
     expect(serialized).toContain(`cg:upload:${runId}:cargo_amount:oil`);

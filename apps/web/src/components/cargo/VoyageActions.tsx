@@ -4,6 +4,8 @@ import { MoreHorizontal } from "lucide-react";
 import { useCallback, useState } from "react";
 import { apiSend, useGet } from "../../lib/api";
 import { cargoRequestId } from "../../lib/cargo-action";
+import { useDebouncedValue } from "../../lib/debounce";
+import { MEMBER_SEARCH_DEBOUNCE_MS, memberSearchMessage, memberSearchQuery } from "../../lib/members";
 import { SearchSelect } from "./SearchSelect";
 import { Modal } from "../ui";
 
@@ -20,7 +22,11 @@ export function VoyageActions({ guildId, run, onDone }: { guildId: string; run: 
   const [memberQuery, setMemberQuery] = useState("");
   const [streamer, setStreamer] = useState(run.liveAttendance?.streamerUserId ?? "");
   const [error, setError] = useState<string | null>(null);
-  const members = useGet<{ members: Member[] }>(streamerOpen ? `/api/guilds/${guildId}/cargo/members?query=${encodeURIComponent(memberQuery)}` : null);
+  const debouncedMemberQuery = useDebouncedValue(memberQuery, MEMBER_SEARCH_DEBOUNCE_MS);
+  const memberSearch = memberSearchQuery(debouncedMemberQuery);
+  const members = useGet<{ members: Member[] }>(
+    streamerOpen && memberSearch.query ? `/api/guilds/${guildId}/cargo/members?query=${encodeURIComponent(memberSearch.query)}` : null,
+  );
   const closeLoss = useCallback(() => setLossOpen(false), []);
   const closeCancel = useCallback(() => setCancelOpen(false), []);
   const closeStreamer = useCallback(() => setStreamerOpen(false), []);
@@ -165,6 +171,18 @@ export function VoyageActions({ guildId, run, onDone }: { guildId: string; run: 
           onChange={setStreamer}
           onQueryChange={setMemberQuery}
           placeholder="Search members"
+          remote
+          status={
+            memberQuery.trim() && !memberSearch.query
+              ? "Type at least two characters."
+              : members.loading
+                ? memberSearchMessage("loading")
+                : members.error
+                  ? memberSearchMessage("error", members.error)
+                  : memberSearch.query && (members.data?.members.length ?? 0) === 0
+                    ? memberSearchMessage("empty")
+                    : null
+          }
         />
         {error ? <p className="loss">{error}</p> : null}
         <div className="modal-actions">

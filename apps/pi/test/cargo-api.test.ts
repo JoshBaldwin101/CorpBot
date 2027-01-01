@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { afterEach, describe, expect, it } from "vitest";
 import { buildServer } from "../src/api/server.js";
 import { writeAccess } from "../src/domains/cargo/access.js";
-import { GUILD_A, GUILD_B, USER_A, USER_B, primeWork, tempApp } from "./helpers.js";
+import { GUILD_A, GUILD_B, USER_A, USER_B, eligibleLookup, primeWork, tempApp } from "./helpers.js";
 import { withImmediate } from "../src/db/tx.js";
 
 const hashA = createHash("sha256").update("session-a").digest("hex");
@@ -43,6 +43,7 @@ describe("cargo api", () => {
         manageGuild: userId === USER_A,
         reviewer: userId === USER_A,
       }),
+      lookupMember: eligibleLookup(),
     });
     const auth = { authorization: "Bearer pi-test-token" };
     await server.inject({

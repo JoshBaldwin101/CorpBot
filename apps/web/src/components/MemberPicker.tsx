@@ -4,55 +4,98 @@ import { useRef, useState } from "react";
 import { Avatar } from "./ui.js";
 import { apiGet } from "../lib/api.js";
 import { displayPerson } from "../lib/governance.js";
-import { memberHitDisplayName, memberHitUsername, memberSearchQuery, type MemberHit } from "../lib/members.js";
+import { createMemberSearchSession } from "../lib/member-search-session.js";
+import {
+  memberHitDisplayName,
+  memberHitUsername,
+  memberSearchMessage,
+  type MemberHit,
+  type MemberSearchStatus,
+} from "../lib/members.js";
 
 export function useMemberPicker(searchPath: string | null) {
-  const searchSeq = useRef(0);
+  const pathRef = useRef(searchPath);
+  pathRef.current = searchPath;
+  const session = useRef(
+    createMemberSearchSession({
+      search: async (query) => {
+        const path = pathRef.current;
+        if (!path) return [];
+        const found = await apiGet<{ members: MemberHit[] }>(`${path}?q=${encodeURIComponent(query)}`);
+        return found.members;
+      },
+    }),
+  );
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<MemberHit | null>(null);
   const [hits, setHits] = useState<MemberHit[]>([]);
+  const [status, setStatus] = useState<MemberSearchStatus>("idle");
+  const [error, setError] = useState<string | null>(null);
 
   function reset() {
-    searchSeq.current += 1;
+    session.current.reset();
     setQuery("");
     setSelected(null);
     setHits([]);
+    setStatus("idle");
+    setError(null);
   }
 
   function choose(hit: MemberHit) {
-    searchSeq.current += 1;
+    session.current.reset();
     setSelected(hit);
     setQuery(memberHitDisplayName(hit));
     setHits([]);
+    setStatus("idle");
+    setError(null);
   }
 
-  async function search(raw: string) {
-    const parsed = memberSearchQuery(raw);
-    const seq = ++searchSeq.current;
+  function search(raw: string) {
     setQuery(raw);
     setSelected(null);
-    if (!parsed.query || !searchPath) {
+    if (!pathRef.current) {
+      session.current.reset();
       setHits([]);
+      setStatus("idle");
+      setError(null);
       return;
     }
-    try {
-      const found = await apiGet<{ members: MemberHit[] }>(`${searchPath}?q=${encodeURIComponent(parsed.query)}`);
-      if (seq !== searchSeq.current) return;
-      if (parsed.userId) {
-        const match = found.members.find((hit) => hit.userId === parsed.userId) ?? null;
-        if (match) {
-          choose(match);
+    session.current.search(raw, (outcome) => {
+      if (outcome.kind === "idle") {
+        setHits([]);
+        setStatus("idle");
+        setError(null);
+        return;
+      }
+      if (outcome.kind === "loading") {
+        setHits([]);
+        setStatus("loading");
+        setError(null);
+        return;
+      }
+      if (outcome.kind === "ready") {
+        if (outcome.selected) {
+          choose(outcome.selected);
           return;
         }
+        setHits(outcome.members);
+        setStatus("ready");
+        setError(null);
+        return;
       }
-      setHits(found.members);
-    } catch {
-      if (seq !== searchSeq.current) return;
+      if (outcome.kind === "empty") {
+        setHits([]);
+        setStatus("empty");
+        setError(null);
+        return;
+      }
       setHits([]);
-    }
+      setStatus("error");
+      setError(outcome.message);
+    });
   }
 
-  return { query, selected, hits, search, choose, clear: reset, reset };
+  return { query, selected, hits, status, error, search, choose, clear: reset, reset };
 }
 
 function MemberIdentity({ hit, fallback }: { hit: MemberHit | null; fallback: string }) {
@@ -75,12 +118,15 @@ export function MemberPicker(props: {
   query: string;
   selected: MemberHit | null;
   hits: MemberHit[];
+  status?: MemberSearchStatus;
+  error?: string | null;
   resultsLabel: string;
   placeholder?: string;
   onQueryChange: (value: string) => void;
   onChoose: (hit: MemberHit) => void;
   onClear: () => void;
 }) {
+  const message = memberSearchMessage(props.status ?? (props.hits.length > 0 ? "ready" : "idle"), props.error);
   return (
     <div className="offer-field">
       <span id={props.labelId}>{props.label}</span>
@@ -126,6 +172,10 @@ export function MemberPicker(props: {
                 </button>
               ))}
             </div>
+          ) : message ? (
+            <p className={props.status === "error" ? "loss offer-search-status" : "muted offer-search-status"} role="status">
+              {message}
+            </p>
           ) : null}
         </>
       )}

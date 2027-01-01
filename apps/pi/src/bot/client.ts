@@ -14,6 +14,7 @@ import {
 } from "discord.js";
 import type { Services } from "../domains/services.js";
 import { createAttestation, type MemberLookup } from "../governance/attestation.js";
+import { requireEligibleMembers, type MembershipLookup } from "../discord/membership.js";
 import { AppError } from "../errors.js";
 import type { DiscordProfile, GuildNickname } from "../domains/universe.js";
 import { readDiscordAttachment } from "./attachments.js";
@@ -68,11 +69,30 @@ export async function fetchDiscordProfiles(client: DiscordClient, userIds: strin
   return profiles;
 }
 
+async function lookupNotificationMember(
+  lookupMember: MembershipLookup | undefined,
+  client: DiscordClient,
+  guildId: string,
+  userId: string,
+): Promise<MemberLookup> {
+  try {
+    return await (lookupMember ?? ((id, subject) => fetchGuildMember(client, id, subject)))(guildId, userId);
+  } catch {
+    return { status: "unknown" };
+  }
+}
+
 export async function fetchGuildMember(client: DiscordClient, guildId: string, userId: string): Promise<MemberLookup> {
   try {
     const guild = client.guilds.cache.get(guildId) ?? (await client.guilds.fetch(guildId));
-    const member = await guild.members.fetch({ user: userId });
-    return { status: "member", isBot: member.user.bot, username: member.user.username, globalName: member.user.globalName };
+    const member = await guild.members.fetch({ user: userId, force: true });
+    return {
+      status: "member",
+      isBot: member.user.bot,
+      pending: member.pending === true,
+      username: member.user.username,
+      globalName: member.user.globalName,
+    };
   } catch (error) {
     const code = typeof error === "object" && error && "code" in error ? Number(error.code) : 0;
     if (code === 10007 || code === 10013) return { status: "absent" };
@@ -120,6 +140,7 @@ export async function startBot(input: {
   onGuildReady?: (guildId: string) => void;
   onPublicationQueued?: () => void;
   onNotificationQueued?: () => void;
+  lookupMember?: MembershipLookup;
 }): Promise<DiscordClient> {
   try {
     return await launch(input, input.messageContent);
@@ -138,6 +159,7 @@ async function launch(
     onGuildReady?: (guildId: string) => void;
     onPublicationQueued?: () => void;
     onNotificationQueued?: () => void;
+    lookupMember?: MembershipLookup;
   },
   messageContent: boolean,
 ): Promise<DiscordClient> {
@@ -148,7 +170,7 @@ async function launch(
     partials: [Partials.Channel],
     allowedMentions: { parse: [] },
   });
-  wireBot(client, input.services, input.origin, input.onGuildReady, input.onPublicationQueued, input.onNotificationQueued);
+  wireBot(client, input.services, input.origin, input.onGuildReady, input.onPublicationQueued, input.onNotificationQueued, input.lookupMember);
   await client.login(input.token);
   return client;
 }
@@ -160,7 +182,9 @@ export function wireBot(
   onGuildReady?: (guildId: string) => void,
   onPublicationQueued?: () => void,
   onNotificationQueued?: () => void,
+  lookupMember?: MembershipLookup,
 ): void {
+  const lookup = lookupMember ?? ((guildId: string, userId: string) => fetchGuildMember(client, guildId, userId));
   client.once("ready", () => {
     for (const guild of client.guilds.cache.values()) {
       services.universe.ensureUniverse(guild.id, guild.name);
@@ -186,12 +210,12 @@ export function wireBot(
   client.on("interactionCreate", (interaction) => {
     if (interaction.isButton() || interaction.isAnySelectMenu() || interaction.isModalSubmit()) {
       if (interaction.customId.startsWith("cg:") && (interaction.isButton() || interaction.isModalSubmit() || interaction.isStringSelectMenu() || interaction.isUserSelectMenu())) {
-        void replyToCargoComponent(interaction, services, origin).catch((error: unknown) => {
+        void replyToCargoComponent(interaction, services, origin, lookup).catch((error: unknown) => {
           console.error("cargo component failed", error instanceof Error ? error.message : "error");
         });
         return;
       }
-      void replyToComponent(interaction, services, origin, client, onPublicationQueued, onNotificationQueued);
+      void replyToComponent(interaction, services, origin, client, onPublicationQueued, onNotificationQueued, lookup);
       return;
     }
     if (interaction.isAutocomplete()) {
@@ -206,12 +230,12 @@ export function wireBot(
     }
     if (!interaction.isChatInputCommand()) return;
     if (interaction.commandName === "cargo") {
-      void replyToCargoSlash(interaction, services, origin).catch((error: unknown) => {
+      void replyToCargoSlash(interaction, services, origin, lookup).catch((error: unknown) => {
         console.error("cargo command failed", error instanceof Error ? error.message : "error");
       });
       return;
     }
-    void replyToSlash(interaction, services, origin, onPublicationQueued, onNotificationQueued);
+    void replyToSlash(interaction, services, origin, onPublicationQueued, onNotificationQueued, lookup);
   });
   client.on("messageCreate", (message) => {
     if (message.author.bot) return;
@@ -327,6 +351,7 @@ async function replyToSlash(
   origin: string,
   onPublicationQueued?: () => void,
   onNotificationQueued?: () => void,
+  lookup?: MembershipLookup,
 ): Promise<void> {
   rememberSeenUser(services, interaction.user);
   if (interaction.commandName === "company") {
@@ -352,6 +377,18 @@ async function replyToSlash(
   }
   const user = interaction.options.getUser("user");
   if (user) rememberSeenUser(services, user);
+  if (interaction.commandName === "pay" && interaction.guildId) {
+    try {
+      await requireEligibleMembers(lookup, interaction.guildId, [
+        { userId: interaction.user.id, role: "payer" },
+        ...(user ? [{ userId: user.id, role: "recipient" as const }] : []),
+      ]);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Discord could not confirm that member. Try again.";
+      await interaction.reply({ content: message, flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
+      return;
+    }
+  }
   const reply = executeCommand(services, {
     name: interaction.commandName,
     subcommand: sub ?? undefined,
@@ -417,6 +454,7 @@ async function replyToComponent(
   client: DiscordClient,
   onPublicationQueued?: () => void,
   onNotificationQueued?: () => void,
+  lookup?: MembershipLookup,
 ): Promise<void> {
   const customId = "customId" in interaction && typeof interaction.customId === "string" ? interaction.customId : "";
   if (parseManageCustomId(customId)) {
@@ -424,14 +462,14 @@ async function replyToComponent(
       interaction,
       services,
       origin,
-      (guildId, userId) => fetchGuildMember(client, guildId, userId),
+      lookup ?? ((guildId, userId) => fetchGuildMember(client, guildId, userId)),
       onPublicationQueued,
       onNotificationQueued,
     );
     return;
   }
   if (interaction.isButton()) {
-    await replyToButton(interaction, services, origin, onNotificationQueued);
+    await replyToButton(interaction, services, origin, onNotificationQueued, lookup);
   }
 }
 
@@ -440,16 +478,17 @@ async function replyToButton(
   services: Services,
   origin: string,
   onNotificationQueued?: () => void,
+  lookup?: MembershipLookup,
 ): Promise<void> {
   rememberSeenUser(services, interaction.user);
   const notification = parseNotificationAction(interaction.customId);
   if (notification) {
-    await replyToNotification(interaction, services, origin, notification, onNotificationQueued);
+    await replyToNotification(interaction, services, origin, notification, onNotificationQueued, lookup);
     return;
   }
   const payment = parsePayIntentId(interaction.customId);
   if (payment) {
-    await replyToPayment(interaction, services, payment);
+    await replyToPayment(interaction, services, payment, lookup);
     return;
   }
   const parsed = parseConfirmId(interaction.customId);
@@ -500,18 +539,20 @@ async function replyToNotification(
   origin: string,
   notification: { action: "accept" | "decline"; guildId: string; notificationId: string },
   onNotificationQueued?: () => void,
+  lookupMember?: MembershipLookup,
 ): Promise<void> {
   const guildName = services.universe.getGuild(notification.guildId)?.name || "Server";
   try {
     const existing = services.notifications.presentById(notification.guildId, notification.notificationId);
-    const purpose = existing?.kind === "ceo_offer" ? "ceo_recipient" : existing?.kind === "share_offer" ? "share_buyer" : null;
+    const purpose =
+      existing?.kind === "ceo_offer" ? "ceo_recipient" : existing?.kind === "share_offer" ? "share_buyer" : existing?.kind === "job_offer" ? "job_recipient" : null;
     const attestation =
       notification.action === "accept" && purpose
         ? createAttestation({
             guildId: notification.guildId,
             subjectUserId: interaction.user.id,
             purpose,
-            lookup: await fetchGuildMember(interaction.client, notification.guildId, interaction.user.id),
+            lookup: await lookupNotificationMember(lookupMember, interaction.client, notification.guildId, interaction.user.id),
           })
         : undefined;
     const view = services.notifications.respond({
@@ -548,6 +589,7 @@ async function replyToPayment(
   interaction: ButtonInteraction,
   services: Services,
   payment: { action: "confirm" | "cancel"; intentId: string },
+  lookup?: MembershipLookup,
 ): Promise<void> {
   if (!interaction.guildId) {
     await interaction.reply({
@@ -558,6 +600,15 @@ async function replyToPayment(
     return;
   }
   try {
+    if (payment.action === "confirm") {
+      const intent = services.payments.inspect(interaction.guildId, payment.intentId);
+      if (intent && intent.state === "open") {
+        await requireEligibleMembers(lookup, interaction.guildId, [
+          { userId: interaction.user.id, role: "payer" },
+          ...(intent.recipientUserId ? [{ userId: intent.recipientUserId, role: "recipient" as const }] : []),
+        ]);
+      }
+    }
     const result =
       payment.action === "confirm"
         ? services.payments.confirm({ guildId: interaction.guildId, userId: interaction.user.id, intentId: payment.intentId })

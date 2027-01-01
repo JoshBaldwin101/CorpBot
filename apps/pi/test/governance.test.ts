@@ -208,6 +208,12 @@ describe("share offers and succession", () => {
       action: "accept",
       via: "web",
       now: new Date(),
+      attestation: createAttestation({
+        guildId: GUILD_A,
+        subjectUserId: USER_C,
+        purpose: "job_recipient",
+        lookup: { status: "member", username: USER_C, isBot: false },
+      }),
     });
     expect((app.sqlite.prepare("SELECT status FROM job_offers WHERE id = ?").get(job.offerId) as { status: string }).status).toBe("accepted");
     const version = app.services.governance.view(GUILD_A, company.companyId, USER_B).restricted?.leadershipVersion ?? 0;

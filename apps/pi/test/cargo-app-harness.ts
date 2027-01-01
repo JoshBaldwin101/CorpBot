@@ -18,7 +18,7 @@ import { defaultMigrationsDir, migrate } from "../src/db/migrate.js";
 import { createServices } from "../src/domains/services.js";
 import { withImmediate } from "../src/db/tx.js";
 import { buildServer } from "../src/api/server.js";
-import { GUILD_A, GUILD_B, USER_A, USER_B, primeWork } from "./helpers.js";
+import { GUILD_A, GUILD_B, USER_A, USER_B, eligibleLookup, primeWork } from "./helpers.js";
 
 export const REVIEWER = "200000000000000003";
 export const REVIEWER_B = "200000000000000009";
@@ -196,6 +196,7 @@ export async function createCargoAppHarness(options: { openai?: boolean; reading
       },
       resolveCargoCapabilities: async (guildId, userId) =>
         roles.get(`${guildId}:${userId}`) ?? { owner: false, administrator: false, manageGuild: false, reviewer: false },
+      lookupMember: eligibleLookup(),
       listCargoMembers: async () => [
         { id: USER_B, name: "Bea" },
         { id: PLAYER_B, name: "Cal" },
@@ -370,14 +371,14 @@ export async function createCargoAppHarness(options: { openai?: boolean; reading
         replies.push(payload);
       },
     };
-    await replyToCargoSlash(slash as never, services, ORIGIN);
+    await replyToCargoSlash(slash as never, services, ORIGIN, eligibleLookup());
     const preview = replies[0] as { components?: { toJSON?: () => { components?: { custom_id?: string }[] }; components?: { custom_id?: string }[] }[] };
     const raw = preview.components?.[0];
     const json = raw && typeof raw === "object" && "toJSON" in raw && typeof raw.toJSON === "function" ? raw.toJSON() : raw;
     const goId = json?.components?.[0]?.custom_id;
     if (!goId) throw new Error(`Discord start preview missing button: ${JSON.stringify(replies[0])}`);
     const go = interaction(goId, { kind: "button", guildId, user: { id: userId, username } });
-    await replyToCargoComponent(go.interaction as never, services, ORIGIN);
+    await replyToCargoComponent(go.interaction as never, services, ORIGIN, eligibleLookup());
     if (go.modals.length > 0) {
       const modal = go.modals[0] as { toJSON?: () => { custom_id?: string }; custom_id?: string };
       const customId = modal.toJSON?.().custom_id ?? modal.custom_id;
@@ -388,7 +389,7 @@ export async function createCargoAppHarness(options: { openai?: boolean; reading
         user: { id: userId, username },
         fields: { propulsion: "steam", registration: "registered", auxiliary: "no", navigation: "no" },
       });
-      await replyToCargoComponent(ship.interaction as never, services, ORIGIN);
+      await replyToCargoComponent(ship.interaction as never, services, ORIGIN, eligibleLookup());
     }
     const owner = { userId, username, capabilities: { owner: false, administrator: false, manageGuild: false, reviewer: false } };
     const active = services.cargo.runs.list(guildId, owner, "mine").find((run) => run.state === "active");
@@ -399,7 +400,7 @@ export async function createCargoAppHarness(options: { openai?: boolean; reading
   async function discordFinish(guildId: string, runId: string, userId = USER_B, username = "Bea") {
     const run = services.cargo.runs.load(guildId, runId);
     const finish = interaction(`cg:finish:${runId}:${run.edit_version}`, { kind: "button", guildId, user: { id: userId, username } });
-    await replyToCargoComponent(finish.interaction as never, services, ORIGIN);
+    await replyToCargoComponent(finish.interaction as never, services, ORIGIN, eligibleLookup());
   }
 
   async function discordDraft(guildId: string, runId: string, cargoType: string, values: { travelled: string; speed: string; delivered: string; loaded?: string }, userId = USER_B) {
@@ -410,7 +411,7 @@ export async function createCargoAppHarness(options: { openai?: boolean; reading
       user: { id: userId, username: "Bea" },
       fields: { travelled: values.travelled, speed: values.speed, delivered: values.delivered, loaded: values.loaded ?? values.delivered },
     });
-    await replyToCargoComponent(modal.interaction as never, services, ORIGIN);
+    await replyToCargoComponent(modal.interaction as never, services, ORIGIN, eligibleLookup());
   }
 
   async function discordSubmit(guildId: string, runId: string, userId = USER_B) {
@@ -421,7 +422,7 @@ export async function createCargoAppHarness(options: { openai?: boolean; reading
       maxSpeedHundredths: view.maxSpeedHundredths,
     }).slice(0, 8);
     const submit = interaction(`cg:submit:${runId}:${view.editVersion}:${hash}`, { kind: "button", guildId, user: { id: userId, username: "Bea" } });
-    await replyToCargoComponent(submit.interaction as never, services, ORIGIN);
+    await replyToCargoComponent(submit.interaction as never, services, ORIGIN, eligibleLookup());
   }
 
   async function restart() {

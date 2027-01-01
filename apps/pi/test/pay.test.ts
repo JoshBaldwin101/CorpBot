@@ -11,7 +11,7 @@ import { treasuryId } from "../src/domains/companies.js";
 import { PAY_FROM_WALLET_NAME, PAY_FROM_WALLET_VALUE } from "../src/domains/payments.js";
 import { walletId } from "../src/domains/universe.js";
 import type { SqliteDatabase } from "../src/db/connection.js";
-import { GUILD_A, GUILD_B, USER_A, USER_B, person, primeWork, tempApp, walletBalance } from "./helpers.js";
+import { GUILD_A, GUILD_B, USER_A, USER_B, eligibleLookup, person, primeWork, tempApp, walletBalance } from "./helpers.js";
 
 const apps: { close(): void }[] = [];
 afterEach(() => {
@@ -721,7 +721,7 @@ describe("pay command surface", () => {
       },
       guilds: { cache: { values: () => [] } },
     };
-    wireBot(client as unknown as Client, app.services, "https://corpbot.test");
+    wireBot(client as unknown as Client, app.services, "https://corpbot.test", undefined, undefined, undefined, eligibleLookup());
 
     const personal = slash({ amount: 25, user: discordUser(ALEX), id: "public-pay" });
     handler?.(personal.interaction);

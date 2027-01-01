@@ -19,6 +19,7 @@ import {
   type UserSelectMenuInteraction,
 } from "discord.js";
 import { createAttestation } from "../governance/attestation.js";
+import { requireEligibleMembers } from "../discord/membership.js";
 import { AppError } from "../errors.js";
 import type { Services } from "../domains/services.js";
 import { relationshipLabel, type ManageContext, type ManageCorporation } from "../domains/manage.js";
@@ -773,8 +774,11 @@ async function handleManageButton(
   if (action === "hire:ok") {
     if (!context?.canOfferEmployment) throw new AppError("FORBIDDEN", "Only the chief executive can change this corporation.", 403);
     if (!session.recipientUserId || session.wage === null) throw new AppError("INVALID", "Choose a recipient and daily wage.", 422);
-    const lookup = await lookupMember(session.guildId, session.recipientUserId);
-    if (lookup.status !== "member") throw new AppError("NOT_FOUND", "That person is not in this server.", 404);
+    const checked = await requireEligibleMembers(lookupMember, session.guildId, [
+      { userId: interaction.user.id, role: "actor" },
+      { userId: session.recipientUserId, role: "recipient" },
+    ]);
+    const lookup = checked.get(session.recipientUserId) ?? { status: "unknown" as const };
     services.jobOffers.send({
       guildId: session.guildId,
       actor: personFromUser(interaction.user),
@@ -849,7 +853,13 @@ async function handleManageButton(
     if (!session.recipientUserId || session.shares === null || session.price === null) {
       throw new AppError("INVALID", "Complete the share offer before confirming.", 422);
     }
-    const lookup = await lookupMember(session.guildId, session.recipientUserId);
+    await requireEligibleMembers(lookupMember, session.guildId, [{ userId: session.userId, role: "actor" }]);
+    let lookup;
+    try {
+      lookup = await lookupMember(session.guildId, session.recipientUserId);
+    } catch {
+      lookup = { status: "unknown" as const };
+    }
     services.governance.createShareOffer({
       guildId: session.guildId,
       sellerUserId: session.userId,

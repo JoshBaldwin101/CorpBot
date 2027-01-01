@@ -1070,6 +1070,7 @@ a { color: inherit; }
   cursor: pointer;
 }
 .offer-clear:hover { color: #ffffff; }
+.offer-search-status { margin: 0; font-size: 0.92rem; }
 .offer-results {
   display: grid;
   overflow: hidden;

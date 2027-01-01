@@ -6,6 +6,7 @@ import { newId, nowIso, payloadHash } from "../ids.js";
 import type { KindHandler } from "../notifications/kinds.js";
 import type { NotificationDomain } from "../notifications/service.js";
 import { readReceiptReplay, writeReceipt } from "./ledger.js";
+import { requireMember } from "../governance/attestation.js";
 import { displayUser, type UniverseDomain } from "./universe.js";
 
 const OFFER_MS = 7 * 24 * 60 * 60 * 1000;
@@ -240,6 +241,7 @@ export function createJobOffers(sqlite: SqliteDatabase, universe: UniverseDomain
         notifySender({ guildId: ctx.guildId, offer, outcome: "declined", now: ctx.now });
         return { resolution: "declined" };
       }
+      requireMember(ctx.attestation, { guildId: ctx.guildId, userId: ctx.recipientUserId, purpose: "job_recipient", now: ctx.now });
       const company = sqlite
         .prepare("SELECT id, status FROM companies WHERE guild_id = ? AND id = ?")
         .get(ctx.guildId, offer.company_id) as { id: string; status: string } | undefined;

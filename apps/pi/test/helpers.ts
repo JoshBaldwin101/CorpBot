@@ -17,6 +17,15 @@ export function person(userId: string, username: string, isBot = false) {
   return { userId, username, globalName: username, isBot };
 }
 
+export function eligibleLookup(overrides: Record<string, { status: "member" | "absent" | "unknown"; isBot?: boolean; pending?: boolean }> = {}) {
+  return async (_guildId: string, userId: string) => {
+    const override = overrides[userId];
+    if (override) return { username: userId, globalName: userId, isBot: false, pending: false, ...override };
+    return { status: "member" as const, isBot: false, pending: false, username: userId, globalName: userId };
+  };
+}
+
+
 export function tempApp(options: Parameters<typeof createServices>[1] = {}) {
   const dir = mkdtempSync(join(tmpdir(), "corpbot-"));
   const dbPath = join(dir, "corpbot.sqlite");
