@@ -16,6 +16,11 @@ import {
   olderThanCalendarMonth,
   queueOf,
   requiredPhotoCategories,
+  cargoQuantityUnit,
+  formatCargoKm,
+  formatCargoKnots,
+  formatCargoQuantity,
+  formatCargoReading,
   type FindingView,
   type QueueInput,
 } from "./cargo.js";
@@ -287,5 +292,17 @@ describe("shared cargo contracts", () => {
     expect(notificationDetailSchema.parse({ label: "Voyage", type: "text", value: "1048", display: "#1048", voyageId: "v0123456789abcdef01234567" }).voyageId).toBe(
       "v0123456789abcdef01234567",
     );
+  });
+
+  it("formats cargo distances, speeds, and quantities with gameplay units", () => {
+    expect(formatCargoKm(37400)).toBe("37.4 km");
+    expect(formatCargoKnots(1410)).toBe("14.1 kn");
+    expect(cargoQuantityUnit("coal", 1)).toBe("piece");
+    expect(formatCargoQuantity("coal", 150262)).toBe("150,262 pieces");
+    expect(formatCargoQuantity("oil", 12)).toBe("12 litres");
+    expect(formatCargoQuantity("log_10m", 2)).toBe("2 10 m log bundles");
+    expect(formatCargoReading("travelledKm", "37.4")).toEqual({ label: "Travelled", display: "37.4 km" });
+    expect(formatCargoReading("maxSpeedKn", "14.1")).toEqual({ label: "Max speed", display: "14.1 kn" });
+    expect(formatCargoReading("cargoAmount:coal", "150262")).toEqual({ label: "Coal delivered", display: "150,262 pieces" });
   });
 });

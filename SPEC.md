@@ -44,7 +44,7 @@
 ### 1.3 Fundamental interactions
 
 - People can use `/work` independently of company membership.
-- `!work` and `!w` prefix commands and `/work` and `/w` slash commands are important. Slash aliases are distinct registered commands pointing to the same domain handler. Bot permissions should be **sufficient**, not minimized for the sake of minimal permissions. Enable needed privileged intents in the Developer Portal when the human creates the application.
+- `!work` and `!w` prefix commands and the `/work` slash command are important. Bot permissions should be **sufficient**, not minimized for the sake of minimal permissions. Enable needed privileged intents in the Developer Portal when the human creates the application.
 - Work gives a **random integer** in the admin-configured inclusive range `[minimum, maximum]`; cooldown is configurable per guild, and `0` disables it.
 - People can check their balance and send virtual currency to other users within their Universe.
 - Guild admins configure the economy in the **website**, using **Sign in with Discord**. Bot commands can link to configuration but should not become a second full configuration interface.
@@ -147,7 +147,7 @@ The human specifically does **not** want agentic loops that spend excessive time
 
 1. One pnpm/TypeScript monorepo produces a **Pi application** (Discord Gateway bot plus localhost API), a **Netlify application** (React UI plus Functions), and a browser-safe shared contracts package.
 2. **Actual Pi 5 runtime:** CorpBot API and Discord Gateway client start under a `systemd` service, recover from restart, store persistent SQLite on the Pi, and do not depend on Windows.
-3. **Actual Discord installation:** the human creates the application and installs it into a test server; the bot connects and handles `/work`, `/w`, `/balance`, `/pay`, `/company` basics and their scoped records. `!work`/`!w` are enabled when the human has configured Message Content access. A small `!status` diagnostic is available when Message Content is on, and it cannot be the only live command.
+3. **Actual Discord installation:** the human creates the application and installs it into a test server; the bot connects and handles `/work`, `/balance`, `/pay`, `/company` basics and their scoped records. `!work`/`!w` are enabled when the human has configured Message Content access. A small `!status` diagnostic is available when Message Content is on, and it cannot be the only live command.
 4. **Actual SQLite:** WAL enabled, foreign keys, migrations, atomic and idempotent virtual-money operations, durable transactions across restarts, guild isolation, and local database backups.
 5. **Actual Netlify deployment:** real public UI and live server-side Functions, not solely a static landing page or local preview.
 6. **Actual Cloudflare path:** Netlify Functions communicate with the Pi API through Cloudflare Tunnel + Access using server-side credentials. The public-facing API origin rejects requests lacking authorized Cloudflare Access credentials.
@@ -160,7 +160,7 @@ The human specifically does **not** want agentic loops that spend excessive time
 
 | Discord command | Alternative | Required v0 behavior |
 |---|---|---|
-| `/work` | `/w`, `!work`, `!w` | Mint a random integer in configured inclusive payout range; enforce per-guild/user cooldown; share service implementation across interfaces |
+| `/work` | `!work`, `!w` | Mint a random integer in configured inclusive payout range; enforce per-guild/user cooldown; share service implementation across interfaces |
 | `/balance` | `/bal`, `!balance`, `!bal` | Show the caller's wallet in this guild. Prefix `!balance` and `!bal` may take one optional `@user` and then show that member's balance |
 | `/pay` | — | Pay a member or a corporation in this server. `amount` is required. Choose one recipient, `user` or `corporation`. Omit `from`, or choose -- My Account --, to pay from your wallet, or set `from` to a treasury you currently control as chief executive. Every payment confirms in private, then posts a public receipt. Optional memo |
 | `/corporation create` | — | Incorporate, with a confirm step. Founder becomes chief executive, receives 1,000 common shares, and can pay a filing fee and opening deposit |
@@ -174,7 +174,7 @@ The human specifically does **not** want agentic loops that spend excessive time
 | `!status` | — | Small live diagnostic helpful for setup. No slash counterpart |
 | `!help` | — | Tell the member to type `/` to see the available commands. No slash counterpart. Also works in direct messages |
 
-**Prefix expectations:** The `!` parser is limited to explicit supported commands, ignores bots, and uses the same authorization/transaction service. Supported prefix commands are `!work`, `!w`, `!balance`, `!bal` (optional single `@user`), `!setup`, `!status`, and `!help`. Commands that need required arguments stay slash-only. `!help` has no slash counterpart. Slash `/w` and `/bal` are separately registered application commands, not Discord-native hidden aliases. Do not request a slash command name that conflicts with Discord's rules.
+**Prefix expectations:** The `!` parser is limited to explicit supported commands, ignores bots, and uses the same authorization/transaction service. Supported prefix commands are `!work`, `!w`, `!balance`, `!bal` (optional single `@user`), `!setup`, `!status`, and `!help`. Commands that need required arguments stay slash-only. `!help` has no slash counterpart. Slash `/bal` is retired; `/balance` is the registered balance command. Do not request a slash command name that conflicts with Discord's rules.
 
 **Guild settings (live, admin editable on web):** `work_enabled`, `work_min`, `work_max`, `work_cooldown_seconds`, `transfers_enabled`, `companies_enabled`, `currency_name`, `currency_symbol` (and possibly a short per-guild display label). Reasonable seed defaults: **Credits**, **CR**, min **10**, max **25**, cooldown **3600 seconds**. These are defaults only. Validate bounds, inclusive ranges, zero cooldown, and updates. Do not implement twenty speculative configuration forms with no functional use.
 

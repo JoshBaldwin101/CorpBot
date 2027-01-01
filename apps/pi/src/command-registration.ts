@@ -81,7 +81,7 @@ export function readRegisteredCommands(value: unknown): RegisteredCommand[] {
   });
 }
 
-export const LEGACY_COMMAND_NAMES = ["company", "bal"] as const;
+export const LEGACY_COMMAND_NAMES = ["company", "bal", "w"] as const;
 
 export function planLegacyRemoval(commands: readonly RegisteredCommand[], applicationId: string): RegisteredCommand[] {
   return commands.filter(

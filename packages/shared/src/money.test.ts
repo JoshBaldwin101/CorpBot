@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  currencyInputUnit,
   formatChangePercent,
+  formatExactMoney,
   formatMoney,
   formatOwnership,
   formatSignedMoney,
@@ -31,6 +33,11 @@ describe("money", () => {
     expect(formatMoney(25, "custom", "GP")).toBe("25 GP");
     expect(formatSignedMoney(-5, "custom", "GP")).toBe("-5 GP");
     expect(formatMoney(25, "custom", "CR")).not.toContain("$");
+    expect(currencyInputUnit("usd")).toBe("$");
+    expect(currencyInputUnit("custom", "CR")).toBe("CR");
+    expect(formatExactMoney(0.0035, "custom", "CR")).toBe("0.004 CR");
+    expect(formatExactMoney(1.5, "usd")).toBe("$1.50");
+    expect(formatExactMoney(12, "custom", "$MH")).toBe("12 $MH");
   });
 
   it("omits a percentage when issued shares are missing or invalid", () => {

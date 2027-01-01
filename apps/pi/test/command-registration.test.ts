@@ -42,20 +42,18 @@ describe("command registration scope", () => {
 describe("guild duplicate removal", () => {
   const globalCommands = [
     command("g-work", "work"),
-    command("g-w", "w"),
     command("g-balance", "balance"),
   ];
 
   it("keeps aliases and removes only guild commands with the same name and type", () => {
     const guildCommands = [
       command("s-work", "work"),
-      command("s-w", "w"),
       command("s-balance", "balance"),
       command("s-debug", "debug"),
       command("s-user-work", "work", 2),
     ];
     const plan = planGuildDuplicateRemoval(globalCommands, guildCommands, APP);
-    expect(plan.matches.map((entry) => entry.id)).toEqual(["s-work", "s-w", "s-balance"]);
+    expect(plan.matches.map((entry) => entry.id)).toEqual(["s-work", "s-balance"]);
     expect(plan.skippedForeign).toEqual([]);
   });
 
@@ -65,20 +63,26 @@ describe("guild duplicate removal", () => {
     expect(plan.skippedForeign.map((entry) => entry.id)).toEqual(["foreign-work"]);
   });
 
-  it("reads Discord command payloads without collapsing aliases", () => {
+  it("reads Discord command payloads without collapsing distinct names", () => {
     const commands = readRegisteredCommands([
       { id: "1", application_id: APP, name: "work", type: 1 },
-      { id: "2", application_id: APP, name: "w", type: 1 },
+      { id: "2", application_id: APP, name: "balance", type: 1 },
     ]);
-    expect(commands.map((entry) => entry.name)).toEqual(["work", "w"]);
+    expect(commands.map((entry) => entry.name)).toEqual(["work", "balance"]);
   });
 
-  it("removes stale guild /company and /bal registrations", () => {
+  it("removes stale guild /company, /bal, and /w registrations", () => {
     const plan = planLegacyRemoval(
-      [command("old", "company"), command("old-bal", "bal"), command("kept", "corporation"), command("foreign", "company", 1, OTHER)],
+      [
+        command("old", "company"),
+        command("old-bal", "bal"),
+        command("old-w", "w"),
+        command("kept", "corporation"),
+        command("foreign", "company", 1, OTHER),
+      ],
       APP,
     );
-    expect(plan.map((entry) => entry.id)).toEqual(["old", "old-bal"]);
+    expect(plan.map((entry) => entry.id)).toEqual(["old", "old-bal", "old-w"]);
   });
 
   it("requires a match only for the explicit cleanup", () => {
@@ -119,14 +123,13 @@ describe("registered command shapes", () => {
     expect(JSON.stringify(corporation)).not.toContain("offer-employment");
     expect(JSON.stringify(corporation)).not.toContain("profile-edit");
     expect(corporation?.options.some((option) => option.name === "leave")).toBe(false);
-    expect(expected.map((command) => command.name).sort()).toEqual(["balance", "corporation", "pay", "setup", "w", "work"]);
+    expect(expected.map((command) => command.name).sort()).toEqual(["balance", "corporation", "pay", "setup", "work"]);
     expect(expected.some((command) => command.name === "cargo")).toBe(false);
     const descriptions = Object.fromEntries(
       commandDefinitions.map((command) => [command.name, command.description]),
     );
     expect(descriptions).toMatchObject({
       work: "Draw this server's configured wage.",
-      w: "Draw this server's configured wage.",
       balance: "Show your balance in this server.",
       pay: "Pay a member or a corporation from your wallet or a treasury you control.",
       corporation: "Found and manage a corporation in this server.",
@@ -142,15 +145,15 @@ describe("registered command shapes", () => {
       options?: { name: string; description?: string }[];
     };
     expect(corporationCommand.options?.find((option) => option.name === "manage")?.description).toBe(
-      "Manage your employment, shares, and corporate responsibilities.",
+      "Manage your employment, offer shares, and corporate responsibilities.",
     );
     expect(describeCommandShapes(expected)).toContain("/pay amount* user corporation+ from+ memo");
     const work = expected.find((entry) => entry.name === "work");
     expect(work?.options.map((option) => option.name)).toEqual(["employer"]);
     expect(work?.options[0]).toMatchObject({ required: false, autocomplete: true });
-    expect(expected.find((entry) => entry.name === "w")?.options).toEqual([]);
+    expect(expected.find((entry) => entry.name === "w")).toBeUndefined();
     expect(describeCommandShapes(expected)).toContain("/work employer+");
-    expect(describeCommandShapes(expected)).not.toContain("/w employer");
+    expect(describeCommandShapes(expected).split(", ").some((entry) => entry === "/w" || entry.startsWith("/w "))).toBe(false);
   });
 
   it("accepts a Discord payload that omits false flags and rejects stale payment commands", () => {

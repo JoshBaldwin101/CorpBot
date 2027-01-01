@@ -174,7 +174,7 @@ function homeButtons(session: ManageSession, context: ManageContext, origin: str
     new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel("Open Dashboard").setURL(profileUrl(origin, session.guildId, context.companyId)),
   );
   if (servicesCanOfferShares(context)) {
-    primary.addComponents(new ButtonBuilder().setCustomId(customId(session, "shares")).setLabel("Offer Shares").setStyle(ButtonStyle.Secondary));
+    primary.addComponents(new ButtonBuilder().setCustomId(customId(session, "shares")).setLabel("Manage Shares").setStyle(ButtonStyle.Secondary));
   }
   if (context.canLeave) {
     primary.addComponents(new ButtonBuilder().setCustomId(customId(session, "leave")).setLabel("Leave Corporation").setStyle(ButtonStyle.Secondary));

@@ -110,20 +110,20 @@ export function GovernanceTab(props: {
           <dl className="gov-stats">
             <div>
               <dt>Your shares</dt>
-              <dd>{restricted.viewerShares.toLocaleString("en-US")}</dd>
+              <dd>{shareCountLabel(restricted.viewerShares)}</dd>
             </div>
             <div>
               <dt>Committed</dt>
-              <dd>{restricted.committed.toLocaleString("en-US")}</dd>
+              <dd>{shareCountLabel(restricted.committed)}</dd>
             </div>
             <div>
               <dt>Available</dt>
-              <dd>{uncommittedShares(restricted.viewerShares, restricted.committed).toLocaleString("en-US")}</dd>
+              <dd>{shareCountLabel(uncommittedShares(restricted.viewerShares, restricted.committed))}</dd>
             </div>
             <div>
               <dt>Majority</dt>
               <dd>
-                {restricted.winningWeight.toLocaleString("en-US")} of {restricted.outstanding.toLocaleString("en-US")}
+                {shareCountLabel(restricted.winningWeight)} of {shareCountLabel(restricted.outstanding)}
               </dd>
             </div>
           </dl>
@@ -138,7 +138,7 @@ export function GovernanceTab(props: {
             ? restricted.candidates.map((item) => (
                 <div className="vote-row" key={item.userId}>
                   <span>
-                    {displayPerson(item.name)}: {item.weight.toLocaleString("en-US")} ({votePercent(item.weight, restricted.outstanding)}%)
+                    {displayPerson(item.name)}: {shareCountLabel(item.weight)} ({votePercent(item.weight, restricted.outstanding)}%)
                   </span>
                   <div className="vote-track">
                     <span className="vote-fill" style={{ width: `${votePercent(item.weight, restricted.outstanding)}%` }} />
@@ -153,7 +153,7 @@ export function GovernanceTab(props: {
               <ul className="gov-list">
                 {restricted.ballots.map((ballot) => (
                   <li key={ballot.voterUserId}>
-                    {displayPerson(ballot.voterName)} committed {ballot.weight.toLocaleString("en-US")} to {displayPerson(ballot.candidateName)}
+                    {displayPerson(ballot.voterName)} committed {shareCountLabel(ballot.weight)} to {displayPerson(ballot.candidateName)}
                   </li>
                 ))}
               </ul>
@@ -508,12 +508,16 @@ export function ShareOffersPanel(props: {
                     <div className="offer-fields">
                       <label className="offer-field">
                         <span>Shares</span>
-                        <input
-                          className="offer-input"
-                          value={shares}
-                          onChange={(event) => setShares(event.target.value)}
-                          inputMode="numeric"
-                        />
+                        <span className="offer-price">
+                          <input
+                            className="offer-input"
+                            value={shares}
+                            onChange={(event) => setShares(event.target.value)}
+                            inputMode="numeric"
+                            aria-label="Shares"
+                          />
+                          <span className="offer-price-suffix">shares</span>
+                        </span>
                       </label>
                       <label className="offer-field">
                         <span>Total price</span>

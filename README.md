@@ -150,7 +150,7 @@ CorpBot/
 | `/corporation` | Interact with and manage corporations |
 | `/setup` | Configure server-specific settings |
 
-The short alias `/w` is also available. `!bal` remains a prefix alias for balance.
+`!work` and `!w` remain prefix aliases for work. `!bal` remains a prefix alias for balance.
 
 ## Development
 

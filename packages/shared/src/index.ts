@@ -92,7 +92,9 @@ export {
   withGuildInvite,
 } from "./discord.js";
 export {
+  currencyInputUnit,
   formatChangePercent,
+  formatExactMoney,
   formatMoney,
   formatOwnership,
   formatSignedMoney,
@@ -141,6 +143,12 @@ export {
   calculateCargoPayout,
   calendarMonthAfter,
   capacityExceeded,
+  cargoQuantityUnit,
+  cargoTypeLabel,
+  formatCargoKm,
+  formatCargoKnots,
+  formatCargoQuantity,
+  formatCargoReading,
   cargoAckSchema,
   cargoActionBodySchema,
   cargoCapabilitySchema,

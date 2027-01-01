@@ -93,7 +93,8 @@ function dispatch(services: Services, call: SlashCall): DispatchBody {
   }
   if (call.name === "company") throw new AppError("INVALID", "That command is now /corporation.", 422);
   if (call.name === "bal") throw new AppError("INVALID", "That command is now /balance.", 422);
-  if (call.name === "work" || call.name === "w") return { content: runWork(services, call, call.guildId) };
+  if (call.name === "w") throw new AppError("INVALID", "That command is now /work.", 422);
+  if (call.name === "work") return { content: runWork(services, call, call.guildId) };
   if (call.name === "balance") return { content: runBalance(services, call, call.guildId) };
   if (call.name === "pay") return runPay(services, call, call.guildId);
   if (call.name === "corporation") return { content: runCorporation(services, call, call.guildId) };
@@ -223,4 +224,4 @@ function isPerson(value: unknown): value is PersonRef {
   return typeof value === "object" && value !== null && "userId" in value && typeof (value as PersonRef).userId === "string";
 }
 
-export const WORK_SLASH_NAMES = ["work", "w"] as const;
+export const WORK_SLASH_NAMES = ["work"] as const;
