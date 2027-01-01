@@ -53,48 +53,60 @@ test("reviewer clarification, admin reversal and unauthorized access use the rea
 
   await login(page, "reviewer", voyageUrl);
   await expect(page.getByRole("button", { name: "Approve & pay" })).toBeVisible();
-  await page.locator("summary", { hasText: "Ask for evidence" }).click();
-  await page.getByLabel("Question").fill("Please confirm the arrival photo.");
-  await page.getByRole("button", { name: "Request evidence" }).click();
-  await expect(page.getByRole("button", { name: "Resolve request" })).toBeVisible();
+  await page.getByRole("button", { name: "More reviewer actions" }).click();
+  await page.getByRole("menuitem", { name: "Request evidence" }).click();
+  await page.getByLabel(/Message to player/).fill("Please confirm the arrival photo.");
+  await page.getByRole("button", { name: "Send request" }).click();
+  await expect(page.getByRole("button", { name: "View request" })).toBeVisible();
 
   await login(page, "player", voyageUrl);
   await page.getByLabel("Reply").fill("Arrival photo is already attached.");
   await page.getByRole("button", { name: "Send reply" }).click();
 
   await login(page, "reviewer", voyageUrl);
-  await page.locator("summary", { hasText: "Ask for evidence" }).click();
+  await page.getByRole("button", { name: "Review evidence" }).click();
   await page.getByLabel("Still needed").fill("Please add a clearer arrival photo.");
   await page.getByRole("button", { name: "Ask again" }).click();
-  await page.locator("summary", { hasText: "Request conversation" }).click();
-  await expect(page.getByText("Please add a clearer arrival photo.", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "View request" }).click();
+  await expect(page.getByText("Please add a clearer arrival photo.", { exact: true }).first()).toBeVisible();
+  await page.keyboard.press("Escape");
 
   await login(page, "player", voyageUrl);
   await page.getByLabel("Reply").fill("Added a clearer arrival photo.");
   await page.getByRole("button", { name: "Send reply" }).click();
 
   await login(page, "reviewer", voyageUrl);
-  await page.locator("summary", { hasText: "Ask for evidence" }).click();
+  await page.getByRole("button", { name: "Review evidence" }).click();
   await page.getByRole("button", { name: "Resolve request" }).click();
-  await page.locator("summary", { hasText: "History" }).click();
-  await expect(page.getByText("submit")).toBeVisible();
+  await page.getByRole("button", { name: "More reviewer actions" }).click();
+  await page.getByRole("menuitem", { name: "Review history" }).click();
+  await expect(page.getByText("Voyage submitted")).toBeVisible();
+  await page.keyboard.press("Escape");
   const approve = page.getByRole("button", { name: "Approve & pay" });
   await expect(approve).toBeDisabled();
   await page.waitForTimeout(600);
   await expect(approve).toBeEnabled();
   await approve.click();
-  await expect(page.getByText("Paid", { exact: true })).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByRole("button", { name: "Reverse payment" })).toHaveCount(0);
+  await expect(page.getByRole("dialog", { name: "Confirm payment" })).toBeVisible();
+  await page.getByRole("button", { name: /Pay / }).click();
+  await expect(page.getByText("Paid", { exact: true }).first()).toBeVisible({ timeout: 15_000 });
+  await page.getByRole("button", { name: "More reviewer actions" }).click();
+  await expect(page.getByRole("menuitem", { name: "Reverse payment" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
 
   await login(page, "admin", voyageUrl);
-  await expect(page.getByRole("button", { name: "Reverse payment" })).toBeVisible();
-  await page.locator("summary", { hasText: "History" }).click();
-  await expect(page.getByText("approve")).toBeVisible();
+  await page.getByRole("button", { name: "More reviewer actions" }).click();
+  await expect(page.getByRole("menuitem", { name: "Reverse payment" })).toBeVisible();
+  await page.getByRole("menuitem", { name: "Review history" }).click();
+  await expect(page.getByText("Payment approved")).toBeVisible();
+  await page.keyboard.press("Escape");
 
   await login(page, "owner", voyageUrl);
-  await expect(page.getByRole("button", { name: "Reverse payment" })).toBeVisible();
+  await page.getByRole("button", { name: "More reviewer actions" }).click();
+  await expect(page.getByRole("menuitem", { name: "Reverse payment" })).toBeVisible();
+  await page.keyboard.press("Escape");
 
   await login(page, "playerB", voyageUrl);
-  await expect(page.getByRole("button", { name: "Reverse payment" })).toHaveCount(0);
+  await expect(page.getByRole("menuitem", { name: "Reverse payment" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Approve & pay" })).toHaveCount(0);
 });

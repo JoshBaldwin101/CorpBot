@@ -224,7 +224,7 @@ export function createCargo(
     me(guildId: string, actor: Actor, timeZone?: string) {
       const settingsRow = settings.get(guildId);
       const flags = typeof actor.capabilities === "object" ? actor.capabilities : null;
-      const counts = flags && (flags.reviewer || flags.owner || flags.administrator) ? runs.counts(guildId, actor) : { review: 0, flagged: 0 };
+      const counts = flags && (flags.reviewer || flags.owner || flags.administrator) ? runs.counts(guildId, actor) : { review: 0, flagged: 0, waiting: 0, live: 0, history: 0 };
       let zone = "UTC";
       try {
         zone = resolveCargoTimeZone(timeZone);
@@ -239,6 +239,9 @@ export function createCargo(
         accessOn: accessAllows(sqlite, guildId),
         reviewCount: counts.review,
         flaggedCount: counts.flagged,
+        waitingCount: counts.waiting,
+        liveCount: counts.live,
+        historyCount: counts.history,
         consent: consent(actor.userId),
         dashboard: dashboard(guildId, actor.userId, zone),
       };

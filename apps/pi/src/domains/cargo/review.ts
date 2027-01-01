@@ -8,7 +8,7 @@ import { walletId, type UniverseDomain } from "../universe.js";
 import { enqueueCargoPost } from "../../cargo/outbox.js";
 import { requireAccess } from "./access.js";
 import type { AttendanceDomain } from "./attendance.js";
-import { createEvidenceRequest, updateEvidenceRequest } from "./evidence-requests.js";
+import { createEvidenceRequest, openRequest, updateEvidenceRequest } from "./evidence-requests.js";
 import { listFindings, raiseFinding, resolveFinding } from "./findings.js";
 import type { Actor, CargoRunsDomain, RunRow } from "./runs.js";
 
@@ -108,7 +108,7 @@ export function createCargoReview(
         if (finding.run_id !== runId) throw new AppError("NOT_FOUND", "That finding is not in this server.", 404);
         runs.bump(guildId, runId, false);
         runs.refreshDerived(guildId, runId);
-        runs.event(guildId, runId, actor.userId, action, "reviewer", { findingId, reason });
+        runs.event(guildId, runId, actor.userId, action, "reviewer", { findingId, ...(reason.trim() ? { reason: reason.trim() } : {}) });
         if (requestId) runs.ack(guildId, action, runs.load(guildId, runId), actor.userId, requestId, {}, { findingId, expectedVersion, reason });
         return runs.reviewerView(runs.load(guildId, runId));
       });
@@ -375,6 +375,7 @@ export function createCargoReview(
         }
         runs.requireVersion(row, expectedVersion);
         if (runs.placement(row) !== "review") throw new AppError("NOT_PAYABLE", "That voyage cannot be paid.", 409);
+        if (openRequest(sqlite, guildId, runId)) throw new AppError("NOT_PAYABLE", "That voyage cannot be paid.", 409);
         if (runs.quoteHash(row) !== quoteHash) throw new AppError("STALE", "This voyage changed. Reload and try again.", 409, { version: row.version });
         const latest = runs.eligibleCalculator(guildId, runId);
         if (!validated || !latest || latest.id !== validated.id || latest.sourceHash !== validated.sourceHash) {
