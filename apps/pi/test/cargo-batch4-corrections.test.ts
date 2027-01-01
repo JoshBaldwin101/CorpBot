@@ -100,7 +100,7 @@ describe("batch 4 corrections", () => {
     ).toBe(true);
   });
 
-  it("lets a reviewer except a missing-photo finding with a reason", async () => {
+  it("lets a reviewer except a missing-photo finding without a written reason", async () => {
     const harness = await setup();
     const runId = await start(harness);
     let run = await submitCoal(harness, runId);
@@ -108,18 +108,16 @@ describe("batch 4 corrections", () => {
     harness.app.sqlite.prepare("UPDATE cargo_evidence SET removed = 1 WHERE run_id = ? AND category = 'arrival'").run(runId);
     run = harness.app.services.cargo.runs.refreshDerived(GUILD_A, runId);
     const finding = (harness.app.services.cargo.runs.reviewerView(run).findings as { id: string; ruleId: string }[]).find((item) => item.ruleId === "missing_photo")!;
-    const missing = await harness.call("reviewer", "POST", `/v1/guilds/${GUILD_A}/cargo/runs/${runId}/findings/${finding.id}/except`, {
+    const allowed = await harness.call("reviewer", "POST", `/v1/guilds/${GUILD_A}/cargo/runs/${runId}/findings/${finding.id}/except`, {
       requestId: crypto.randomUUID(),
       expectedVersion: run.version,
       reason: "",
     });
-    expect(missing.status).toBe(422);
-    const allowed = await harness.call("reviewer", "POST", `/v1/guilds/${GUILD_A}/cargo/runs/${runId}/findings/${finding.id}/except`, {
-      requestId: crypto.randomUUID(),
-      expectedVersion: run.version,
-      reason: "Arrival was streamed",
-    });
     expect(allowed.status).toBe(200);
+    expect(harness.app.sqlite.prepare("SELECT status, reason FROM cargo_findings WHERE id = ?").get(finding.id)).toEqual({
+      status: "excepted",
+      reason: null,
+    });
   });
 
   it("keeps a dismissed missing-photo finding dismissed while the same categories stay missing", async () => {

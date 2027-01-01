@@ -70,7 +70,7 @@ export function resolveFinding(
   if (!allowedFindingAction(row.class, input.action)) {
     throw new AppError("INVALID", "That action is not available for this finding.", 422);
   }
-  if (!input.reason.trim()) throw new AppError("INVALID", "A reason is required.", 422);
+  const reason = input.reason.trim() || null;
   let status: FindingStatus = row.status;
   if (input.action === "reopen") {
     if (row.status !== "confirmed" && row.status !== "excepted" && row.status !== "dismissed") {
@@ -89,7 +89,7 @@ export function resolveFinding(
   }
   sqlite
     .prepare("UPDATE cargo_findings SET status = ?, resolver_user_id = ?, reason = ?, values_hash = COALESCE(?, values_hash), updated_at = ? WHERE guild_id = ? AND id = ?")
-    .run(status, input.actorUserId, input.reason.trim(), input.action === "dismiss" ? (input.valuesHash ?? null) : null, nowIso(), input.guildId, input.findingId);
+    .run(status, input.actorUserId, reason, input.action === "dismiss" ? (input.valuesHash ?? null) : null, nowIso(), input.guildId, input.findingId);
   return sqlite.prepare("SELECT * FROM cargo_findings WHERE guild_id = ? AND id = ?").get(input.guildId, input.findingId) as FindingRow;
 }
 

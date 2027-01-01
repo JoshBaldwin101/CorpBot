@@ -40,6 +40,9 @@ export type FindingStatus = (typeof FINDING_STATUSES)[number];
 export const CARGO_QUEUES = ["none", "waiting", "flagged", "review", "live"] as const;
 export type CargoQueue = (typeof CARGO_QUEUES)[number];
 
+export const REVIEWER_QUEUE_SCOPES = ["review", "flagged", "live", "waiting", "history"] as const;
+export type ReviewerQueueScope = (typeof REVIEWER_QUEUE_SCOPES)[number];
+
 export const EVIDENCE_CATEGORIES = [
   "before_loading",
   "during_loading",
@@ -83,6 +86,7 @@ export const cargoRulesetIdSchema = z.string().regex(/^rs[0-9a-f]{24}$/);
 export const cargoRequestIdSchema = z.string().trim().min(8).max(80);
 
 export const cargoQueueSchema = z.enum(CARGO_QUEUES);
+export const reviewerQueueScopeSchema = z.enum(REVIEWER_QUEUE_SCOPES);
 export const cargoRunStateSchema = z.enum(CARGO_RUN_STATES);
 export const cargoOutcomeSchema = z.enum(CARGO_OUTCOMES);
 export const departureStatusSchema = z.enum(DEPARTURE_STATUSES);
@@ -539,6 +543,16 @@ export type QueueInput = {
   openOrBlockingConfirmedFinding: boolean;
 };
 
+/**
+ * Deterministic reviewer placement. Each voyage occupies exactly one queue.
+ * Precedence:
+ * 1. History (`none`) — paid, denied, cancelled, loss-recorded, reversed
+ * 2. Awaiting evidence (`waiting`) — player has not yet replied to an open request
+ * 3. Flagged — submitted voyages that hold payment, plus unfinished overdue or finding holds
+ * 4. Pending review (`review`) — remaining submitted voyages
+ * 5. Underway (`live`) — remaining active, paused, and finishing voyages
+ * An answered evidence request is not `openEvidenceRequest`; the voyage returns to 3–5.
+ */
 export function queueOf(voyage: QueueInput): CargoQueue {
   if (isClosedState(voyage.state)) return "none";
   if (voyage.openEvidenceRequest) return "waiting";
@@ -546,6 +560,19 @@ export function queueOf(voyage: QueueInput): CargoQueue {
   if (voyage.state === "submitted") return "review";
   if (voyage.overdue || voyage.openOrBlockingConfirmedFinding) return "flagged";
   return "live";
+}
+
+export function reviewerScopeOf(queue: CargoQueue): ReviewerQueueScope {
+  return queue === "none" ? "history" : queue;
+}
+
+export function isReviewerQueueScope(value: string | null | undefined): value is ReviewerQueueScope {
+  return Boolean(value && (REVIEWER_QUEUE_SCOPES as readonly string[]).includes(value));
+}
+
+export function normalizeReviewerScope(value: string | null | undefined): ReviewerQueueScope | null {
+  if (value === "underway") return "live";
+  return isReviewerQueueScope(value) ? value : null;
 }
 
 export function requiredPhotoCategories(types: readonly CargoType[], customCar = false): EvidenceCategory[] {
@@ -692,6 +719,9 @@ export const cargoMeSchema = z.object({
   accessOn: z.boolean(),
   reviewCount: z.number().int().nonnegative(),
   flaggedCount: z.number().int().nonnegative(),
+  waitingCount: z.number().int().nonnegative().default(0),
+  liveCount: z.number().int().nonnegative().default(0),
+  historyCount: z.number().int().nonnegative().default(0),
   consent: z.object({
     accepted: z.boolean(),
     noticeVersion: z.string(),
@@ -788,6 +818,10 @@ export const cargoPlayerRunSchema = z.object({
       id: cargoEvidenceRequestIdSchema,
       status: z.enum(["open", "answered"]),
       question: z.string(),
+      createdAt: z.string().optional(),
+      createdBy: z.string().optional(),
+      createdByName: z.string().optional(),
+      photoIds: z.array(z.string()).optional(),
     })
     .nullable(),
   propulsion: propulsionSchema.optional(),
@@ -821,12 +855,28 @@ export const cargoReviewerRunSchema = cargoPlayerRunSchema.extend({
   ownerName: z.string(),
   findings: z.array(cargoFindingSchema),
   attendanceSummary: z.string().nullable(),
+  attendanceVerified: z.boolean().optional(),
+  attendanceVerificationRequired: z.boolean().optional(),
+  overdue: z.boolean().optional(),
   quoteHash: z.string().nullable(),
   payout: z.number().int().nullable(),
   breakdown: z.record(z.string()).nullable(),
   distanceBonusRemoved: z.boolean().optional(),
   payoutTxId: z.string().nullable().optional(),
-  notes: z.array(z.object({ id: z.string(), body: z.string() })).optional(),
+  decisionActorUserId: z.string().nullable().optional(),
+  decisionActorName: z.string().nullable().optional(),
+  decisionAt: z.string().nullable().optional(),
+  notes: z
+    .array(
+      z.object({
+        id: z.string(),
+        body: z.string(),
+        createdAt: z.string().optional(),
+        authorUserId: z.string().optional(),
+        kind: z.string().optional(),
+      }),
+    )
+    .optional(),
   attendanceVerifiedHow: z.string().nullable().optional(),
   readings: z
     .array(
@@ -836,6 +886,7 @@ export const cargoReviewerRunSchema = cargoPlayerRunSchema.extend({
         source: z.string(),
         actorUserId: z.string().nullable(),
         createdAt: z.string(),
+        evidenceId: z.string().nullable().optional(),
       }),
     )
     .optional(),
@@ -859,7 +910,38 @@ export const cargoReviewerRunSchema = cargoPlayerRunSchema.extend({
       }),
     )
     .optional(),
+  limits: z
+    .object({
+      minDistanceMetres: z.number().int().nonnegative(),
+      maxSpeedHundredths: z.number().int().nonnegative(),
+    })
+    .optional(),
 });
+
+export const cargoReviewerQueueItemSchema = z.object({
+  id: cargoRunIdSchema,
+  number: z.number().int().positive(),
+  state: cargoRunStateSchema,
+  outcome: cargoOutcomeSchema.nullable(),
+  ownerName: z.string(),
+  vesselName: z.string(),
+  fromPort: z.string(),
+  toPort: z.string(),
+  startedAt: z.string(),
+  endedAt: z.string().nullable(),
+  submittedAt: z.string().nullable(),
+  closedAt: z.string().nullable(),
+  lines: z.array(cargoLineSchema),
+  estimate: z.number().int().nullable(),
+  payout: z.number().int().nullable(),
+  queue: cargoQueueSchema,
+  overdue: z.boolean(),
+  evidenceReceived: z.boolean(),
+  openRequestStatus: z.enum(["open", "answered"]).nullable(),
+  issueCount: z.number().int().nonnegative(),
+  issueLabel: z.string().nullable(),
+});
+export type CargoReviewerQueueItem = z.infer<typeof cargoReviewerQueueItemSchema>;
 
 export const cargoAckSchema = z.object({
   runId: cargoRunIdSchema,

@@ -201,14 +201,24 @@ export function registerCargoRoutes(app: FastifyInstance, deps: CargoRouteDeps):
     const guildId = deps.guildParam(request.params);
     const who = await actor(session, guildId, false);
     requireAvailable(who);
-    const scope = ((request.query as { scope?: string }).scope ?? "mine").trim();
+    const query = request.query as { scope?: string; limit?: string; offset?: string; q?: string; status?: string; month?: string; timeZone?: string };
+    const scope = (query.scope ?? "mine").trim();
     if (scope === "history") {
       requireAvailable(who);
       if (!who.capabilities.reviewer && !who.capabilities.owner && !who.capabilities.administrator) {
         throw new AppError("FORBIDDEN", "A cargo reviewer has to do that.", 403);
       }
     } else if (scope !== "mine") requireReviewer(who);
-    return { runs: deps.services.cargo.runs.list(guildId, who, scope) };
+    const limit = query.limit ? Number(query.limit) : undefined;
+    const offset = query.offset ? Number(query.offset) : undefined;
+    return deps.services.cargo.runs.listPage(guildId, who, scope, {
+      limit: Number.isFinite(limit) ? limit : undefined,
+      offset: Number.isFinite(offset) ? offset : undefined,
+      q: query.q,
+      status: query.status,
+      month: query.month,
+      timeZone: query.timeZone,
+    });
   });
 
   app.get("/v1/guilds/:guildId/cargo/runs/:runId", async (request) => {
@@ -454,15 +464,19 @@ export function registerCargoRoutes(app: FastifyInstance, deps: CargoRouteDeps):
       const who = await actor(session, guildId, true);
       const findingId = (request.params as { findingId?: string }).findingId ?? "";
       if (!cargoFindingIdSchema.safeParse(findingId).success) throw new AppError("NOT_FOUND", "That finding is not in this server.", 404);
-      const body = deps.parseBody(z.object({ requestId: cargoRequestIdSchema, expectedVersion: z.number().int().positive(), reason: z.string() }), request.body);
+      const body = deps.parseBody(
+        z.object({ requestId: cargoRequestIdSchema, expectedVersion: z.number().int().positive(), reason: z.string().max(300).optional() }),
+        request.body,
+      );
+      const reason = body.reason ?? "";
       const replayed = deps.services.cargo.runs.replay(guildId, action, runParam(request.params), who.userId, body.requestId, {
         findingId,
         expectedVersion: body.expectedVersion,
-        reason: body.reason,
+        reason,
       });
       if (replayed) return replayed;
       requireReviewer(who);
-      return deps.services.cargo.review.resolveFinding(guildId, runParam(request.params), findingId, who, body.expectedVersion, action, body.reason, body.requestId);
+      return deps.services.cargo.review.resolveFinding(guildId, runParam(request.params), findingId, who, body.expectedVersion, action, reason, body.requestId);
     });
   }
 

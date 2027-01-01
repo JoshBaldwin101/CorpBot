@@ -9,11 +9,15 @@ import {
   holdsPayment,
   hasCargoReviewerAccess,
   isClosedState,
+  isFullLossOutcome,
   isOverdue,
   jsonSafe,
+  lossOutcomeLabel,
   moreThan30DaysAtSea,
   olderThanCalendarMonth,
   queueOf,
+  resolveCargoTimeZone,
+  voyageHistoryMonth,
   type CargoCapability,
   type CargoLineInput,
   type CargoOutcome,
@@ -102,6 +106,15 @@ export type Actor = {
   username: string;
   globalName?: string | null;
   capabilities: CargoCapability | "unavailable" | "absent";
+};
+
+export type CargoListOptions = {
+  limit?: number;
+  offset?: number;
+  q?: string;
+  status?: string;
+  month?: string;
+  timeZone?: string;
 };
 
 function parseJson<T>(raw: string, fallback: T): T {
@@ -298,14 +311,22 @@ export function createCargoRuns(
   function readingRows(guildId: string, runId: string) {
     return (
       sqlite
-        .prepare("SELECT field, value, source, actor_user_id, created_at FROM cargo_readings WHERE guild_id = ? AND run_id = ? ORDER BY created_at")
-        .all(guildId, runId) as { field: string; value: string | null; source: string; actor_user_id: string | null; created_at: string }[]
+        .prepare("SELECT field, value, source, actor_user_id, created_at, evidence_id FROM cargo_readings WHERE guild_id = ? AND run_id = ? ORDER BY created_at")
+        .all(guildId, runId) as {
+        field: string;
+        value: string | null;
+        source: string;
+        actor_user_id: string | null;
+        created_at: string;
+        evidence_id: string | null;
+      }[]
     ).map((reading) => ({
       field: reading.field,
       value: reading.value,
       source: reading.source,
       actorUserId: reading.actor_user_id,
       createdAt: reading.created_at,
+      evidenceId: reading.evidence_id,
     }));
   }
 
@@ -457,6 +478,11 @@ export function createCargoRuns(
     return listFindings(sqlite, guildId, runId).map((row) => ({ ruleId: row.rule_id, class: row.class, status: row.status }));
   }
 
+  function attendanceHold(row: RunRow): { verificationRequired: boolean } {
+    const live = attendance.intervals(row.guild_id, row.id);
+    return live.length > 0 ? attendance.summary(row.guild_id, row.id, now()) : storedAttendance(row);
+  }
+
   function holding(row: RunRow): boolean {
     const rules = settings.ruleset(row.guild_id, row.ruleset_id);
     const voyageLines = lines(row.guild_id, row.id);
@@ -467,8 +493,7 @@ export function createCargoRuns(
       payoutAmount: row.payout,
       limits: rules.limits,
     });
-    const live = attendance.intervals(row.guild_id, row.id);
-    const attendanceSummary = live.length > 0 ? attendance.summary(row.guild_id, row.id, now()) : storedAttendance(row);
+    const attendanceSummary = attendanceHold(row);
     return holdsPayment({
       findings: findingsView(row.guild_id, row.id),
       failedCheck: row.state === "submitted" && row.outcome === "delivered" && failed.length > 0,
@@ -476,6 +501,45 @@ export function createCargoRuns(
       attendanceVerificationRequired: attendanceSummary.verificationRequired,
       attendanceVerified: Boolean(row.attendance_verified_at),
     });
+  }
+
+  function reviewerDecisionMeta(row: RunRow): {
+    decisionReason: string | null;
+    decisionActorUserId: string | null;
+    decisionActorName: string | null;
+    decisionAt: string | null;
+  } {
+    const actions =
+      row.state === "paid"
+        ? ["approve"]
+        : row.state === "denied"
+          ? ["deny"]
+          : row.state === "loss_recorded"
+            ? ["record-loss"]
+            : row.state === "cancelled"
+              ? ["close", "cancel"]
+              : row.state === "reversed"
+                ? ["reverse"]
+                : [];
+    if (actions.length === 0) {
+      return { decisionReason: null, decisionActorUserId: null, decisionActorName: null, decisionAt: null };
+    }
+    const placeholders = actions.map(() => "?").join(", ");
+    const event = sqlite
+      .prepare(
+        `SELECT actor_user_id, details_json, created_at FROM cargo_events
+         WHERE guild_id = ? AND run_id = ? AND action IN (${placeholders})
+         ORDER BY created_at DESC LIMIT 1`,
+      )
+      .get(row.guild_id, row.id, ...actions) as { actor_user_id: string | null; details_json: string; created_at: string } | undefined;
+    const details = event ? parseJson<{ reason?: string }>(event.details_json, {}) : {};
+    const actorUserId = event?.actor_user_id ?? null;
+    return {
+      decisionReason: details.reason?.trim() || null,
+      decisionActorUserId: actorUserId,
+      decisionActorName: actorUserId ? displayUser(sqlite, actorUserId, { guildId: row.guild_id }) : null,
+      decisionAt: event?.created_at ?? row.closed_at,
+    };
   }
 
   function placement(row: RunRow) {
@@ -487,6 +551,68 @@ export function createCargoRuns(
       overdue: isOverdue(row.started_at, now(), Boolean(row.submitted_at)),
       openOrBlockingConfirmedFinding: findings.some((finding) => finding.status === "open" || (finding.status === "confirmed" && finding.class === "blocking")),
     });
+  }
+
+  function queueIssue(row: RunRow, findings: ReturnType<typeof listFindings>, requestStatus: "open" | "answered" | null, overdue: boolean) {
+    const outstanding = findings.filter((finding) => finding.status === "open" || (finding.status === "confirmed" && finding.class === "blocking"));
+    const first = outstanding[0];
+    const firstLabel = first ? (CARGO_RULE_BY_ID.get(first.rule_id)?.label ?? first.rule_id.replaceAll("_", " ")) : null;
+    const confirmed = outstanding.some((finding) => finding.status === "confirmed" && finding.class === "blocking");
+    if (isClosedState(row.state)) {
+      if (row.state === "paid") return { issueCount: 0, issueLabel: null as string | null };
+      if (row.state === "denied") return { issueCount: 0, issueLabel: "Denied" };
+      if (row.state === "cancelled") return { issueCount: 0, issueLabel: "Cancelled" };
+      if (row.state === "reversed") return { issueCount: 0, issueLabel: "Reversed" };
+      if (row.state === "loss_recorded") return { issueCount: 0, issueLabel: lossOutcomeLabel(row.outcome) };
+    }
+    if (requestStatus === "open") return { issueCount: outstanding.length, issueLabel: "Waiting for player" };
+    if (row.state === "submitted" && isFullLossOutcome(row.outcome)) {
+      return { issueCount: Math.max(outstanding.length, 1), issueLabel: lossOutcomeLabel(row.outcome) };
+    }
+    if (row.state === "submitted" && row.outcome === "cancel_request") {
+      return { issueCount: Math.max(outstanding.length, 1), issueLabel: "Cancellation requested" };
+    }
+    if (overdue && !row.submitted_at) return { issueCount: Math.max(outstanding.length, 1), issueLabel: "Overdue" };
+    if (outstanding.length === 1 && firstLabel) {
+      return { issueCount: 1, issueLabel: confirmed ? `Confirmed violation · ${firstLabel}` : firstLabel };
+    }
+    if (outstanding.length > 1) {
+      return { issueCount: outstanding.length, issueLabel: `${outstanding.length} issues · ${firstLabel ?? "Needs review"}` };
+    }
+    if (requestStatus === "answered") return { issueCount: 0, issueLabel: "Evidence received" };
+    return { issueCount: 0, issueLabel: null as string | null };
+  }
+
+  function reviewerQueueView(row: RunRow) {
+    const request = openRequest(sqlite, row.guild_id, row.id);
+    const requestStatus = request ? (request.status === "answered" ? "answered" : "open") : null;
+    const findings = listFindings(sqlite, row.guild_id, row.id);
+    const overdue = isOverdue(row.started_at, now(), Boolean(row.submitted_at));
+    const issue = queueIssue(row, findings, requestStatus, overdue);
+    const voyageLines = lines(row.guild_id, row.id);
+    return {
+      id: row.id,
+      number: row.number,
+      state: row.state,
+      outcome: row.outcome,
+      ownerName: displayUser(sqlite, row.owner_user_id, { guildId: row.guild_id }),
+      vesselName: snapshot(row).name,
+      fromPort: row.from_port_name,
+      toPort: row.to_port_name,
+      startedAt: row.started_at,
+      endedAt: row.ended_at,
+      submittedAt: row.submitted_at,
+      closedAt: row.closed_at,
+      lines: voyageLines,
+      estimate: row.payout,
+      payout: row.payout,
+      queue: placement(row),
+      overdue,
+      evidenceReceived: requestStatus === "answered",
+      openRequestStatus: requestStatus,
+      issueCount: issue.issueCount,
+      issueLabel: requestStatus === "answered" && issue.issueLabel !== "Evidence received" ? `Evidence received · ${issue.issueLabel}` : issue.issueLabel,
+    };
   }
 
   function unfinishedCount(guildId: string, userId: string): number {
@@ -626,6 +752,8 @@ export function createCargoRuns(
       })),
       attendanceSummary: attendanceSummaryText(row),
       attendanceVerified: Boolean(row.attendance_verified_at),
+      attendanceVerificationRequired: attendanceHold(row).verificationRequired,
+      overdue: isOverdue(row.started_at, now(), Boolean(row.submitted_at)),
       attendanceVerifiedHow:
         [...attendance.notes(row.guild_id, row.id)].reverse().find((note) => note.kind === "verification")?.body ?? null,
       notes: attendance.notes(row.guild_id, row.id).map((note) => ({
@@ -644,6 +772,32 @@ export function createCargoRuns(
       distanceBonusRemoved: row.distance_bonus_removed === 1,
       payoutTxId: row.payout_tx_id,
       queue: placement(row),
+      limits: settings.ruleset(row.guild_id, row.ruleset_id).limits,
+      openRequest: reviewerOpenRequest(row),
+      ...reviewerDecisionMeta(row),
+    };
+  }
+
+  function reviewerOpenRequest(row: RunRow) {
+    const request = openRequest(sqlite, row.guild_id, row.id);
+    if (!request) return null;
+    const question =
+      (sqlite.prepare("SELECT body FROM cargo_evidence_request_messages WHERE guild_id = ? AND request_id = ? ORDER BY created_at DESC LIMIT 1").get(row.guild_id, request.id) as
+        | { body: string }
+        | undefined)?.body ?? "";
+    const photoIds = (
+      sqlite
+        .prepare("SELECT id FROM cargo_evidence WHERE guild_id = ? AND run_id = ? AND evidence_request_id = ? AND removed = 0 ORDER BY created_at, id")
+        .all(row.guild_id, row.id, request.id) as { id: string }[]
+    ).map((item) => item.id);
+    return {
+      id: request.id,
+      status: request.status === "answered" ? "answered" : "open",
+      question,
+      createdAt: request.created_at,
+      createdBy: request.created_by,
+      createdByName: displayUser(sqlite, request.created_by, { guildId: row.guild_id }),
+      photoIds,
     };
   }
 
@@ -710,6 +864,150 @@ export function createCargoRuns(
     return load(row.guild_id, row.id);
   }
 
+  const closedStateSql = "'paid', 'denied', 'loss_recorded', 'cancelled', 'reversed'";
+
+  function ownerNameCache(guildId: string) {
+    const names = new Map<string, string>();
+    return (userId: string) => {
+      const cached = names.get(userId);
+      if (cached !== undefined) return cached;
+      const name = displayUser(sqlite, userId, { guildId });
+      names.set(userId, name);
+      return name;
+    };
+  }
+
+  function historyZone(timeZone: string | undefined): string {
+    try {
+      return resolveCargoTimeZone(timeZone);
+    } catch {
+      return "UTC";
+    }
+  }
+
+  function matchesHistoryFilters(row: RunRow, options: CargoListOptions, ownerName: (userId: string) => string): boolean {
+    if (!isClosedState(row.state)) return false;
+    if (options.status && row.state !== options.status) return false;
+    if (options.month && voyageHistoryMonth({ closedAt: row.closed_at, submittedAt: row.submitted_at, startedAt: row.started_at }, historyZone(options.timeZone)) !== options.month) {
+      return false;
+    }
+    if (options.q?.trim()) {
+      const haystack = `${row.number} ${snapshot(row).name} ${row.from_port_name} ${row.to_port_name} ${ownerName(row.owner_user_id)} ${row.state}`.toLowerCase();
+      if (!haystack.includes(options.q.trim().toLowerCase())) return false;
+    }
+    return true;
+  }
+
+  function closedHistoryRows(guildId: string, options: CargoListOptions): RunRow[] {
+    if (options.status && isClosedState(options.status as RunRow["state"])) {
+      return sqlite.prepare("SELECT * FROM cargo_runs WHERE guild_id = ? AND state = ? ORDER BY started_at DESC").all(guildId, options.status) as RunRow[];
+    }
+    if (options.status) return [];
+    return sqlite
+      .prepare(`SELECT * FROM cargo_runs WHERE guild_id = ? AND state IN (${closedStateSql}) ORDER BY started_at DESC`)
+      .all(guildId) as RunRow[];
+  }
+
+  function openQueueRows(guildId: string, actor: Actor): RunRow[] {
+    return sqlite
+      .prepare(`SELECT * FROM cargo_runs WHERE guild_id = ? AND owner_user_id != ? AND state NOT IN (${closedStateSql}) ORDER BY started_at DESC`)
+      .all(guildId, actor.userId) as RunRow[];
+  }
+
+  function historyView(row: RunRow, actor: Actor, reviewer: boolean) {
+    if (row.owner_user_id === actor.userId && !reviewer) return playerView(row);
+    if (actor.capabilities !== "unavailable" && actor.capabilities !== "absent" && !reviewer) return adminClosedView(row);
+    if (row.owner_user_id === actor.userId) return reviewer ? reviewerQueueView(row) : playerView(row);
+    return reviewerQueueView(row);
+  }
+
+  function counts(guildId: string, actor: Actor) {
+    const history = (
+      sqlite.prepare(`SELECT COUNT(*) AS n FROM cargo_runs WHERE guild_id = ? AND state IN (${closedStateSql})`).get(guildId) as { n: number }
+    ).n;
+    let review = 0;
+    let flagged = 0;
+    let waiting = 0;
+    let live = 0;
+    for (const row of openQueueRows(guildId, actor)) {
+      const queue = placement(row);
+      if (queue === "review") review += 1;
+      if (queue === "flagged") flagged += 1;
+      if (queue === "waiting") waiting += 1;
+      if (queue === "live") live += 1;
+    }
+    return { review, flagged, waiting, live, history };
+  }
+
+  function listPage(guildId: string, actor: Actor, scope: string, options: CargoListOptions = {}) {
+    const resolvedScope = scope === "underway" ? "live" : scope;
+    const reviewer = actor.capabilities !== "unavailable" && actor.capabilities !== "absent" && hasCargoReviewerAccess(actor.capabilities);
+    const offset = Math.max(0, options.offset ?? 0);
+    const requestedLimit = options.limit && options.limit > 0 ? Math.min(options.limit, 100) : undefined;
+    if (resolvedScope === "mine") {
+      const rows = sqlite
+        .prepare("SELECT * FROM cargo_runs WHERE guild_id = ? AND owner_user_id = ? ORDER BY started_at DESC")
+        .all(guildId, actor.userId) as RunRow[];
+      const limit = requestedLimit ?? rows.length;
+      return {
+        runs: rows.slice(offset, offset + limit).map((row) => playerView(row)),
+        total: rows.length,
+        counts: reviewer ? counts(guildId, actor) : { review: 0, flagged: 0, waiting: 0, live: 0, history: 0 },
+      };
+    }
+    if (resolvedScope === "history") {
+      const ownerName = ownerNameCache(guildId);
+      const needsScan = Boolean(options.month || options.q?.trim());
+      if (!needsScan) {
+        const status = options.status && isClosedState(options.status as RunRow["state"]) ? options.status : null;
+        if (options.status && !status) {
+          return {
+            runs: [],
+            total: 0,
+            paidTotal: 0,
+            counts: reviewer ? counts(guildId, actor) : { review: 0, flagged: 0, waiting: 0, live: 0, history: 0 },
+          };
+        }
+        const where = status ? "guild_id = ? AND state = ?" : `guild_id = ? AND state IN (${closedStateSql})`;
+        const params = status ? [guildId, status] : [guildId];
+        const total = (sqlite.prepare(`SELECT COUNT(*) AS n FROM cargo_runs WHERE ${where}`).get(...params) as { n: number }).n;
+        const paidTotal = (
+          sqlite
+            .prepare(`SELECT COALESCE(SUM(payout), 0) AS n FROM cargo_runs WHERE ${where} AND state = 'paid'`)
+            .get(...params) as { n: number }
+        ).n;
+        const limit = requestedLimit ?? total;
+        const page = sqlite
+          .prepare(`SELECT * FROM cargo_runs WHERE ${where} ORDER BY started_at DESC LIMIT ? OFFSET ?`)
+          .all(...params, limit, offset) as RunRow[];
+        return {
+          runs: page.map((row) => historyView(row, actor, reviewer)),
+          total,
+          paidTotal,
+          counts: reviewer ? counts(guildId, actor) : { review: 0, flagged: 0, waiting: 0, live: 0, history: 0 },
+        };
+      }
+      const visible = closedHistoryRows(guildId, options).filter((row) => matchesHistoryFilters(row, options, ownerName));
+      const total = visible.length;
+      const paidTotal = visible.filter((row) => row.state === "paid").reduce((sum, row) => sum + (row.payout ?? 0), 0);
+      const limit = requestedLimit ?? visible.length;
+      return {
+        runs: visible.slice(offset, offset + limit).map((row) => historyView(row, actor, reviewer)),
+        total,
+        paidTotal,
+        counts: reviewer ? counts(guildId, actor) : { review: 0, flagged: 0, waiting: 0, live: 0, history: 0 },
+      };
+    }
+    const visible = openQueueRows(guildId, actor).filter((row) => placement(row) === resolvedScope);
+    const total = visible.length;
+    const limit = requestedLimit ?? visible.length;
+    return {
+      runs: visible.slice(offset, offset + limit).map((row) => reviewerQueueView(row)),
+      total,
+      counts: reviewer ? counts(guildId, actor) : { review: 0, flagged: 0, waiting: 0, live: 0, history: 0 },
+    };
+  }
+
   return {
     load,
     lines,
@@ -718,6 +1016,7 @@ export function createCargoRuns(
     quoteHash,
     playerView,
     reviewerView,
+    reviewerQueueView,
     refreshDerived,
     replay,
     ack,
@@ -1272,25 +1571,22 @@ export function createCargoRuns(
         return playerView(load(guildId, runId));
       });
     },
-    list(guildId: string, actor: Actor, scope: string) {
-      const rows = sqlite.prepare("SELECT * FROM cargo_runs WHERE guild_id = ? ORDER BY started_at DESC").all(guildId) as RunRow[];
-      const visible = rows.filter((row) => {
-        if (scope === "mine") return row.owner_user_id === actor.userId;
-        if (scope === "history") return isClosedState(row.state);
-        if (row.owner_user_id === actor.userId) return false;
-        const queue = placement(row);
-        if (scope === "review") return queue === "review";
-        if (scope === "flagged") return queue === "flagged";
-        if (scope === "waiting") return queue === "waiting";
-        if (scope === "live") return queue === "live";
-        return false;
-      });
-      return visible.map((row) => {
-        if (scope === "mine" || row.owner_user_id === actor.userId) return playerView(row);
-        if (scope === "history" && actor.capabilities !== "unavailable" && actor.capabilities !== "absent" && !hasCargoReviewerAccess(actor.capabilities)) return adminClosedView(row);
-        return reviewerView(row);
-      });
+    list(guildId: string, actor: Actor, scope: string, options: CargoListOptions = {}) {
+      if (scope === "mine") return listPage(guildId, actor, scope, options).runs as Array<ReturnType<typeof playerView>>;
+      const resolvedScope = scope === "underway" ? "live" : scope;
+      const reviewer = actor.capabilities !== "unavailable" && actor.capabilities !== "absent" && hasCargoReviewerAccess(actor.capabilities);
+      if (resolvedScope === "history") {
+        return closedHistoryRows(guildId, options).map((row) => {
+          if (row.owner_user_id === actor.userId) return playerView(row);
+          if (!reviewer) return adminClosedView(row);
+          return reviewerView(row);
+        });
+      }
+      return openQueueRows(guildId, actor)
+        .filter((row) => placement(row) === resolvedScope)
+        .map((row) => reviewerView(row));
     },
+    listPage,
     getForViewer(guildId: string, runId: string, actor: Actor, reviewer: boolean) {
       const row = load(guildId, runId);
       if (row.owner_user_id === actor.userId) return { view: "player" as const, run: playerView(row) };
@@ -1301,18 +1597,7 @@ export function createCargoRuns(
       if (admin && isClosedState(row.state)) return { view: "admin" as const, run: adminClosedView(row) };
       throw new AppError("FORBIDDEN", "A cargo reviewer has to do that.", 403);
     },
-    counts(guildId: string, actor: Actor) {
-      const rows = sqlite.prepare("SELECT * FROM cargo_runs WHERE guild_id = ?").all(guildId) as RunRow[];
-      let review = 0;
-      let flagged = 0;
-      for (const row of rows) {
-        if (row.owner_user_id === actor.userId) continue;
-        const queue = placement(row);
-        if (queue === "review") review += 1;
-        if (queue === "flagged") flagged += 1;
-      }
-      return { review, flagged };
-    },
+    counts,
     activeInGuild(guildId: string): RunRow[] {
       return sqlite.prepare("SELECT * FROM cargo_runs WHERE guild_id = ? AND state = 'active'").all(guildId) as RunRow[];
     },

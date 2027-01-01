@@ -21,6 +21,8 @@ import {
   moreThan30DaysAtSea,
   olderThanCalendarMonth,
   queueOf,
+  reviewerScopeOf,
+  normalizeReviewerScope,
   evidenceCategoryProgress,
   optionalPhotoCategories,
   requiredPhotoCategories,
@@ -208,12 +210,38 @@ describe("departure, queues and findings", () => {
       openOrBlockingConfirmedFinding: false,
     };
     expect(queueOf({ ...base, state: "paid" })).toBe("none");
+    expect(queueOf({ ...base, state: "denied" })).toBe("none");
+    expect(queueOf({ ...base, state: "cancelled" })).toBe("none");
+    expect(queueOf({ ...base, state: "loss_recorded" })).toBe("none");
+    expect(queueOf({ ...base, state: "reversed" })).toBe("none");
+    expect(reviewerScopeOf(queueOf({ ...base, state: "paid" }))).toBe("history");
     expect(queueOf({ ...base, openEvidenceRequest: true, holding: true })).toBe("waiting");
+    expect(queueOf({ ...base, openEvidenceRequest: true, overdue: true, state: "active" })).toBe("waiting");
     expect(queueOf({ ...base, holding: true })).toBe("flagged");
     expect(queueOf(base)).toBe("review");
     expect(queueOf({ ...base, state: "active", overdue: true })).toBe("flagged");
+    expect(queueOf({ ...base, state: "paused", overdue: true })).toBe("flagged");
+    expect(queueOf({ ...base, state: "ended", overdue: true })).toBe("flagged");
     expect(queueOf({ ...base, state: "active", openOrBlockingConfirmedFinding: true })).toBe("flagged");
     expect(queueOf({ ...base, state: "active" })).toBe("live");
+    expect(queueOf({ ...base, state: "paused" })).toBe("live");
+    expect(queueOf({ ...base, state: "ended" })).toBe("live");
+    expect(normalizeReviewerScope("underway")).toBe("live");
+    expect(normalizeReviewerScope("review")).toBe("review");
+  });
+
+  it("returns an answered evidence request to the remaining actionable queue", () => {
+    const submitted: QueueInput = {
+      state: "submitted",
+      openEvidenceRequest: false,
+      holding: false,
+      overdue: false,
+      openOrBlockingConfirmedFinding: false,
+    };
+    expect(queueOf({ ...submitted, openEvidenceRequest: true })).toBe("waiting");
+    expect(queueOf(submitted)).toBe("review");
+    expect(queueOf({ ...submitted, holding: true, openOrBlockingConfirmedFinding: true })).toBe("flagged");
+    expect(queueOf({ ...submitted, state: "active", overdue: true })).toBe("flagged");
   });
 
   it("keeps confirmed component mods out of Review and refuses discretionary confirmation", () => {

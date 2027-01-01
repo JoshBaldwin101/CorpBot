@@ -634,7 +634,7 @@ describe("batch 4 reviewer workflows", () => {
     expect(walletBalance(harness.app.sqlite, GUILD_A, USER_B)).toBe(0);
   });
 
-  it("requires a reason for a discretionary exception and keeps reviewer notes off the player view", async () => {
+  it("allows a discretionary exception without a written reason and keeps reviewer notes off the player view", async () => {
     const harness = await setup();
     const runId = await start(harness);
     let run = await payable(harness, runId);
@@ -645,13 +645,18 @@ describe("batch 4 reviewer workflows", () => {
       note: "Long way",
     });
     run = harness.app.services.cargo.runs.load(GUILD_A, runId);
-    const finding = (harness.app.services.cargo.runs.reviewerView(run).findings as { id: string }[])[0]!;
-    const missing = await harness.call("reviewer", "POST", `/v1/guilds/${GUILD_A}/cargo/runs/${runId}/findings/${finding.id}/except`, {
+    const finding = (harness.app.services.cargo.runs.reviewerView(run).findings as { id: string; ruleId: string }[]).find((item) => item.ruleId === "detour")!;
+    const allowed = await harness.call("reviewer", "POST", `/v1/guilds/${GUILD_A}/cargo/runs/${runId}/findings/${finding.id}/except`, {
       requestId: crypto.randomUUID(),
       expectedVersion: run.version,
       reason: "",
     });
-    expect(missing.status).toBe(422);
+    expect(allowed.status).toBe(200);
+    expect(harness.app.sqlite.prepare("SELECT status, reason, resolver_user_id FROM cargo_findings WHERE id = ?").get(finding.id)).toMatchObject({
+      status: "excepted",
+      reason: null,
+    });
+    run = harness.app.services.cargo.runs.load(GUILD_A, runId);
     await harness.call("reviewer", "POST", `/v1/guilds/${GUILD_A}/cargo/runs/${runId}/notes`, {
       requestId: crypto.randomUUID(),
       expectedVersion: run.version,
@@ -662,6 +667,63 @@ describe("batch 4 reviewer workflows", () => {
     expect(JSON.stringify(player.body)).not.toContain("internalNote");
     const reviewer = await harness.call("reviewer", "GET", `/v1/guilds/${GUILD_A}/cargo/runs/${runId}`);
     expect(JSON.stringify(reviewer.body)).toContain("Internal only");
+  });
+
+  it("records optional finding explanations and still requires reasons for denial", async () => {
+    const harness = await setup();
+    const runId = await start(harness);
+    let run = await payable(harness, runId);
+    await harness.call("reviewer", "POST", `/v1/guilds/${GUILD_A}/cargo/runs/${runId}/findings`, {
+      requestId: crypto.randomUUID(),
+      expectedVersion: run.version,
+      ruleId: "component_mods",
+      note: "Check mods",
+    });
+    run = harness.app.services.cargo.runs.load(GUILD_A, runId);
+    const finding = (harness.app.services.cargo.runs.reviewerView(run).findings as { id: string; ruleId: string }[]).find((item) => item.ruleId === "component_mods")!;
+    const dismissed = await harness.call("reviewer", "POST", `/v1/guilds/${GUILD_A}/cargo/runs/${runId}/findings/${finding.id}/dismiss`, {
+      requestId: crypto.randomUUID(),
+      expectedVersion: run.version,
+    });
+    expect(dismissed.status).toBe(200);
+    expect(harness.app.sqlite.prepare("SELECT status, reason, resolver_user_id FROM cargo_findings WHERE id = ?").get(finding.id)).toMatchObject({
+      status: "dismissed",
+      reason: null,
+      resolver_user_id: REVIEWER,
+    });
+    run = harness.app.services.cargo.runs.load(GUILD_A, runId);
+    const reopened = await harness.call("reviewer", "POST", `/v1/guilds/${GUILD_A}/cargo/runs/${runId}/findings/${finding.id}/reopen`, {
+      requestId: crypto.randomUUID(),
+      expectedVersion: run.version,
+      reason: "Need another look",
+    });
+    expect(reopened.status).toBe(200);
+    expect(harness.app.sqlite.prepare("SELECT status, reason FROM cargo_findings WHERE id = ?").get(finding.id)).toEqual({
+      status: "open",
+      reason: "Need another look",
+    });
+    run = harness.app.services.cargo.runs.load(GUILD_A, runId);
+    const confirmed = await harness.call("reviewer", "POST", `/v1/guilds/${GUILD_A}/cargo/runs/${runId}/findings/${finding.id}/confirm`, {
+      requestId: crypto.randomUUID(),
+      expectedVersion: run.version,
+      reason: "",
+    });
+    expect(confirmed.status).toBe(200);
+    expect(harness.app.services.cargo.runs.load(GUILD_A, runId).state).toBe("submitted");
+    expect((await approve(harness, runId)).status).toBe(409);
+    run = harness.app.services.cargo.runs.load(GUILD_A, runId);
+    const denied = await harness.call("reviewer", "POST", `/v1/guilds/${GUILD_A}/cargo/runs/${runId}/deny`, {
+      requestId: crypto.randomUUID(),
+      expectedVersion: run.version,
+      reason: "",
+    });
+    expect(denied.status).toBe(422);
+    const events = harness.app.sqlite
+      .prepare("SELECT action, details_json FROM cargo_events WHERE run_id = ? AND action IN ('dismiss', 'reopen', 'confirm') ORDER BY created_at")
+      .all(runId) as { action: string; details_json: string }[];
+    expect(events.map((event) => event.action)).toEqual(["dismiss", "reopen", "confirm"]);
+    expect(JSON.parse(events[0]!.details_json)).toEqual({ findingId: finding.id });
+    expect(JSON.parse(events[1]!.details_json)).toMatchObject({ findingId: finding.id, reason: "Need another look" });
   });
 
   it("places every submitted voyage in exactly one queue and closes outstanding items", async () => {

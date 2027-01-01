@@ -268,8 +268,8 @@ async function mockApi(page: Page, role: "player" | "reviewer", writes?: { appro
       return json({ view: role === "reviewer" ? "reviewer" : "player", run: role === "reviewer" ? current : awaitingRun });
     }
     if (path === `/api/guilds/${GUILD}/cargo/runs/${RUN_FLAGGED}`) return json({ view: "reviewer", run: flaggedRun });
-    if (writes && path.startsWith(`/api/guilds/${GUILD}/cargo/runs/`)) {
-      const id = path.split("/")[5];
+    if (writes && route.request().method() === "GET" && path.startsWith(`/api/guilds/${GUILD}/cargo/runs/`)) {
+      const id = path.split("/")[6];
       const found = writes.reviewRuns().find((item) => (item as { id: string }).id === id);
       if (found) return json({ view: "reviewer", run: found });
     }
@@ -438,32 +438,35 @@ for (const width of [1440, 390]) {
 
       await mockApi(page, "reviewer");
       await page.goto(`/app/${GUILD}/cargo?scope=review`);
-      await expect(page.getByRole("button", { name: "Approve & pay" })).toBeVisible();
-      await expect(page.getByRole("link", { name: "Flag for review" })).toBeVisible();
-      await expect(page.getByText("Complete")).toBeVisible();
-      await expect(page.getByText("Rounded payout")).toBeVisible();
+      await expect(page.getByRole("tab", { name: /Pending review/ })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Approve & pay" })).toHaveCount(0);
+      await expect(page.getByText("oMoxxie")).toBeVisible();
+      await expect(page.getByText("Ready to pay")).toBeVisible();
       await shot(page, "cargo-review", width);
 
-      await page.getByRole("link", { name: "Flag for review" }).click();
-      await expect(page.getByText("Correct a reading")).toBeVisible();
-      await page.getByText("Correct a reading").click();
+      await page.getByRole("link", { name: /#1048/ }).click();
+      await expect(page.getByRole("button", { name: "Approve & pay" })).toBeVisible();
+      await expect(page.getByRole("button", { name: "More reviewer actions" })).toBeVisible();
+      await page.getByRole("button", { name: "More reviewer actions" }).click();
+      await page.getByRole("menuitem", { name: "Correct a reading" }).click();
       await expect(page.getByRole("button", { name: "Save correction" })).toBeVisible();
+      await page.getByRole("button", { name: "Cancel" }).click();
       await shot(page, "cargo-review-detail", width);
-      await page.locator("summary", { hasText: "Attendance" }).click();
-      await expect(page.getByText("0 interruptions · 1 channel · 0 witnesses")).toBeVisible();
-      await expect(page.getByText("The Lounge")).toBeVisible();
+      await page.getByRole("button", { name: "Complete" }).click();
       await expect(page.getByText("Go Live shows a stream was on, not what it showed.")).toBeVisible();
+      await expect(page.getByText("The Lounge")).toBeVisible();
+      await page.keyboard.press("Escape");
 
       await page.goto(`/app/${GUILD}/cargo?scope=flagged`);
       await expect(page.getByText("oMoxxie")).toBeVisible();
       await shot(page, "cargo-flagged", width);
 
       await page.goto(`/app/${GUILD}/cargo/${RUN_FLAGGED}`);
-      await expect(page.getByText("Component mods reported during the voyage.")).toBeVisible();
-      await expect(page.getByRole("button", { name: "Remove distance bonus" })).toHaveCount(0);
-      await page.locator("summary", { hasText: "Distance bonus" }).click();
-      await expect(page.getByRole("button", { name: "Remove distance bonus" })).toBeVisible();
-      await expect(page.getByRole("button", { name: "Restore distance bonus" })).toHaveCount(0);
+      await expect(page.getByText("Component mods reported during the voyage.").first()).toBeVisible();
+      await page.getByRole("button", { name: "More reviewer actions" }).click();
+      await expect(page.getByRole("menuitem", { name: "Remove distance bonus" })).toBeVisible();
+      await expect(page.getByRole("menuitem", { name: "Restore distance bonus" })).toHaveCount(0);
+      await page.keyboard.press("Escape");
       await shot(page, "cargo-flagged-detail", width);
 
       await page.goto(`/app/${GUILD}/cargo?scope=history`);
@@ -471,7 +474,7 @@ for (const width of [1440, 390]) {
       await shot(page, "cargo-history", width);
 
       await page.goto(`/app/${GUILD}/cargo/${RUN_PAID}`);
-      await expect(page.getByText("Paid", { exact: true })).toBeVisible();
+      await expect(page.getByText("Paid", { exact: true }).first()).toBeVisible();
       await shot(page, "cargo-payment", width);
 
       await page.goto(`/app/${GUILD}/settings`);
@@ -604,17 +607,22 @@ for (const width of [1440, 390]) {
         },
       });
       await page.goto(`/app/${GUILD}/cargo?scope=review`);
+      await expect(page.getByRole("button", { name: "Approve & pay" })).toHaveCount(0);
+      await page.getByRole("link", { name: /#1048/ }).click();
       const approve = page.getByRole("button", { name: "Approve & pay" });
       await expect(approve).toBeDisabled();
       await page.waitForTimeout(600);
       await expect(approve).toBeEnabled();
-      await approve.dblclick();
+      await approve.click();
+      await expect(page.getByRole("dialog", { name: "Confirm payment" })).toBeVisible();
+      await page.getByRole("button", { name: /Pay / }).dblclick();
       await expect.poll(() => approvals.length).toBe(1);
+      await page.getByRole("main").getByRole("link", { name: "Cargo runs" }).click();
       await expect(page.getByText("#1051")).toBeVisible();
+      await page.getByRole("link", { name: /#1051/ }).click();
       await page.waitForTimeout(600);
-      await page.getByRole("button", { name: "Approve & pay" }).focus();
-      await page.keyboard.press("Enter");
-      await page.keyboard.press("Enter");
+      await page.getByRole("button", { name: "Approve & pay" }).click();
+      await page.getByRole("button", { name: /Pay / }).dblclick();
       await expect.poll(() => approvals.length).toBe(2);
       expect(approvals).toEqual([RUN_REVIEW, second.id]);
     });
@@ -634,24 +642,20 @@ for (const width of [1440, 390]) {
         await route.fulfill({ status: 404, body: "missing" });
       });
       await page.goto(`/app/${GUILD}/cargo?scope=review`);
+      await expect(page.getByRole("button", { name: "Approve & pay" })).toHaveCount(0);
+      await page.getByRole("link", { name: /#1048/ }).click();
       await expect(page.getByText("Image unavailable").first()).toBeVisible();
       const approve = page.getByRole("button", { name: "Approve & pay" });
       await expect(approve).toBeDisabled();
-      await page.waitForTimeout(600);
-      await expect(approve).toBeEnabled();
-      await expect(page.getByRole("link", { name: "Flag for review" })).toBeVisible();
-      await approve.focus();
-      await page.keyboard.down(" ");
-      await page.keyboard.down(" ");
-      await page.keyboard.up(" ");
-      await expect.poll(() => approvals.length).toBe(1);
 
       await page.goto(`/app/${GUILD}/cargo/${RUN_PAID}`);
       await expect(page.getByRole("button", { name: "Approve & pay" })).toHaveCount(0);
-      await expect(page.getByText("Correct a reading")).toHaveCount(0);
-      await page.getByRole("button", { name: "Reverse payment" }).click();
+      await page.getByRole("button", { name: "More reviewer actions" }).click();
+      await expect(page.getByRole("menuitem", { name: "Correct a reading" })).toHaveCount(0);
+      await page.getByRole("menuitem", { name: "Reverse payment" }).click();
       await expect(page.getByRole("heading", { name: "Reverse payment" })).toBeVisible();
-      await expect(page.getByText(/Reverse 605/)).toBeVisible();
+      await expect(page.getByText("Original payment", { exact: true })).toBeVisible();
+      await expect(page.getByText("605 $MH").first()).toBeVisible();
     });
 
     test("uses the same approval safeguards on the voyage detail page", async ({ page }) => {
@@ -668,7 +672,9 @@ for (const width of [1440, 390]) {
       await expect(approve).toBeDisabled();
       await page.waitForTimeout(600);
       await expect(approve).toBeEnabled();
-      await approve.dblclick();
+      await approve.click();
+      await expect(page.getByRole("dialog", { name: "Confirm payment" })).toBeVisible();
+      await page.getByRole("button", { name: /Pay / }).dblclick();
       await expect.poll(() => approvals.length).toBe(1);
     });
   });

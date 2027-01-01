@@ -62,15 +62,19 @@ for (const width of [1440, 390]) {
 
       await login(page, "reviewer");
       await page.goto(`/app/${GUILD}/cargo?scope=review`);
-      await expect(page.getByRole("button", { name: "Approve & pay" })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Approve & pay" })).toHaveCount(0);
+      await page.getByRole("link", { name: /Bea/ }).click();
       const approve = page.getByRole("button", { name: "Approve & pay" });
-      await expect(approve).toBeDisabled();
+      await expect(approve).toBeVisible();
       await page.waitForTimeout(600);
-      await expect(approve).toBeEnabled();
-      await approve.dblclick();
-      await expect(page.getByText("Nothing waiting for review.")).toBeVisible({ timeout: 15_000 });
-      await expect(page.getByRole("tab", { name: "Review · 0" })).toBeVisible();
-      await page.getByRole("tab", { name: "History" }).click();
+      await approve.click();
+      await expect(page.getByRole("dialog", { name: "Confirm payment" })).toBeVisible();
+      await page.getByRole("button", { name: /Pay / }).dblclick();
+      await expect(page.getByText("Paid", { exact: true }).first()).toBeVisible({ timeout: 15_000 });
+      await page.getByRole("main").getByRole("link", { name: "Cargo runs" }).click();
+      await expect(page.getByText("No voyages waiting for review.")).toBeVisible({ timeout: 15_000 });
+      await expect(page.getByRole("tab", { name: "Pending review · 0" })).toBeVisible();
+      await page.getByRole("tab", { name: /History/ }).click();
       await expect(page.getByText("+605 CR").first()).toBeVisible();
     });
 
@@ -113,11 +117,16 @@ for (const width of [1440, 390]) {
       await expect(page.getByText("Awaiting review")).toBeVisible();
       await login(page, "reviewer");
       await page.goto(`/app/${GUILD}/cargo?scope=review`);
+      await expect(page.getByRole("button", { name: "Approve & pay" })).toHaveCount(0);
+      await page.getByRole("link", { name: /Bea/ }).click();
       const approve = page.getByRole("button", { name: "Approve & pay" });
       await expect(approve).toBeVisible();
       await page.waitForTimeout(600);
       await approve.click();
-      await expect(page.getByText("Nothing waiting for review.")).toBeVisible({ timeout: 15_000 });
+      await page.getByRole("button", { name: /Pay / }).click();
+      await expect(page.getByText("Paid", { exact: true }).first()).toBeVisible({ timeout: 15_000 });
+      await page.getByRole("main").getByRole("link", { name: "Cargo runs" }).click();
+      await expect(page.getByText("No voyages waiting for review.")).toBeVisible({ timeout: 15_000 });
     });
 
     test("supports keyboard navigation, mobile sections, loading and error recovery", async ({ page }) => {
