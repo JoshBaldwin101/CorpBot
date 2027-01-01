@@ -84,7 +84,6 @@ test("reviewer clarification, admin reversal and unauthorized access use the rea
   await page.keyboard.press("Escape");
   const approve = page.getByRole("button", { name: "Approve & pay" });
   await expect(approve).toBeDisabled();
-  await page.waitForTimeout(600);
   await expect(approve).toBeEnabled();
   await approve.click();
   await expect(page.getByRole("dialog", { name: "Confirm payment" })).toBeVisible();

@@ -1,11 +1,11 @@
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { cargoReviewerRunSchema } from "@corpbot/shared";
+import { qaShot } from "./qa-shot";
 
 const GUILD = "100000000000000001";
 const EVIDENCE = "ev0123456789abcdef01234567";
-const SHOTS = join(process.cwd(), "e2e", "screenshots");
 const REF = join(process.cwd(), "..", "..", "CorpBot-Cargo-Handoff-v2", "reference");
 const FALLBACK = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
@@ -130,8 +130,7 @@ async function mockSession(page: Page, getRun: () => Record<string, unknown>, wr
 }
 
 async function shot(page: Page, name: string, width: number) {
-  mkdirSync(SHOTS, { recursive: true });
-  await page.screenshot({ path: join(SHOTS, `${name}-${width}.png`), fullPage: true });
+  await qaShot(page, name, width);
 }
 
 for (const width of [1440, 390]) {
@@ -155,7 +154,7 @@ for (const width of [1440, 390]) {
       await page.goto(`/app/${GUILD}/cargo/${run.id}`);
       const approve = page.getByRole("button", { name: "Approve & Pay" });
       await expect(approve).toBeVisible();
-      await page.waitForTimeout(600);
+      await expect(approve).toBeEnabled();
       await approve.click();
       await expect(page.getByRole("dialog", { name: "Confirm payment" })).toBeVisible();
       await expect(page.getByText("Oconomowoc · Voyage #1101")).toBeVisible();
@@ -169,13 +168,12 @@ for (const width of [1440, 390]) {
 
       await approve.click();
       run = { ...run, version: 5, quoteHash: "quote-2", payout: 580 };
-      await page.waitForTimeout(2200);
-      await expect(page.getByRole("dialog", { name: "Voyage changed" })).toBeVisible();
+      await expect(page.getByRole("dialog", { name: "Voyage changed" })).toBeVisible({ timeout: 10_000 });
       await expect(page.getByRole("dialog", { name: "Voyage changed" }).getByText("580 $MH")).toBeVisible();
       await page.getByRole("button", { name: "Load latest" }).click();
       expect(approvals).toHaveLength(0);
 
-      await page.waitForTimeout(600);
+      await expect(page.getByRole("button", { name: "Approve & Pay" })).toBeEnabled();
       await page.getByRole("button", { name: "Approve & Pay" }).click();
       await page.getByRole("button", { name: /Pay / }).dblclick();
       await expect.poll(() => approvals.length).toBe(1);
@@ -336,7 +334,7 @@ for (const width of [1440, 390]) {
       });
       await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
       await page.goto(`/app/${GUILD}/cargo/${current.id}`);
-      await page.waitForTimeout(600);
+      await expect(page.getByRole("button", { name: "Approve & Pay" })).toBeEnabled();
       await page.getByRole("button", { name: "Approve & Pay" }).click();
       await page.getByRole("button", { name: /Pay / }).click();
       await expect(page.getByText("Payment status unknown")).toBeVisible();

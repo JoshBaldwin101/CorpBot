@@ -5,7 +5,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createServices } from "../src/domains/services.js";
 import { openDatabase } from "../src/db/connection.js";
 import { assertBuildCompatible, decideRollback, releaseActivation } from "../src/db/compat.js";
-import { defaultMigrationsDir, migrate } from "../src/db/migrate.js";
+import { defaultMigrationsDir } from "../src/db/migrate.js";
+import { installMigratedDatabase } from "./migrated-db.js";
 import { starterBody } from "../src/publish/message.js";
 import { createAttestation, type AttestationPurpose } from "../src/governance/attestation.js";
 import { APP_GENERATION, GOVERNANCE_COMPLETE } from "../src/governance/generation.js";
@@ -20,8 +21,9 @@ afterEach(() => {
 
 function governed() {
   const dir = mkdtempSync(join(tmpdir(), "corpbot-gov-"));
-  const sqlite = openDatabase(join(dir, "corpbot.sqlite"));
-  migrate(sqlite, defaultMigrationsDir());
+  const dbPath = join(dir, "corpbot.sqlite");
+  installMigratedDatabase(dbPath);
+  const sqlite = openDatabase(dbPath);
   let now = new Date("2026-06-01T00:00:00.000Z");
   const services = createServices(sqlite, { governanceEnabled: true, clock: () => now });
   const app = {
@@ -348,8 +350,9 @@ describe("share offers and succession", () => {
       paused.governance.resign({ guildId: GUILD_A, actorUserId: USER_A, companyId: company.companyId, requestId: "paused", leadershipVersion: 0 }),
     ).toThrow(/operational pause/);
     const darkDir = mkdtempSync(join(tmpdir(), "corpbot-dark-"));
-    const darkSqlite = openDatabase(join(darkDir, "corpbot.sqlite"));
-    migrate(darkSqlite, defaultMigrationsDir());
+    const darkPath = join(darkDir, "corpbot.sqlite");
+    installMigratedDatabase(darkPath);
+    const darkSqlite = openDatabase(darkPath);
     const dark = createServices(darkSqlite);
     apps.push({
       close() {

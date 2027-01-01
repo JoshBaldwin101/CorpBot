@@ -20,6 +20,18 @@ const apps: ReturnType<typeof tempApp>[] = [];
 const harnesses: CargoAppHarness[] = [];
 const repoRoot = join(process.cwd(), "..", "..");
 
+function workflowRunCommands(source: string): string[] {
+  return source
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.startsWith("- run:"))
+    .map((line) => line.slice("- run:".length).trim());
+}
+
+function workflowHasCommand(commands: string[], pattern: RegExp): boolean {
+  return commands.some((command) => pattern.test(command));
+}
+
 afterEach(async () => {
   for (const harness of harnesses.splice(0)) await harness.close();
   for (const app of apps.splice(0)) app.close();
@@ -345,9 +357,44 @@ describe("batch 5 operations and disabled cargo", () => {
     expect(gitignore).toContain("data/");
     expect(gitignore).toContain("evidence/");
     const ci = readFileSync(join(repoRoot, ".github", "workflows", "ci.yml"), "utf8");
-    expect(ci).toContain("pnpm --filter @corpbot/web build");
-    expect(ci).toContain("playwright");
-    expect(ci).toContain("fetch-depth: 0");
+    const ciCommands = workflowRunCommands(ci);
+    expect(ci).toMatch(/permissions:\s*contents:\s*read/);
+    expect(ci).toContain('OPENAI_API_KEY: ""');
+    expect(ci).toContain('DISCORD_BOT_TOKEN: ""');
+    expect(ci).toContain('DISCORD_CLIENT_SECRET: ""');
+    expect(ci).toContain('PI_INTERNAL_API_TOKEN: ""');
+    expect(ci).toMatch(/uses:\s*actions\/checkout@v4/);
+    // Previous-release compatibility tests in cargo-rollback.test.ts read historical
+    // Git objects (git cat-file, git show, and git archive of an older commit).
+    // A shallow checkout omits that history, so CI must fetch the full repository.
+    expect(ci).toMatch(/fetch-depth:\s*0/);
+    expect(workflowHasCommand(ciCommands, /pnpm install --frozen-lockfile/)).toBe(true);
+    expect(workflowHasCommand(ciCommands, /@corpbot\/shared test/)).toBe(true);
+    expect(workflowHasCommand(ciCommands, /@corpbot\/shared build/)).toBe(true);
+    expect(workflowHasCommand(ciCommands, /@corpbot\/pi (test|exec vitest run)/)).toBe(true);
+    expect(workflowHasCommand(ciCommands, /@corpbot\/pi typecheck/)).toBe(true);
+    expect(workflowHasCommand(ciCommands, /@corpbot\/pi (build|exec tsc -p tsconfig\.build\.json)/)).toBe(true);
+    expect(workflowHasCommand(ciCommands, /@corpbot\/web test(?!:e2e)/)).toBe(true);
+    expect(workflowHasCommand(ciCommands, /@corpbot\/web (typecheck|exec tsc -p tsconfig\.json --noEmit)/)).toBe(true);
+    expect(workflowHasCommand(ciCommands, /@corpbot\/web (build|exec vite build)/)).toBe(true);
+    expect(workflowHasCommand(ciCommands, /playwright install/)).toBe(true);
+    expect(workflowHasCommand(ciCommands, /@corpbot\/web test:e2e|playwright test/)).toBe(true);
+    expect(workflowHasCommand(ciCommands, /pnpm lint/)).toBe(true);
+    expect(ci).toMatch(/cancel-in-progress:\s*\$\{\{\s*github\.event_name == 'pull_request'\s*\}\}/);
+    const deployWorkflow = readFileSync(join(repoRoot, ".github", "workflows", "deploy.yml"), "utf8");
+    expect(deployWorkflow).toMatch(/permissions:\s*contents:\s*read/);
+    expect(deployWorkflow).toContain('workflows: ["CorpBot CI"]');
+    expect(deployWorkflow).toMatch(/workflow_run\.conclusion == 'success'/);
+    expect(deployWorkflow).toMatch(/workflow_run\.event == 'push'/);
+    expect(deployWorkflow).toMatch(/workflow_run\.head_repository\.full_name == github\.repository/);
+    expect(deployWorkflow).toMatch(/workflow_dispatch/);
+    expect(deployWorkflow).toMatch(/github\.ref == 'refs\/heads\/master'/);
+    expect(deployWorkflow).toContain("workflow_run.head_sha");
+    expect(deployWorkflow).toMatch(/cancel-in-progress:\s*false/);
+    expect(deployWorkflow).toContain("deploy/pi-release.sh");
+    const release = readFileSync(join(repoRoot, "deploy", "pi-release.sh"), "utf8");
+    expect(release).toContain("git rev-parse HEAD");
+    expect(release).toContain('CORPBOT_REVISION="$revision"');
     const migrateCli = readFileSync(join(process.cwd(), "src", "cli", "migrate.ts"), "utf8");
     expect(migrateCli).toContain("backupDir");
     expect(migrateCli).toContain("CORPBOT_REVISION");

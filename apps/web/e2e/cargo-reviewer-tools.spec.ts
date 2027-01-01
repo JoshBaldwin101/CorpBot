@@ -1,13 +1,13 @@
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { cargoReviewerRunSchema } from "@corpbot/shared";
+import { qaShot } from "./qa-shot";
 
 const GUILD = "100000000000000001";
 const RUN = "v0123456789abcdef01234590";
 const RUN_LOSS = "v0123456789abcdef01234591";
 const EVIDENCE = "ev0123456789abcdef01234567";
-const SHOTS = join(process.cwd(), "e2e", "screenshots");
 const REF = join(process.cwd(), "..", "..", "CorpBot-Cargo-Handoff-v2", "reference");
 const FALLBACK = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
@@ -140,8 +140,7 @@ for (const width of [1440, 390]) {
       await expect(page.getByRole("dialog", { name: "Attendance" })).toBeVisible();
       await expect(page.getByRole("dialog", { name: "Attendance" }).getByText("Voice present")).toBeVisible();
       await expect(page.getByRole("dialog", { name: "Attendance" }).getByText("Missing observation is not treated as confirmed absence.")).toBeVisible();
-      mkdirSync(SHOTS, { recursive: true });
-      await page.screenshot({ path: join(SHOTS, `reviewer-tools-${width}.png`), fullPage: true });
+      await qaShot(page, "reviewer-tools", width);
     });
 
     test("hides ordinary delivery measurements on a full-loss voyage", async ({ page }) => {

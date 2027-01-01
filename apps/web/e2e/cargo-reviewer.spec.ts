@@ -1,7 +1,8 @@
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { cargoReviewerRunSchema } from "@corpbot/shared";
+import { qaShot } from "./qa-shot";
 
 const GUILD = "100000000000000001";
 const RUN_CLEAN = "v0123456789abcdef01234570";
@@ -11,7 +12,6 @@ const RUN_LOSS = "v0123456789abcdef01234574";
 const RUN_PAID = "v0123456789abcdef01234572";
 const RUN_UNREADABLE = "v0123456789abcdef01234578";
 const EVIDENCE = "ev0123456789abcdef01234567";
-const SHOTS = join(process.cwd(), "e2e", "screenshots");
 const REF = join(process.cwd(), "..", "..", "CorpBot-Cargo-Handoff-v2", "reference");
 const FALLBACK = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
@@ -192,8 +192,7 @@ async function mockReviewer(page: Page) {
 }
 
 async function shot(page: Page, name: string, width: number) {
-  mkdirSync(SHOTS, { recursive: true });
-  await page.screenshot({ path: join(SHOTS, `${name}-${width}.png`), fullPage: true });
+  await qaShot(page, name, width);
 }
 
 for (const width of [1440, 390]) {
