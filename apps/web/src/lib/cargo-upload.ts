@@ -23,25 +23,27 @@ function release(): void {
   waiters.shift()?.();
 }
 
-export async function runBoundedUploads<T>(
-  items: T[],
+export type UploadJobResult<T> = { item: T; requestId: string; ok: true } | { item: T; requestId: string; ok: false; error: unknown };
+
+export async function runBoundedUploadJobs<T>(
+  jobs: Array<{ item: T; requestId: string }>,
   limit: number,
   worker: (item: T, requestId: string) => Promise<void>,
   onPending: (count: number) => void,
-): Promise<void> {
+): Promise<Array<UploadJobResult<T>>> {
   listeners.set(onPending, (listeners.get(onPending) ?? 0) + 1);
   notify();
   let next = 0;
-  const errors: unknown[] = [];
-  async function runOne(item: T): Promise<void> {
-    const requestId = cargoRequestId();
+  const results: Array<UploadJobResult<T>> = [];
+  async function runOne(job: { item: T; requestId: string }): Promise<void> {
     pending += 1;
     notify();
     await acquire(limit);
     try {
-      await worker(item, requestId);
+      await worker(job.item, job.requestId);
+      results.push({ item: job.item, requestId: job.requestId, ok: true });
     } catch (error) {
-      errors.push(error);
+      results.push({ item: job.item, requestId: job.requestId, ok: false, error });
     } finally {
       release();
       pending -= 1;
@@ -49,19 +51,35 @@ export async function runBoundedUploads<T>(
     }
   }
   async function pump(): Promise<void> {
-    while (next < items.length) {
+    while (next < jobs.length) {
       const index = next;
       next += 1;
-      const item = items[index];
-      if (item !== undefined) await runOne(item);
+      const job = jobs[index];
+      if (job !== undefined) await runOne(job);
     }
   }
   try {
-    await Promise.all(Array.from({ length: Math.min(limit, Math.max(items.length, 1)) }, () => pump()));
-    if (errors[0]) throw errors[0];
+    await Promise.all(Array.from({ length: Math.min(limit, Math.max(jobs.length, 1)) }, () => pump()));
+    return results;
   } finally {
     const remaining = (listeners.get(onPending) ?? 1) - 1;
     if (remaining <= 0) listeners.delete(onPending);
     else listeners.set(onPending, remaining);
   }
+}
+
+export async function runBoundedUploads<T>(
+  items: T[],
+  limit: number,
+  worker: (item: T, requestId: string) => Promise<void>,
+  onPending: (count: number) => void,
+): Promise<void> {
+  const results = await runBoundedUploadJobs(
+    items.map((item) => ({ item, requestId: cargoRequestId() })),
+    limit,
+    worker,
+    onPending,
+  );
+  const failed = results.find((result) => !result.ok);
+  if (failed && !failed.ok) throw failed.error;
 }

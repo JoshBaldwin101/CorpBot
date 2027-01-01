@@ -21,6 +21,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { SearchSelect } from "../components/cargo/SearchSelect";
+import { VoyageRun } from "../components/cargo/VoyageRun";
 import { UnitInput } from "../components/UnitInput";
 import { Brand, Modal } from "../components/ui";
 import { apiDelete, apiGet, apiSend, apiUpload, useGet } from "../lib/api";
@@ -602,7 +603,6 @@ function StartDialog({ guildId, open, onClose }: { guildId: string; open: boolea
   const [customCar, setCustomCar] = useState(false);
   const [cargo, setCargo] = useState<string[]>(["coal"]);
   const [streamerUserId, setStreamer] = useState("");
-  const [streamLink, setStreamLink] = useState("");
   const [declared, setDeclared] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const activePorts = (ports.data?.ports ?? []).filter((port) => port.active);
@@ -646,8 +646,8 @@ function StartDialog({ guildId, open, onClose }: { guildId: string; open: boolea
             fromPortId,
             toPortId,
             cargo,
-            streamerUserId: streamLink.trim() ? null : streamerUserId || me.data?.user.id || null,
-            streamLink: streamLink.trim() || null,
+            streamerUserId: streamerUserId || me.data?.user.id || null,
+            streamLink: null,
           })
             .then((result) => navigate(`/app/${guildId}/cargo/${result.run.id}`))
             .catch((caught: unknown) => setError(caught instanceof Error ? caught.message : "Could not start."));
@@ -765,10 +765,6 @@ function StartDialog({ guildId, open, onClose }: { guildId: string; open: boolea
           placeholder="Search members"
           empty={`Me · ${selfName}`}
         />
-        <label className="cargo-field">
-          <span>External stream link</span>
-          <input value={streamLink} onChange={(event) => setStreamLink(event.target.value)} placeholder="Optional" />
-        </label>
         <div className="cargo-ready">
           <span>Voice channel</span>
           <span className={ready.data?.voiceChannel ? "ok" : "muted"}>{ready.data?.voiceChannel ?? "Not in voice"}</span>
@@ -822,6 +818,26 @@ function CargoRunDetail({ guildId, runId }: { guildId: string; runId: string }) 
   const shown = run.evidence.find((item) => item.id === photo) ?? calculator ?? run.evidence[0];
   const finishing = run.state === "ended" && !reviewer;
   const admin = detail.data?.view === "admin";
+  const player = detail.data?.view === "player";
+  if (player) {
+    return (
+      <VoyageRun
+        guildId={guildId}
+        run={run}
+        me={me.data}
+        cargoLabel={cargoLabel}
+        money={money.money}
+        onReload={() => detail.reload()}
+        onConsentSaved={() => me.reload()}
+        finish={
+          finishing ? (
+            <FinishForm guildId={guildId} run={run} uploading={uploading} money={money} onDone={() => detail.reload()} />
+          ) : null
+        }
+        extra={run.openRequest ? <ReplyBox guildId={guildId} run={run} onDone={() => detail.reload()} /> : null}
+      />
+    );
+  }
   return (
     <section className="cargo-page">
       <p>

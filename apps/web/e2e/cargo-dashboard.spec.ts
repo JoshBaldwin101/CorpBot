@@ -350,7 +350,13 @@ for (const width of [1440, 390]) {
       await page.goto(`/app/${GUILD}/cargo/${RUN_ACTIVE}`);
       await expect(page.getByRole("button", { name: "Finish run" })).toBeVisible();
       await expect(page.getByText("The Lounge")).toBeVisible();
-      await expect(page.getByText("Detected")).toBeVisible();
+      await expect(page.getByText("Streaming")).toBeVisible();
+      await expect(page.getByRole("heading", { name: "Voyage photos" })).toBeVisible();
+      await expect(page.getByText("Evidence,")).toBeVisible();
+      const galleryImage = page.locator(".cargo-gallery-image").first();
+      await expect(galleryImage).toBeVisible();
+      const galleryBox = await galleryImage.boundingBox();
+      expect(galleryBox?.width ?? 0).toBeGreaterThan(width === 390 ? 240 : 280);
       await shot(page, "cargo-active", width);
 
       await page.goto(`/app/${GUILD}/cargo/${RUN_PAUSED}`);
@@ -426,6 +432,54 @@ for (const width of [1440, 390]) {
         await expect(page.getByRole("link", { name: "Cargo" })).toBeVisible();
         await shot(page, "cargo-mobile-nav", width);
       }
+    });
+
+    test("player voyage gallery, batch categories, loss and cancel dialogs", async ({ page }) => {
+      await mockApi(page, "player");
+      await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+      await page.goto(`/app/${GUILD}/cargo/${RUN_ACTIVE}`);
+      await expect(page.getByRole("heading", { name: "North Harbour → FJ Warner Docks" })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Add photos" })).toBeVisible();
+      await expect(page.getByRole("progressbar", { name: "Evidence progress" })).toBeVisible();
+      await page.getByRole("button", { name: "Add photos" }).click();
+      await expect(page.getByRole("heading", { name: "Add voyage photos" })).toBeVisible();
+      await expect(page.getByRole("button", { name: /Save \d+ photos/ })).toBeDisabled();
+      await page.locator('.cargo-batch input[type="file"]').first().setInputFiles([
+        join(process.cwd(), "e2e", "generated-evidence.jpg"),
+        join(process.cwd(), "e2e", "generated-evidence.jpg"),
+      ]);
+      const batchSelects = page.locator(".cargo-batch-card select");
+      await expect(batchSelects).toHaveCount(2);
+      await expect(batchSelects.nth(0)).toHaveValue("");
+      await expect(batchSelects.nth(1)).toHaveValue("");
+      await expect(page.getByRole("button", { name: "Save 2 photos" })).toBeDisabled();
+      await batchSelects.nth(0).selectOption({ label: "Before loading" });
+      await batchSelects.nth(1).selectOption({ label: "During voyage" });
+      await expect(page.getByText("2 of 2 categorized")).toBeVisible();
+      await expect(page.getByRole("button", { name: "Save 2 photos" })).toBeEnabled();
+      await shot(page, "cargo-batch", width);
+      await page.getByRole("button", { name: "Cancel" }).click();
+      await page.getByRole("button", { name: "Voyage actions" }).click();
+      await page.getByRole("menuitem", { name: "Report loss" }).click();
+      await expect(page.getByRole("heading", { name: "Report loss" })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Report loss" })).toBeDisabled();
+      await expect(page.getByLabel("The ship sank")).not.toBeChecked();
+      await page.keyboard.press("Escape");
+      await page.getByRole("button", { name: "Voyage actions" }).click();
+      await page.getByRole("menuitem", { name: "Cancel voyage" }).click();
+      await expect(page.getByRole("heading", { name: "Cancel voyage" })).toBeVisible();
+      await expect(page.getByLabel("The ship never left port and no cargo was lost.")).not.toBeChecked();
+      await expect(page.getByRole("button", { name: "Cancel voyage" })).toBeDisabled();
+      await page.keyboard.press("Escape");
+      await page.getByRole("button", { name: "View Before loading photo" }).click();
+      await expect(page.getByRole("dialog", { name: "Voyage photo" })).toBeVisible();
+      await expect(page.getByText("Before loading · 1 of")).toBeVisible();
+      await page.keyboard.press("ArrowRight");
+      await expect(page.getByText("During loading · 2 of")).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("dialog", { name: "Voyage photo" })).toHaveCount(0);
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth + 1);
+      expect(overflow).toBe(false);
     });
 
     test("approves consecutive voyages and ignores duplicate input", async ({ page }) => {

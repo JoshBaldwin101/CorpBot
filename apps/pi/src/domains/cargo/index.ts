@@ -123,6 +123,7 @@ export function createCargo(
       if (!photo || photo.removed === 1 || photo.reviewer_only === 1 || run.state === "submitted" || ["paid", "denied", "loss_recorded", "cancelled", "reversed"].includes(run.state)) {
         return;
       }
+      if (photo.category !== "distance_calculator" && photo.category !== "cargo_amount") return;
       if (!accessAllows(sqlite, guildId) || !consent(run.owner_user_id).accepted) return;
       writeAiReadings(sqlite, guildId, runId, evidenceId, reading);
       const newest = sqlite
@@ -134,19 +135,21 @@ export function createCargo(
         .get(guildId, runId, photo.category, photo.cargo_type) as { id: string } | undefined;
       if (newest && newest.id !== evidenceId) return;
       if (!reading.uncertain) {
-        if (!humanLocked(guildId, runId, "travelledKm") && reading.travelledKm !== null) {
-          sqlite.prepare("UPDATE cargo_runs SET travelled_metres = ? WHERE guild_id = ? AND id = ?").run(Math.round(reading.travelledKm * 1000), guildId, runId);
+        if (photo.category === "distance_calculator") {
+          if (!humanLocked(guildId, runId, "travelledKm") && reading.travelledKm !== null) {
+            sqlite.prepare("UPDATE cargo_runs SET travelled_metres = ? WHERE guild_id = ? AND id = ?").run(Math.round(reading.travelledKm * 1000), guildId, runId);
+          }
+          if (!humanLocked(guildId, runId, "directKm") && reading.directKm !== null) {
+            sqlite.prepare("UPDATE cargo_runs SET direct_metres = ? WHERE guild_id = ? AND id = ?").run(Math.round(reading.directKm * 1000), guildId, runId);
+          }
+          if (!humanLocked(guildId, runId, "maxSpeedKn") && reading.maxSpeedKn !== null) {
+            sqlite.prepare("UPDATE cargo_runs SET max_speed_hundredths = ? WHERE guild_id = ? AND id = ?").run(Math.round(reading.maxSpeedKn * 100), guildId, runId);
+          }
+          if (!humanLocked(guildId, runId, "avgSpeedKn") && reading.avgSpeedKn !== null) {
+            sqlite.prepare("UPDATE cargo_runs SET avg_speed_hundredths = ? WHERE guild_id = ? AND id = ?").run(Math.round(reading.avgSpeedKn * 100), guildId, runId);
+          }
         }
-        if (!humanLocked(guildId, runId, "directKm") && reading.directKm !== null) {
-          sqlite.prepare("UPDATE cargo_runs SET direct_metres = ? WHERE guild_id = ? AND id = ?").run(Math.round(reading.directKm * 1000), guildId, runId);
-        }
-        if (!humanLocked(guildId, runId, "maxSpeedKn") && reading.maxSpeedKn !== null) {
-          sqlite.prepare("UPDATE cargo_runs SET max_speed_hundredths = ? WHERE guild_id = ? AND id = ?").run(Math.round(reading.maxSpeedKn * 100), guildId, runId);
-        }
-        if (!humanLocked(guildId, runId, "avgSpeedKn") && reading.avgSpeedKn !== null) {
-          sqlite.prepare("UPDATE cargo_runs SET avg_speed_hundredths = ? WHERE guild_id = ? AND id = ?").run(Math.round(reading.avgSpeedKn * 100), guildId, runId);
-        }
-        if (reading.cargoAmount !== null) {
+        if (photo.category === "cargo_amount" && reading.cargoAmount !== null) {
           const amount = Math.floor(reading.cargoAmount);
           const gauges = sqlite
             .prepare("SELECT cargo_type FROM cargo_lines WHERE guild_id = ? AND run_id = ? AND cargo_type IN ('coal', 'oil')")

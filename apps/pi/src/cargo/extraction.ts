@@ -104,6 +104,13 @@ export function createExtraction(
     sqlite.prepare("UPDATE cargo_evidence SET reading_status = ? WHERE guild_id = ? AND id = ?").run(status, guildId, evidenceId);
   }
 
+  function abandon(input: { guildId: string; evidenceId: string; category: string }): void {
+    const photo = sqlite.prepare("SELECT removed, category FROM cargo_evidence WHERE guild_id = ? AND id = ?").get(input.guildId, input.evidenceId) as
+      | { removed: number; category: string }
+      | undefined;
+    if (!photo || photo.removed === 1 || photo.category === input.category) mark(input.guildId, input.evidenceId, "cancelled");
+  }
+
   function eligible(input: { guildId: string; runId: string; evidenceId: string; ownerUserId: string; category: string; reviewerOnly?: boolean }): boolean {
     if (!config.apiKey) return false;
     if (input.reviewerOnly) return false;
@@ -113,9 +120,11 @@ export function createExtraction(
       | { state: string; owner_user_id: string }
       | undefined;
     const photo = sqlite
-      .prepare("SELECT removed, reviewer_only, uploader_user_id FROM cargo_evidence WHERE guild_id = ? AND id = ? AND run_id = ?")
-      .get(input.guildId, input.evidenceId, input.runId) as { removed: number; reviewer_only: number; uploader_user_id: string } | undefined;
+      .prepare("SELECT removed, reviewer_only, uploader_user_id, category FROM cargo_evidence WHERE guild_id = ? AND id = ? AND run_id = ?")
+      .get(input.guildId, input.evidenceId, input.runId) as { removed: number; reviewer_only: number; uploader_user_id: string; category: string } | undefined;
     if (!run || !photo || photo.removed === 1 || photo.reviewer_only === 1) return false;
+    if (!(READING_CATEGORIES as readonly string[]).includes(photo.category)) return false;
+    if (photo.category !== input.category) return false;
     if (run.owner_user_id !== input.ownerUserId) return false;
     if (run.state === "submitted" || ["paid", "denied", "loss_recorded", "cancelled", "reversed"].includes(run.state)) return false;
     return true;
@@ -211,7 +220,7 @@ export function createExtraction(
       return null;
     }
     if (!eligible(input)) {
-      mark(input.guildId, input.evidenceId, "cancelled");
+      abandon(input);
       return null;
     }
     const photo = sqlite
@@ -258,7 +267,7 @@ export function createExtraction(
     await slot();
     try {
       if (!eligible(input)) {
-        mark(input.guildId, input.evidenceId, "cancelled");
+        abandon(input);
         return null;
       }
       const claimed = sqlite
@@ -266,13 +275,13 @@ export function createExtraction(
         .run(input.guildId, input.evidenceId);
       if (claimed.changes !== 1) return null;
       if (!existsSync(photo.path)) {
-        mark(input.guildId, input.evidenceId, "cancelled");
+        abandon(input);
         return null;
       }
       const imageUrl = await imageForSend(readFileSync(photo.path));
       const sendOnce = async () => {
         if (!eligible(input)) {
-          mark(input.guildId, input.evidenceId, "cancelled");
+          abandon(input);
           return null;
         }
         const current = sqlite.prepare("SELECT reading_attempts FROM cargo_evidence WHERE guild_id = ? AND id = ?").get(input.guildId, input.evidenceId) as
@@ -296,7 +305,7 @@ export function createExtraction(
         if (!result) return null;
       }
       if (!eligible(input)) {
-        mark(input.guildId, input.evidenceId, "cancelled");
+        abandon(input);
         return null;
       }
       if (!result.ok) {
@@ -305,15 +314,38 @@ export function createExtraction(
       }
       apply(input.guildId, input.runId, input.evidenceId, result.reading);
       sqlite
-        .prepare("UPDATE cargo_evidence SET reading_status = 'done', reading_model = ?, reading_prompt_version = ? WHERE guild_id = ? AND id = ?")
-        .run(config.model, CARGO_PROMPT_VERSION, input.guildId, input.evidenceId);
+        .prepare("UPDATE cargo_evidence SET reading_status = 'done', reading_model = ?, reading_prompt_version = ? WHERE guild_id = ? AND id = ? AND category = ? AND removed = 0")
+        .run(config.model, CARGO_PROMPT_VERSION, input.guildId, input.evidenceId, input.category);
       return result.reading;
     } catch {
-      mark(input.guildId, input.evidenceId, "failed");
+      const current = sqlite.prepare("SELECT category, removed FROM cargo_evidence WHERE guild_id = ? AND id = ?").get(input.guildId, input.evidenceId) as
+        | { category: string; removed: number }
+        | undefined;
+      if (current && current.removed === 0 && current.category === input.category) mark(input.guildId, input.evidenceId, "failed");
       return null;
     } finally {
       inflight.delete(key);
       release();
+      const current = sqlite
+        .prepare("SELECT category, path, reading_status, reviewer_only FROM cargo_evidence WHERE guild_id = ? AND id = ? AND run_id = ?")
+        .get(input.guildId, input.evidenceId, input.runId) as { category: string; path: string; reading_status: string; reviewer_only: number } | undefined;
+      if (
+        current &&
+        current.category !== input.category &&
+        current.reading_status === "pending" &&
+        (READING_CATEGORIES as readonly string[]).includes(current.category) &&
+        existsSync(current.path)
+      ) {
+        void readPhoto({
+          guildId: input.guildId,
+          runId: input.runId,
+          evidenceId: input.evidenceId,
+          ownerUserId: input.ownerUserId,
+          bytes: readFileSync(current.path),
+          category: current.category,
+          reviewerOnly: current.reviewer_only === 1,
+        });
+      }
     }
   }
 

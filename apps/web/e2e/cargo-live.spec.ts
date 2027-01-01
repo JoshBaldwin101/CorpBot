@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { selectStartVessel, waitForStartForm } from "./start-cargo";
+import { uploadCategorizedPhotos } from "./upload-photos";
 
 const GUILD = "100000000000000001";
 const PHOTO = join(process.cwd(), "e2e", "generated-evidence.jpg");
@@ -20,13 +21,10 @@ async function login(page: Page, as: "player" | "reviewer" | "admin") {
 }
 
 async function uploadRequired(page: Page) {
-  for (const [index, [, label]] of CATEGORIES.entries()) {
-    await page.getByLabel("Photo type").selectOption({ label });
-    const input = page.locator('input[type="file"]');
-    if (index > 0) await input.setInputFiles([]);
-    await input.setInputFiles(PHOTO);
-    await expect(page.getByRole("button", { name: label.toLowerCase() })).toBeVisible({ timeout: 15_000 });
-  }
+  await uploadCategorizedPhotos(
+    page,
+    CATEGORIES.map(([, label]) => ({ file: PHOTO, label })),
+  );
 }
 
 for (const width of [1440, 390]) {
@@ -97,9 +95,14 @@ for (const width of [1440, 390]) {
         }
         await route.continue();
       });
-      await page.getByLabel("Photo type").selectOption({ label: "Arrival" });
-      await page.locator('input[type="file"]').setInputFiles([PHOTO, PHOTO]);
+      await page.getByRole("button", { name: "Add photos" }).click();
+      await page.locator('.cargo-batch input[type="file"]').first().setInputFiles([PHOTO, PHOTO]);
+      const selects = page.locator(".cargo-batch-card select");
+      await selects.nth(0).selectOption({ label: "Arrival" });
+      await selects.nth(1).selectOption({ label: "Arrival" });
+      await page.getByRole("button", { name: "Save 2 photos" }).click();
       await expect(page.getByText("That photo could not be added.")).toBeVisible({ timeout: 15_000 });
+      await page.getByRole("button", { name: "Cancel" }).click();
       await expect(page.getByRole("button", { name: "Submit" })).toBeEnabled({ timeout: 15_000 });
       await page.unroute("**/cargo/runs/**/evidence?**");
       await uploadRequired(page);

@@ -473,6 +473,39 @@ export function requiredPhotoCategories(types: readonly CargoType[], customCar =
   return categories;
 }
 
+export function optionalPhotoCategories(types: readonly CargoType[], customCar = false): EvidenceCategory[] {
+  const required = new Set(requiredPhotoCategories(types, customCar));
+  return EVIDENCE_CATEGORIES.filter((category) => !required.has(category));
+}
+
+export const PHOTO_CATEGORY_LABELS: Record<EvidenceCategory, string> = {
+  before_loading: "Before loading",
+  during_loading: "During loading",
+  departure: "Departure",
+  during_voyage: "During voyage",
+  arrival: "Arrival",
+  distance_calculator: "Distance calculator",
+  cargo_amount: "Cargo amount",
+  during_unloading: "During unloading",
+  fully_unloaded: "Fully unloaded",
+  proof_of_mass: "Proof of mass",
+  loss: "Loss",
+  other: "Other",
+};
+
+export function photoCategoryLabel(category: string): string {
+  return PHOTO_CATEGORY_LABELS[category as EvidenceCategory] ?? category.replaceAll("_", " ");
+}
+
+export function evidenceCategoryProgress(
+  required: readonly EvidenceCategory[],
+  photos: readonly { category: string }[],
+): { completed: number; required: number; fulfilled: EvidenceCategory[] } {
+  const present = new Set(photos.map((photo) => photo.category));
+  const fulfilled = required.filter((category) => present.has(category));
+  return { completed: fulfilled.length, required: required.length, fulfilled };
+}
+
 export function attendanceComplete(activeMs: number, absentMs: number, unknownMs: number): boolean {
   if (activeMs <= 0) return absentMs < 60_000 && unknownMs < 60_000;
   const onePercent = activeMs * 0.01;
@@ -609,6 +642,7 @@ export const cargoEvidenceItemSchema = z.object({
   reviewerOnly: z.boolean(),
   createdAt: z.string(),
   readingStatus: z.enum(["none", "pending", "done", "failed", "cancelled"]).nullable(),
+  cargoType: cargoTypeSchema.nullable().optional(),
 });
 
 export const cargoFindingSchema = z.object({
@@ -766,6 +800,12 @@ export const cargoDraftBodySchema = z.object({
 export const cargoActionBodySchema = z.object({
   requestId: cargoRequestIdSchema,
   expectedEditVersion: z.number().int().positive(),
+});
+
+export const cargoRecategorizeBodySchema = z.object({
+  requestId: cargoRequestIdSchema,
+  category: evidenceCategorySchema,
+  cargoType: cargoTypeSchema.nullable().optional(),
 });
 
 export const cargoReviewActionBodySchema = z.object({
