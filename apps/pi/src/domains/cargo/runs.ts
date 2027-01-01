@@ -520,6 +520,15 @@ export function createCargoRuns(
     const messages = sqlite
       .prepare("SELECT created_at AS at, details_json FROM cargo_events WHERE guild_id = ? AND run_id = ? AND visibility = 'player' ORDER BY created_at")
       .all(row.guild_id, row.id) as { at: string; details_json: string }[];
+    const decision =
+      row.state === "loss_recorded"
+        ? (sqlite
+            .prepare(
+              "SELECT details_json FROM cargo_events WHERE guild_id = ? AND run_id = ? AND action = 'record-loss' AND visibility = 'player' ORDER BY created_at DESC LIMIT 1",
+            )
+            .get(row.guild_id, row.id) as { details_json: string } | undefined)
+        : undefined;
+    const decisionReason = decision ? parseJson<{ reason?: string }>(decision.details_json, {}).reason?.trim() || null : null;
     return {
       id: row.id,
       number: row.number,
@@ -572,6 +581,8 @@ export function createCargoRuns(
       ).map((item) => item.field),
       liveAttendance: row.state === "active" || row.state === "paused" ? (hooks?.liveStatus?.(row.guild_id, row.id) ?? null) : null,
       calculatorEvidenceId: eligibleCalculator(sqlite, row.guild_id, row.id)?.id ?? null,
+      playerStatement: row.player_statement,
+      decisionReason,
     };
   }
 

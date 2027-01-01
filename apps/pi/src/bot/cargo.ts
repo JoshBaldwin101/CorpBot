@@ -106,7 +106,7 @@ function startPreview(pending: PendingStart, token: string, services: Services) 
             { label: "Oil", value: "oil" },
             { label: "Large crate", value: "large_crate" },
             { label: "Small crate", value: "small_crate" },
-            { label: "Car", value: "car" },
+            { label: "Cars", value: "car" },
             { label: "10 m log", value: "log_10m" },
             { label: "5 m log", value: "log_5m" },
           ]

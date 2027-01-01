@@ -4,6 +4,7 @@ import {
   optionalPhotoCategories,
   photoCategoryLabel,
   requiredPhotoCategories,
+  voyageRequiredPhotoCategories,
   type CargoPlayerRun,
   type CargoType,
   type EvidenceCategory,
@@ -29,7 +30,11 @@ export function cargoTypes(run: CargoPlayerRun): CargoType[] {
 }
 
 export function requiredCategories(run: CargoPlayerRun): EvidenceCategory[] {
-  return requiredPhotoCategories(cargoTypes(run), Boolean(run.customCar));
+  return voyageRequiredPhotoCategories(cargoTypes(run), Boolean(run.customCar), run.outcome, run.state);
+}
+
+export function startRequiredCategories(types: readonly string[], customCar: boolean): EvidenceCategory[] {
+  return requiredPhotoCategories(types as CargoType[], customCar);
 }
 
 export function optionalCategories(run: CargoPlayerRun): EvidenceCategory[] {
@@ -37,7 +42,9 @@ export function optionalCategories(run: CargoPlayerRun): EvidenceCategory[] {
 }
 
 export function selectableCategories(run: CargoPlayerRun): Array<[EvidenceCategory, string]> {
-  const allowed = new Set<EvidenceCategory>([...requiredCategories(run), ...optionalCategories(run)]);
+  const types = cargoTypes(run);
+  const customCar = Boolean(run.customCar);
+  const allowed = new Set<EvidenceCategory>([...requiredPhotoCategories(types, customCar), ...optionalPhotoCategories(types, customCar)]);
   return PHOTO_CATEGORIES.filter(([value]) => allowed.has(value));
 }
 

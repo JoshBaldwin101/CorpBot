@@ -135,58 +135,61 @@ export function VoyageGallery({
                   </DropdownMenu.Root>
                 ) : null}
               </div>
-              {item.resized ? <p className="muted cargo-resized">Resized copy.</p> : null}
             </article>
           ))}
         </div>
       </div>
       <aside className="cargo-evidence-side">
-        <h2>
-          Evidence, {progress.completed} of {progress.required}
-        </h2>
-        <div className="cargo-progress" role="progressbar" aria-valuemin={0} aria-valuemax={progress.required} aria-valuenow={progress.completed} aria-label="Evidence progress">
-          <span style={{ width: `${progress.required === 0 ? 0 : (progress.completed / progress.required) * 100}%` }} />
-        </div>
-        <ul className="cargo-checklist">
-          {required.map((category) => {
-            const done = progress.fulfilled.includes(category);
-            return (
-              <li key={category}>
-                <button
-                  type="button"
-                  className={done ? "done" : ""}
-                  onClick={() => {
-                    if (done) {
+        {required.length > 0 ? (
+          <>
+            <h2>
+              Evidence, {progress.completed} of {progress.required}
+            </h2>
+            <div className="cargo-progress" role="progressbar" aria-valuemin={0} aria-valuemax={progress.required} aria-valuenow={progress.completed} aria-label="Evidence progress">
+              <span style={{ width: `${progress.required === 0 ? 0 : (progress.completed / progress.required) * 100}%` }} />
+            </div>
+            <ul className="cargo-checklist">
+              {required.map((category) => {
+                const done = progress.fulfilled.includes(category);
+                return (
+                  <li key={category}>
+                    <button
+                      type="button"
+                      className={done ? "done" : ""}
+                      onClick={() => {
+                        if (done) {
+                          const first = photosForCategory(run, category)[0];
+                          if (first) document.getElementById(`photo-${first.id}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+                        } else if (editable) {
+                          onAdd(category);
+                        }
+                      }}
+                    >
+                      <span className={`cargo-check ${done ? "done" : ""}`} aria-hidden="true" />
+                      {categoryLabel(category)}
+                    </button>
+                  </li>
+                );
+              })}
+              {optional.map((category) => (
+                <li key={category}>
+                  <button
+                    type="button"
+                    className="optional"
+                    onClick={() => {
                       const first = photosForCategory(run, category)[0];
                       if (first) document.getElementById(`photo-${first.id}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
-                    } else if (editable) {
-                      onAdd(category);
-                    }
-                  }}
-                >
-                  <span className={`cargo-check ${done ? "done" : ""}`} aria-hidden="true" />
-                  {categoryLabel(category)}
-                </button>
-              </li>
-            );
-          })}
-          {optional.map((category) => (
-            <li key={category}>
-              <button
-                type="button"
-                className="optional"
-                onClick={() => {
-                  const first = photosForCategory(run, category)[0];
-                  if (first) document.getElementById(`photo-${first.id}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
-                }}
-              >
-                <span className="cargo-check done" aria-hidden="true" />
-                {categoryLabel(category)}
-                <span className="muted">Optional</span>
-              </button>
-            </li>
-          ))}
-        </ul>
+                    }}
+                  >
+                    <span className="cargo-check done" aria-hidden="true" />
+                    {categoryLabel(category)}
+                    <span className="muted">Optional</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </>
+        ) : null}
         {!reviewer ? <ImageScan guildId={guildId} readingAvailable={readingAvailable} accepted={consentAccepted} onSaved={onConsentSaved} /> : null}
       </aside>
       {viewer != null ? <PhotoViewer guildId={guildId} run={run} index={viewer} onClose={() => setViewer(null)} onIndex={setViewer} /> : null}

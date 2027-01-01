@@ -64,6 +64,13 @@ export const DEPARTURE_PHOTO_CATEGORIES = [
   "fully_unloaded",
 ] as const;
 
+export const ARRIVAL_PHOTO_CATEGORIES = ["arrival", "during_unloading", "fully_unloaded"] as const;
+
+export const FULL_LOSS_OUTCOMES = ["sunk", "abandoned", "cargo_lost"] as const;
+export type FullLossOutcome = (typeof FULL_LOSS_OUTCOMES)[number];
+
+export type RouteStopTone = "neutral" | "confirmed" | "failed";
+
 export const READING_CATEGORIES = ["distance_calculator", "cargo_amount"] as const;
 
 export const cargoRunIdSchema = z.string().regex(/^v[0-9a-f]{24}$/);
@@ -230,6 +237,47 @@ export function isClosedState(state: CargoRunState): boolean {
 export function canPlayerUploadEvidence(state: string, openRequestStatus?: string | null): boolean {
   if (state === "active" || state === "paused" || state === "ended") return true;
   return state === "submitted" && openRequestStatus === "open";
+}
+
+export function isFullLossOutcome(outcome: string | null | undefined): outcome is FullLossOutcome {
+  return outcome === "sunk" || outcome === "abandoned" || outcome === "cargo_lost";
+}
+
+export function lossOutcomeLabel(outcome: string | null | undefined): string {
+  if (outcome === "sunk") return "Vessel sank";
+  if (outcome === "abandoned") return "Vessel abandoned";
+  if (outcome === "cargo_lost") return "All cargo lost";
+  return "Loss recorded";
+}
+
+export function voyageArrived(input: {
+  state: string;
+  outcome?: string | null;
+  evidenceCategories: readonly string[];
+}): boolean {
+  if (input.outcome === "delivered" || input.state === "paid") return true;
+  return input.evidenceCategories.some((category) => (ARRIVAL_PHOTO_CATEGORIES as readonly string[]).includes(category));
+}
+
+export function voyageRouteProgress(input: {
+  departure: string;
+  state: string;
+  outcome?: string | null;
+  evidenceCategories: readonly string[];
+}): { departure: RouteStopTone; destination: RouteStopTone } {
+  if (input.departure !== "yes") return { departure: "neutral", destination: "neutral" };
+  if (voyageArrived(input)) return { departure: "confirmed", destination: "confirmed" };
+  if (input.state === "loss_recorded" && (input.outcome === "sunk" || input.outcome === "abandoned")) {
+    return { departure: "confirmed", destination: "failed" };
+  }
+  return { departure: "confirmed", destination: "neutral" };
+}
+
+export function routeStopLabel(stop: "departure" | "destination", tone: RouteStopTone): string {
+  if (stop === "departure") return tone === "confirmed" ? "Departure confirmed" : "Departure not confirmed";
+  if (tone === "confirmed") return "Arrival confirmed";
+  if (tone === "failed") return "Destination not reached";
+  return "Arrival not confirmed";
 }
 
 export function isValidTimeZone(timeZone: string): boolean {
@@ -522,6 +570,16 @@ export function optionalPhotoCategories(types: readonly CargoType[], customCar =
   return EVIDENCE_CATEGORIES.filter((category) => !required.has(category));
 }
 
+export function voyageRequiredPhotoCategories(
+  types: readonly CargoType[],
+  customCar: boolean,
+  outcome?: string | null,
+  state?: string | null,
+): EvidenceCategory[] {
+  if (isFullLossOutcome(outcome) && (state === "submitted" || state === "loss_recorded")) return [];
+  return requiredPhotoCategories(types, customCar);
+}
+
 export const PHOTO_CATEGORY_LABELS: Record<EvidenceCategory, string> = {
   before_loading: "Before loading",
   during_loading: "During loading",
@@ -754,6 +812,8 @@ export const cargoPlayerRunSchema = z.object({
     .nullable()
     .optional(),
   calculatorEvidenceId: z.string().nullable().optional(),
+  playerStatement: z.string().nullable().optional(),
+  decisionReason: z.string().nullable().optional(),
 });
 
 export const cargoReviewerRunSchema = cargoPlayerRunSchema.extend({
@@ -882,7 +942,7 @@ const CARGO_TYPE_LABELS: Record<CargoType, string> = {
   oil: "Oil",
   large_crate: "Large crate",
   small_crate: "Small crate",
-  car: "Car",
+  car: "Cars",
   log_10m: "10 m log",
   log_5m: "5 m log",
 };

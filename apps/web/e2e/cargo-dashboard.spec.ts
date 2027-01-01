@@ -11,6 +11,9 @@ const RUN_PAUSED = "v0123456789abcdef01234569";
 const RUN_REVIEW = "v0123456789abcdef01234570";
 const RUN_FLAGGED = "v0123456789abcdef01234571";
 const RUN_PAID = "v0123456789abcdef01234572";
+const RUN_LOSS_PENDING = "v0123456789abcdef01234574";
+const RUN_LOSS_RECORDED = "v0123456789abcdef01234575";
+const RUN_LOSS_ARRIVED = "v0123456789abcdef01234576";
 const EVIDENCE = "ev0123456789abcdef01234567";
 const EVIDENCE_COAL = "ev0123456789abcdef01234568";
 const FROM = "pt0123456789abcdef01234567";
@@ -74,6 +77,35 @@ const activeRun = runBase(RUN_ACTIVE, 1049, "active");
 const pausedRun = runBase(RUN_PAUSED, 1050, "paused");
 const paidRun = runBase(RUN_PAID, 1046, "paid");
 const awaitingRun = { ...runBase(RUN_REVIEW, 1048, "submitted") };
+const lossPendingRun = {
+  ...runBase(RUN_LOSS_PENDING, 1052, "submitted"),
+  outcome: "abandoned",
+  submittedAt: "2026-12-28T16:05:00.000Z",
+  playerStatement: "Took on water and left the ship.",
+  decisionReason: null,
+  estimate: null,
+  lines: [{ type: "coal", loaded: 150262, delivered: null, lost: null }],
+};
+const lossRecordedRun = {
+  ...runBase(RUN_LOSS_RECORDED, 1053, "loss_recorded"),
+  outcome: "sunk",
+  submittedAt: "2026-12-28T16:05:00.000Z",
+  closedAt: "2026-12-28T17:10:00.000Z",
+  playerStatement: "Hit the breakwater.",
+  decisionReason: "Wreck confirmed from the voyage photos.",
+  estimate: null,
+  evidence: evidence.filter((item) => item.category !== "arrival"),
+  lines: [{ type: "coal", loaded: 150262, delivered: 0, lost: 150262 }],
+};
+const lossArrivedRun = {
+  ...runBase(RUN_LOSS_ARRIVED, 1054, "loss_recorded"),
+  outcome: "cargo_lost",
+  submittedAt: "2026-12-28T16:05:00.000Z",
+  closedAt: "2026-12-28T17:10:00.000Z",
+  playerStatement: "Crates went overboard in harbour.",
+  decisionReason: "Cargo lost after arrival.",
+  estimate: null,
+};
 
 const reviewerRun = {
   ...awaitingRun,
@@ -120,6 +152,9 @@ cargoPlayerRunSchema.parse(activeRun);
 cargoPlayerRunSchema.parse(pausedRun);
 cargoPlayerRunSchema.parse(paidRun);
 cargoPlayerRunSchema.parse(awaitingRun);
+cargoPlayerRunSchema.parse(lossPendingRun);
+cargoPlayerRunSchema.parse(lossRecordedRun);
+cargoPlayerRunSchema.parse(lossArrivedRun);
 cargoReviewerRunSchema.parse(reviewerRun);
 cargoReviewerRunSchema.parse(flaggedRun);
 cargoMeSchema.parse({
@@ -146,7 +181,7 @@ cargoVesselSchema.parse({
   revision: 1,
 });
 
-const mineRuns = [activeRun, pausedRun, playerRun, awaitingRun, paidRun];
+const mineRuns = [activeRun, pausedRun, playerRun, awaitingRun, paidRun, lossPendingRun, lossRecordedRun];
 
 async function mockApi(page: Page, role: "player" | "reviewer", writes?: { approve: (runId: string) => unknown; reviewRuns: () => unknown[] }) {
   await page.route("**/api/**", async (route) => {
@@ -239,6 +274,19 @@ async function mockApi(page: Page, role: "player" | "reviewer", writes?: { appro
       if (found) return json({ view: "reviewer", run: found });
     }
     if (path === `/api/guilds/${GUILD}/cargo/runs/${RUN_PAID}`) return json({ view: role === "reviewer" ? "reviewer" : "player", run: role === "reviewer" ? { ...reviewerRun, ...paidRun, state: "paid", payout: 605 } : paidRun });
+    if (path === `/api/guilds/${GUILD}/cargo/runs/${RUN_LOSS_PENDING}`) return json({ view: "player", run: lossPendingRun });
+    if (path === `/api/guilds/${GUILD}/cargo/runs/${RUN_LOSS_RECORDED}`) {
+      return json({
+        view: role === "reviewer" ? "reviewer" : "player",
+        run: role === "reviewer" ? { ...reviewerRun, ...lossRecordedRun, findings: [], attendanceSummary: "Complete", quoteHash: null, payout: null, breakdown: null } : lossRecordedRun,
+      });
+    }
+    if (path === `/api/guilds/${GUILD}/cargo/runs/${RUN_LOSS_ARRIVED}`) {
+      return json({
+        view: role === "reviewer" ? "reviewer" : "player",
+        run: role === "reviewer" ? { ...reviewerRun, ...lossArrivedRun, findings: [], attendanceSummary: "Complete", quoteHash: null, payout: null, breakdown: null } : lossArrivedRun,
+      });
+    }
     if (path.endsWith("/attendance")) {
       return json({
         summary: { row: { text: "Complete" } },
@@ -337,6 +385,16 @@ for (const width of [1440, 390]) {
       await expect(page.getByLabel("Vessel")).toBeVisible();
       await expect(page.getByText("Seed 8066, component mods off, multiplayer hosted by me.")).toBeVisible();
       await expect(page.getByRole("button", { name: "Coal" })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Cars" })).toBeVisible();
+      await expect(page.getByText("7 required photo types")).toBeVisible();
+      await page.getByText("7 required photo types").click();
+      await expect(page.getByText("Cargo amount")).toBeVisible();
+      await page.getByRole("button", { name: "Cars" }).click();
+      await expect(page.getByText("9 required photo types")).toBeVisible();
+      await page.getByLabel("Custom car").check();
+      await expect(page.getByText("10 required photo types")).toBeVisible();
+      await page.getByLabel("Custom car").uncheck();
+      await page.getByRole("button", { name: "Cars" }).click();
       await page.locator(".modal.cargo-start").evaluate((node) => {
         node.scrollTop = node.scrollHeight;
       });
@@ -367,7 +425,11 @@ for (const width of [1440, 390]) {
       await expect(page.getByRole("button", { name: "Submit" })).toBeVisible();
       await expect(page.getByText("This voyage followed the cargo rules.")).toBeVisible();
       await expect(page.getByText("Estimated payout")).toBeVisible();
+      await expect(page.getByText("Resized copy.")).toHaveCount(0);
+      await page.getByRole("button", { name: "View Distance calculator photo" }).click();
+      await expect(page.getByRole("dialog", { name: "Voyage photo" })).toBeVisible();
       await expect(page.getByText("Resized copy.")).toBeVisible();
+      await page.keyboard.press("Escape");
       await shot(page, "cargo-finish", width);
 
       await page.goto(`/app/${GUILD}/cargo/${RUN_REVIEW}`);
@@ -434,6 +496,44 @@ for (const width of [1440, 390]) {
       }
     });
 
+    test("shows submitted and recorded loss summaries without treating delivery photos as outstanding", async ({ page }) => {
+      await mockApi(page, "player");
+      await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+      await page.goto(`/app/${GUILD}/cargo?scope=history`);
+      await expect(page.locator(".cargo-status.loss", { hasText: "Loss recorded" })).toBeVisible();
+      await page.goto(`/app/${GUILD}/cargo/${RUN_LOSS_PENDING}`);
+      await expect(page.getByRole("heading", { name: "Vessel abandoned" })).toBeVisible();
+      await expect(page.getByText("Took on water and left the ship.")).toBeVisible();
+      await expect(page.getByText("Awaiting reviewer approval.")).toBeVisible();
+      await expect(page.getByText("Submitted")).toBeVisible();
+      await expect(page.getByText("Evidence,")).toHaveCount(0);
+      await expect(page.getByText("Estimated payout")).toHaveCount(0);
+      await expect(page.getByRole("heading", { name: "Voyage photos" })).toBeVisible();
+      await shot(page, "cargo-loss-pending", width);
+
+      await page.goto(`/app/${GUILD}/cargo/${RUN_LOSS_RECORDED}`);
+      await expect(page.getByText("Loss recorded").first()).toBeVisible();
+      await expect(page.getByRole("heading", { name: "Vessel sank" })).toBeVisible();
+      await expect(page.getByText("Hit the breakwater.")).toBeVisible();
+      await expect(page.getByText("Wreck confirmed from the voyage photos.")).toBeVisible();
+      await expect(page.getByText("No payment was issued.")).toBeVisible();
+      await expect(page.getByText("Resolved")).toBeVisible();
+      await expect(page.getByText("Your report")).toBeVisible();
+      await expect(page.getByText("Reviewer decision")).toBeVisible();
+      await shot(page, "cargo-loss-recorded", width);
+
+      await mockApi(page, "reviewer");
+      await page.goto(`/app/${GUILD}/cargo/${RUN_LOSS_RECORDED}`);
+      await expect(page.locator(".cargo-route .dot.confirmed")).toHaveCount(1);
+      await expect(page.locator(".cargo-route .dot.failed")).toHaveCount(1);
+      await expect(page.locator(".cargo-route .sr-only", { hasText: "Departure confirmed" })).toHaveCount(1);
+      await expect(page.locator(".cargo-route .sr-only", { hasText: "Destination not reached" })).toHaveCount(1);
+      await page.goto(`/app/${GUILD}/cargo/${RUN_LOSS_ARRIVED}`);
+      await expect(page.locator(".cargo-route .dot.confirmed")).toHaveCount(2);
+      await expect(page.locator(".cargo-route .dot.failed")).toHaveCount(0);
+      await expect(page.locator(".cargo-route .sr-only", { hasText: "Arrival confirmed" })).toHaveCount(1);
+    });
+
     test("player voyage gallery, batch categories, loss and cancel dialogs", async ({ page }) => {
       await mockApi(page, "player");
       await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
@@ -460,8 +560,11 @@ for (const width of [1440, 390]) {
       await shot(page, "cargo-batch", width);
       await page.getByRole("button", { name: "Cancel" }).click();
       await page.getByRole("button", { name: "Voyage actions" }).click();
+      await expect(page.getByRole("menuitem", { name: "Change streamer" })).toBeVisible();
+      await expect(page.getByRole("menuitem", { name: "Report loss" })).toHaveClass(/menu-danger/);
       await page.getByRole("menuitem", { name: "Report loss" }).click();
       await expect(page.getByRole("heading", { name: "Report loss" })).toBeVisible();
+      await expect(page.getByText("Choose what happened. Your report will be submitted for review.")).toBeVisible();
       await expect(page.getByRole("button", { name: "Report loss" })).toBeDisabled();
       await expect(page.getByLabel("The ship sank")).not.toBeChecked();
       await page.keyboard.press("Escape");
@@ -677,6 +780,35 @@ test.describe("cargo form focus and local month", () => {
     await page.getByLabel("Month").fill("2027-01");
     await expect(page.getByText("0 voyages")).toBeVisible();
   });
+});
+
+test("keeps homepage GitHub and Privacy links separate on short and narrow screens", async ({ page }) => {
+  for (const viewport of [
+    { width: 1440, height: 900 },
+    { width: 390, height: 844 },
+    { width: 320, height: 568 },
+    { width: 1280, height: 420 },
+  ]) {
+    await page.setViewportSize(viewport);
+    await page.goto("/");
+    const github = page.getByRole("link", { name: "CorpBot on GitHub" });
+    const privacy = page.getByRole("link", { name: "Privacy" });
+    await expect(github).toBeVisible();
+    await expect(privacy).toBeVisible();
+    const githubBox = await github.boundingBox();
+    const privacyBox = await privacy.boundingBox();
+    expect(githubBox).toBeTruthy();
+    expect(privacyBox).toBeTruthy();
+    const overlap = !(
+      githubBox!.x + githubBox!.width <= privacyBox!.x ||
+      privacyBox!.x + privacyBox!.width <= githubBox!.x ||
+      githubBox!.y + githubBox!.height <= privacyBox!.y ||
+      privacyBox!.y + privacyBox!.height <= githubBox!.y
+    );
+    expect(overlap).toBe(false);
+    await github.click({ trial: true });
+    await privacy.click({ trial: true });
+  }
 });
 
 test("keeps a typed vessel name and later selection when saved vessels load late", async ({ page }) => {

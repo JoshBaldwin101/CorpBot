@@ -39,7 +39,7 @@ a { color: inherit; }
 .cargo-thumbs { display: flex; gap: 8px; overflow-x: auto; margin: 12px 0; }
 .cargo-thumb { width: 72px; height: 72px; object-fit: cover; }
 .cargo-actions { display: flex; gap: 12px; margin-top: 16px; }
-.privacy-link { position: fixed; left: 16px; bottom: 16px; color: #a6acaf; }
+.privacy-link { color: #a6acaf; }
 .pill:disabled { opacity: 0.4; cursor: default; }
 .app { min-height: 100vh; min-height: 100dvh; padding-bottom: 92px; }
 .app-bar, .app-main { width: min(1440px, calc(100% - max(32px, 11vw))); margin-inline: auto; }
@@ -499,12 +499,21 @@ a { color: inherit; }
 .landing .topbar,
 .landing .hero { position: relative; z-index: 2; }
 .landing .topbar { padding-top: calc(22px + env(safe-area-inset-top, 0px)); }
-.landing .github-link {
+.landing .landing-foot {
   position: fixed;
   left: calc(22px + env(safe-area-inset-left, 0px));
+  right: calc(22px + env(safe-area-inset-right, 0px));
   bottom: calc(22px + env(safe-area-inset-bottom, 0px));
   z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: max-content;
+  max-width: calc(100vw - 44px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
+}
+.landing .github-link {
   display: inline-flex;
+  flex: none;
   color: #f4efe2;
   opacity: 0.5;
   text-decoration: none;
@@ -512,6 +521,15 @@ a { color: inherit; }
 .landing .github-link:hover,
 .landing .github-link:focus-visible { opacity: 1; }
 .landing .github-link svg { width: 1.45rem; height: 1.45rem; }
+.landing .privacy-link {
+  position: static;
+  flex: none;
+  color: #a6acaf;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.landing .privacy-link:hover,
+.landing .privacy-link:focus-visible { color: #f4efe2; }
 .landing .topbar a { text-decoration: none; }
 .landing .hero {
   flex: 1;
@@ -1134,7 +1152,9 @@ a { color: inherit; }
 .cargo-vessel { display: flex; justify-content: space-between; gap: 12px; padding: 12px 0; border-top: 1px solid #292c2e; }
 .cargo-split { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(280px, 0.85fr); gap: 28px 40px; align-items: start; }
 .cargo-route { display: flex; align-items: center; gap: 12px; margin: 8px 0 20px; font-size: 1.35rem; letter-spacing: -0.03em; }
-.cargo-route .dot { width: 8px; height: 8px; border-radius: 999px; background: #a8f07a; flex: none; }
+.cargo-route .dot { width: 8px; height: 8px; border-radius: 999px; background: #a6acaf; flex: none; }
+.cargo-route .dot.confirmed { background: #a8f07a; }
+.cargo-route .dot.failed { background: #ff8665; }
 .cargo-route .line { flex: 1; height: 1px; background: #292c2e; }
 .cargo-photo { width: 100%; max-height: 420px; object-fit: contain; background: #101112; border-radius: 12px; }
 .cargo-thumbs { display: flex; gap: 8px; overflow-x: auto; margin: 12px 0; padding-bottom: 4px; }
@@ -1215,14 +1235,17 @@ a { color: inherit; }
 .cargo-voyage h1, .cargo-batch h1 { margin: 0; font-size: clamp(1.8rem, 4vw, 2.6rem); letter-spacing: -0.045em; font-weight: 520; }
 .cargo-voyage-head, .cargo-batch-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 16px 24px; align-items: flex-start; }
 .cargo-voyage-meta { margin: 8px 0 0; }
+.cargo-voyage-tools-col { display: flex; flex-direction: column; align-items: flex-end; gap: 10px; min-width: 0; }
 .cargo-voyage-tools { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: flex-end; }
 .cargo-live { display: inline-flex; align-items: center; gap: 8px; color: #a6acaf; }
 .cargo-live .dot { width: 8px; height: 8px; border-radius: 999px; background: #a6acaf; }
 .cargo-live.on { color: #ffffff; }
 .cargo-live.on .dot { background: #a8f07a; }
+.cargo-live.loss { color: #ff8665; }
+.cargo-live.loss .dot { background: #ff8665; }
 .cargo-add, .cargo-save { background: #a8f07a; color: #041006; }
 .cargo-finish { background: #ffffff; color: #000000; }
-.cargo-live-row { display: flex; flex-wrap: wrap; gap: 10px; margin: 18px 0 8px; }
+.cargo-live-row { display: flex; flex-wrap: wrap; gap: 10px; margin: 0; justify-content: flex-end; }
 .cargo-live-chip { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 6px 12px; border: 1px solid #292c2e; border-radius: 999px; color: #a6acaf; }
 .cargo-live-chip.ok { color: #a8f07a; border-color: #2d4a28; }
 .cargo-live-chip.bad { color: #ff8665; border-color: #5a3228; }
@@ -1240,8 +1263,20 @@ a { color: inherit; }
 .cargo-gallery-meta { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
 .cargo-gallery-type { flex: 1; margin: 0; }
 .cargo-gallery-type select, .cargo-batch-type select { width: 100%; border: 1px solid #3a3e41; border-radius: 10px; padding: 10px 12px; background: #101112; color: #ffffff; }
-.cargo-resized { margin: 6px 0 0; font-size: 0.85rem; }
 .cargo-progress { height: 6px; margin: 12px 0 16px; border-radius: 999px; background: #1b1d1f; overflow: hidden; }
+.cargo-evidence-preview { margin: 0 0 16px; }
+.cargo-evidence-preview summary { cursor: pointer; color: #a6acaf; }
+.cargo-evidence-preview ul { margin: 8px 0 0; padding: 0 0 0 18px; color: #d5d8da; }
+.cargo-evidence-preview li { margin: 4px 0; }
+.cargo-loss-summary { margin: 20px 0 8px; padding: 16px 0 4px; border-top: 1px solid #292c2e; }
+.cargo-loss-kicker { margin: 0 0 6px; color: #a6acaf; font-size: 0.78rem; letter-spacing: 0.12em; text-transform: uppercase; }
+.cargo-loss-summary.recorded .cargo-loss-kicker,
+.cargo-loss-summary.recorded h2 { color: #ff8665; }
+.cargo-loss-summary h2 { margin: 0 0 10px; font-size: 1.25rem; font-weight: 560; letter-spacing: -0.03em; }
+.cargo-loss-copy { margin: 0 0 8px; }
+.cargo-loss-copy span { display: block; color: #a6acaf; font-size: 0.85rem; margin-bottom: 2px; }
+.cargo-loss-pending { margin: 8px 0 0; color: #e6c36a; }
+.cargo-loss-unpaid { margin: 8px 0 0; color: #ff8665; }
 .cargo-progress span { display: block; height: 100%; background: #a8f07a; }
 .cargo-checklist { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
 .cargo-checklist button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 6px 0; border: 0; background: transparent; color: #ffffff; text-align: left; cursor: pointer; }
@@ -1282,8 +1317,10 @@ a { color: inherit; }
 }
 @media (max-width: 640px) {
   .cargo-gallery, .cargo-batch-grid { grid-template-columns: minmax(0, 1fr); }
+  .cargo-voyage-tools-col { width: 100%; align-items: stretch; }
   .cargo-voyage-tools { width: 100%; justify-content: flex-start; }
   .cargo-voyage-tools .pill { flex: 1 1 auto; justify-content: center; }
+  .cargo-live-row { justify-content: flex-start; }
   .cargo-batch-foot { align-items: stretch; }
   .cargo-batch-foot .cargo-actions { width: 100%; }
   .cargo-batch-foot .pill { flex: 1 1 auto; justify-content: center; }
