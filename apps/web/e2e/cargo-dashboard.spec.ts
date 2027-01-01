@@ -571,6 +571,114 @@ for (const width of [1440, 390]) {
   });
 }
 
+test.describe("cargo form focus and local month", () => {
+  test.use({ timezoneId: "America/Los_Angeles" });
+
+  test("keeps Report loss typing focused through background refreshes", async ({ page }) => {
+    await mockApi(page, "player");
+    await page.goto(`/app/${GUILD}/cargo/${RUN_ACTIVE}`);
+    await page.getByRole("button", { name: "Voyage actions" }).click();
+    await page.getByRole("menuitem", { name: "Report loss" }).click();
+    const reason = page.getByLabel("Reason");
+    await reason.click();
+    await reason.pressSequentially("ab", { delay: 40 });
+    await expect(reason).toBeFocused();
+    await page.waitForTimeout(4500);
+    await expect(reason).toBeFocused();
+    await reason.pressSequentially("andoned ship", { delay: 40 });
+    await expect(reason).toHaveValue("abandoned ship");
+    await expect(reason).toBeFocused();
+    const caret = await reason.evaluate((node) => (node as HTMLInputElement).selectionStart);
+    expect(caret).toBe("abandoned ship".length);
+  });
+
+  test("keeps cancel, finish and start form input through refreshes", async ({ page }) => {
+    await mockApi(page, "player");
+    await page.goto(`/app/${GUILD}/cargo/${RUN_ACTIVE}`);
+    await page.getByRole("button", { name: "Voyage actions" }).click();
+    await page.getByRole("menuitem", { name: "Cancel voyage" }).click();
+    const cancelReason = page.getByLabel("Reason");
+    await cancelReason.click();
+    await cancelReason.pressSequentially("never left", { delay: 30 });
+    await page.waitForTimeout(4500);
+    await expect(cancelReason).toHaveValue("never left");
+    await expect(cancelReason).toBeFocused();
+    await page.keyboard.press("Escape");
+
+    await page.goto(`/app/${GUILD}/cargo/${RUN}`);
+    const travelled = page.getByLabel("Travelled km");
+    await travelled.click();
+    await travelled.fill("");
+    await travelled.pressSequentially("37.4", { delay: 30 });
+    await page.waitForTimeout(4500);
+    await expect(travelled).toHaveValue("37.4");
+    await expect(travelled).toBeFocused();
+
+    await page.goto(`/app/${GUILD}/cargo`);
+    await page.getByRole("button", { name: "Start run" }).click();
+    await page.getByLabel("Vessel").selectOption({ label: "New vessel" });
+    const ship = page.getByLabel("Ship name");
+    await ship.click();
+    await ship.pressSequentially("Nightjar", { delay: 30 });
+    await expect(ship).toHaveValue("Nightjar");
+    await expect(ship).toBeFocused();
+  });
+
+  test("shows December dashboard totals and history for a Pacific evening after UTC has entered January", async ({ page }) => {
+    await mockApi(page, "player");
+    await page.route(`**/api/guilds/${GUILD}/cargo/me**`, async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          capabilities: { owner: false, administrator: false, manageGuild: false, reviewer: false },
+          unavailable: false,
+          cargoVisible: true,
+          moduleEnabled: true,
+          accessOn: true,
+          reviewCount: 0,
+          flaggedCount: 0,
+          consent: { accepted: true, noticeVersion: "2026-12-30", readingAvailable: false },
+          dashboard: {
+            earnings: 605,
+            paidRuns: 1,
+            distanceMetres: 37400,
+            awaitingReview: 0,
+            currencySymbol: "$MH",
+            moneyUnit: "custom",
+            month: "2026-12",
+            timeZone: "America/Los_Angeles",
+          },
+        }),
+      });
+    });
+    await page.route(`**/api/guilds/${GUILD}/cargo/runs**`, async (route) => {
+      const url = new URL(route.request().url());
+      if (url.pathname !== `/api/guilds/${GUILD}/cargo/runs`) {
+        await route.fallback();
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          runs: [{ ...paidRun, closedAt: "2027-01-01T02:00:00.000Z", submittedAt: "2026-12-31T20:00:00.000Z", startedAt: "2026-12-31T18:00:00.000Z" }],
+        }),
+      });
+    });
+    await page.goto(`/app/${GUILD}/cargo`);
+    await expect(page.getByText("December earnings")).toBeVisible();
+    await expect(page.locator(".metric-value")).toHaveText("605 $MH");
+    await expect(page.locator(".cargo-stat").filter({ hasText: "Paid runs" }).locator("strong")).toHaveText("1");
+    await expect(page.locator(".cargo-stat").filter({ hasText: "Distance sailed" }).locator("strong")).toHaveText("37.4 km");
+    await page.getByRole("tab", { name: "History" }).click();
+    await page.getByLabel("Month").fill("2026-12");
+    await expect(page.getByText("1 voyages")).toBeVisible();
+    await page.getByLabel("Month").fill("2027-01");
+    await expect(page.getByText("0 voyages")).toBeVisible();
+  });
+});
+
 test("keeps a typed vessel name and later selection when saved vessels load late", async ({ page }) => {
   await mockApi(page, "player");
   let release!: () => void;

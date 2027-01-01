@@ -24,8 +24,8 @@ const hashes = {
 
 export type CargoHarness = Awaited<ReturnType<typeof createCargoHarness>>;
 
-export async function createCargoHarness() {
-  const app = tempApp();
+export async function createCargoHarness(options: { clock?: () => Date } = {}) {
+  const app = tempApp(options.clock ? { clock: options.clock } : {});
   primeWork(app.services, GUILD_A, 10);
   withImmediate(app.sqlite, () => {
     app.services.universe.ensurePersonUnlocked(GUILD_A, USER_B, "Bea", "Bea");

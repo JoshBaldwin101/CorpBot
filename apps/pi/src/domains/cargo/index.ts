@@ -1,4 +1,4 @@
-import { CARGO_NOTICE_VERSION, moneyUnitFor } from "@corpbot/shared";
+import { CARGO_NOTICE_VERSION, calendarMonthInTimeZone, currentCalendarMonth, moneyUnitFor, resolveCargoTimeZone } from "@corpbot/shared";
 import type { SqliteDatabase } from "../../db/connection.js";
 import { withImmediate } from "../../db/tx.js";
 import { nowIso } from "../../ids.js";
@@ -17,6 +17,7 @@ import { createRetention } from "../../cargo/retention.js";
 import { createExtraction, loadExtractionConfig, writeAiReadings, type CargoReading } from "../../cargo/extraction.js";
 import { createAttendanceTracker, type VoiceDirectory } from "../../cargo/attendance-tracker.js";
 import { withImmediate as withCargoTx } from "../../db/tx.js";
+import { AppError } from "../../errors.js";
 
 export function createCargo(
   sqlite: SqliteDatabase,
@@ -72,8 +73,8 @@ export function createCargo(
     options.fetchImpl,
   );
 
-  function dashboard(guildId: string, userId: string) {
-    const month = clock().toISOString().slice(0, 7);
+  function dashboard(guildId: string, userId: string, timeZone = "UTC") {
+    const month = currentCalendarMonth(clock(), timeZone);
     const rows = sqlite
       .prepare("SELECT state, payout, travelled_metres, closed_at FROM cargo_runs WHERE guild_id = ? AND owner_user_id = ?")
       .all(guildId, userId) as { state: string; payout: number | null; travelled_metres: number | null; closed_at: string | null }[];
@@ -83,7 +84,7 @@ export function createCargo(
     let awaitingReview = 0;
     for (const row of rows) {
       if (row.state === "submitted") awaitingReview += 1;
-      if (row.state !== "paid" || !row.closed_at?.startsWith(month)) continue;
+      if (row.state !== "paid" || !row.closed_at || calendarMonthInTimeZone(row.closed_at, timeZone) !== month) continue;
       paidRuns += 1;
       earnings += row.payout ?? 0;
       distanceMetres += row.travelled_metres ?? 0;
@@ -101,6 +102,8 @@ export function createCargo(
       awaitingReview,
       currencySymbol,
       moneyUnit: moneyUnitFor("", currencySymbol),
+      month,
+      timeZone,
     };
   }
 
@@ -218,10 +221,16 @@ export function createCargo(
       });
       return consent(userId);
     },
-    me(guildId: string, actor: Actor) {
+    me(guildId: string, actor: Actor, timeZone?: string) {
       const settingsRow = settings.get(guildId);
       const flags = typeof actor.capabilities === "object" ? actor.capabilities : null;
       const counts = flags && (flags.reviewer || flags.owner || flags.administrator) ? runs.counts(guildId, actor) : { review: 0, flagged: 0 };
+      let zone = "UTC";
+      try {
+        zone = resolveCargoTimeZone(timeZone);
+      } catch {
+        throw new AppError("INVALID", "Choose a valid time zone.", 422);
+      }
       return {
         capabilities: flags ? { ...flags, reviewer: flags.reviewer || flags.owner || flags.administrator } : flags,
         unavailable: actor.capabilities === "unavailable",
@@ -231,7 +240,7 @@ export function createCargo(
         reviewCount: counts.review,
         flaggedCount: counts.flagged,
         consent: consent(actor.userId),
-        dashboard: dashboard(guildId, actor.userId),
+        dashboard: dashboard(guildId, actor.userId, zone),
       };
     },
     close() {

@@ -442,6 +442,122 @@ describe("batch 3 Discord lifecycle", () => {
     expect(jsonOf(pick.modals[0])).not.toContain("https://corpbot.app/privacy");
   });
 
+  it("rejects Discord photo uploads after a loss report and keeps Other evidence hidden until it is stored", async () => {
+    const { app, from, to } = setup();
+    const started = app.services.cargo.runs.start(GUILD_A, owner, {
+      requestId: "photos-after-loss",
+      vesselName: "Kestrel",
+      propulsion: "steam",
+      registrationStatus: "registered",
+      fromPortId: from.id,
+      toPortId: to.id,
+      cargo: ["coal"],
+    });
+    const bytes = await sharp({ create: { width: 12, height: 12, channels: 3, background: { r: 9, g: 8, b: 7 } } }).jpeg().toBuffer();
+    const previous = globalThis.fetch;
+    globalThis.fetch = async () => new Response(bytes, { status: 200, headers: { "content-type": "image/jpeg", "content-length": String(bytes.length) } });
+    try {
+      const other = interaction(`cg:upload:${started.run.id}:other`, {
+        kind: "modal",
+        files: new Map([["photo-1", { id: "photo-1", url: "https://cdn.discordapp.com/attachments/1/2/other.jpg", size: bytes.length }]]),
+      });
+      await replyToCargoComponent(other.interaction as never, app.services, "https://corpbot.app");
+      expect(other.replies).toContain("Photos saved.");
+      const stored = app.services.cargo.runs.playerView(app.services.cargo.runs.load(GUILD_A, started.run.id));
+      expect(stored.evidence.some((item) => item.category === "other")).toBe(true);
+
+      app.services.cargo.runs.reportLoss(GUILD_A, started.run.id, owner, "loss-after-photo", app.services.cargo.runs.load(GUILD_A, started.run.id).edit_version, "abandoned", undefined, "Left the ship");
+      const submitted = app.services.cargo.runs.playerView(app.services.cargo.runs.load(GUILD_A, started.run.id));
+      expect(submitted.state).toBe("submitted");
+      const panelOpen = interaction(`cg:open:${started.run.id}`, { kind: "button" });
+      await replyToCargoComponent(panelOpen.interaction as never, app.services, "https://corpbot.app");
+      expect(jsonOf(panelOpen.replies[0])).toContain("Awaiting review");
+      expect(jsonOf(panelOpen.replies[0])).not.toContain("Add photos");
+
+      const photos = interaction(`cg:photos:${started.run.id}`, { kind: "button" });
+      await replyToCargoComponent(photos.interaction as never, app.services, "https://corpbot.app");
+      expect(jsonOf(photos.replies[0])).toMatch(/already submitted/);
+      const pick = interaction(`cg:photocat:${started.run.id}`, { kind: "select", values: ["other"] });
+      await replyToCargoComponent(pick.interaction as never, app.services, "https://corpbot.app");
+      expect(pick.modals).toHaveLength(0);
+      expect(jsonOf(pick.replies[0])).toMatch(/already submitted/);
+
+      const before = (app.sqlite.prepare("SELECT COUNT(*) AS n FROM cargo_evidence WHERE run_id = ? AND removed = 0").get(started.run.id) as { n: number }).n;
+      const uploadModal = interaction(`cg:upload:${started.run.id}:other`, {
+        kind: "modal",
+        files: new Map([["photo-2", { id: "photo-2", url: "https://cdn.discordapp.com/attachments/1/2/late.jpg", size: bytes.length }]]),
+      });
+      await replyToCargoComponent(uploadModal.interaction as never, app.services, "https://corpbot.app");
+      expect(uploadModal.replies).not.toContain("Photos saved.");
+      expect(jsonOf(uploadModal.replies)).toMatch(/already submitted/);
+      expect((app.sqlite.prepare("SELECT COUNT(*) AS n FROM cargo_evidence WHERE run_id = ? AND removed = 0").get(started.run.id) as { n: number }).n).toBe(before);
+    } finally {
+      globalThis.fetch = previous;
+    }
+  });
+
+  it("allows Discord Other uploads while an evidence request is open and shows them afterwards", async () => {
+    const harness = await createCargoHarness();
+    harnesses.push(harness);
+    const started = await harness.call("player", "POST", `/v1/guilds/${GUILD_A}/cargo/runs`, {
+      requestId: crypto.randomUUID(),
+      vesselName: "Kestrel",
+      propulsion: "steam",
+      registrationStatus: "registered",
+      fromPortId: harness.from.id,
+      toPortId: harness.to.id,
+      cargo: ["coal"],
+    });
+    const runId = (started.body.run as { id: string }).id;
+    let run = harness.app.services.cargo.runs.load(GUILD_A, runId);
+    await harness.call("player", "POST", `/v1/guilds/${GUILD_A}/cargo/runs/${runId}/finish`, { requestId: crypto.randomUUID(), expectedEditVersion: run.edit_version });
+    run = harness.app.services.cargo.runs.load(GUILD_A, runId);
+    await harness.call("player", "PATCH", `/v1/guilds/${GUILD_A}/cargo/runs/${runId}/draft`, {
+      requestId: crypto.randomUUID(),
+      expectedEditVersion: run.edit_version,
+      travelledMetres: 37_400,
+      maxSpeedHundredths: 1410,
+      lines: [{ type: "coal", loaded: 150_262, delivered: 150_262, lost: 0 }],
+    });
+    run = harness.app.services.cargo.runs.load(GUILD_A, runId);
+    await harness.call("player", "POST", `/v1/guilds/${GUILD_A}/cargo/runs/${runId}/submit`, {
+      requestId: crypto.randomUUID(),
+      expectedEditVersion: run.edit_version,
+      statement: "This voyage followed the cargo rules",
+      declarations: [],
+    });
+    run = harness.app.services.cargo.runs.load(GUILD_A, runId);
+    expect(
+      (
+        await harness.call("reviewer", "POST", `/v1/guilds/${GUILD_A}/cargo/runs/${runId}/evidence-requests`, {
+          requestId: crypto.randomUUID(),
+          expectedVersion: run.version,
+          question: "Need another photo.",
+        })
+      ).status,
+    ).toBe(200);
+    const bytes = await sharp({ create: { width: 12, height: 12, channels: 3, background: { r: 4, g: 5, b: 6 } } }).jpeg().toBuffer();
+    const previous = globalThis.fetch;
+    globalThis.fetch = async () => new Response(bytes, { status: 200, headers: { "content-type": "image/jpeg", "content-length": String(bytes.length) } });
+    try {
+      const panelOpen = interaction(`cg:open:${runId}`, { kind: "button" });
+      await replyToCargoComponent(panelOpen.interaction as never, harness.app.services, "https://corpbot.app");
+      expect(jsonOf(panelOpen.replies[0])).toContain("Add photos");
+      const uploadModal = interaction(`cg:upload:${runId}:other`, {
+        kind: "modal",
+        files: new Map([["photo-1", { id: "photo-1", url: "https://cdn.discordapp.com/attachments/1/2/request-other.jpg", size: bytes.length }]]),
+      });
+      await replyToCargoComponent(uploadModal.interaction as never, harness.app.services, "https://corpbot.app");
+      expect(uploadModal.replies).toContain("Photos saved.");
+      const player = harness.app.services.cargo.runs.playerView(harness.app.services.cargo.runs.load(GUILD_A, runId));
+      const reviewerRun = harness.app.services.cargo.runs.reviewerView(harness.app.services.cargo.runs.load(GUILD_A, runId));
+      expect(player.evidence.some((item) => item.category === "other")).toBe(true);
+      expect(reviewerRun.evidence.some((item) => item.category === "other")).toBe(true);
+    } finally {
+      globalThis.fetch = previous;
+    }
+  });
+
   it("stores a Discord photo after downloading the attachment", async () => {
     const { app, from, to } = setup();
     app.services.cargo.acceptConsent(USER_B, GUILD_A);

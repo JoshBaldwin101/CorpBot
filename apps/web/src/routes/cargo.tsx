@@ -10,8 +10,12 @@ import {
   formatMoney,
   formatSignedMoney,
   hasCargoReviewerAccess,
+  cargoMonthLabel,
+  currentCalendarMonth,
   moneyUnitFor,
   requiredPhotoCategories,
+  resolveCargoTimeZone,
+  voyageHistoryMonth,
   type CargoMe,
   type CargoPlayerRun,
   type CargoReviewerRun,
@@ -109,8 +113,16 @@ function shortDate(value: string | null | undefined): string {
   return new Date(value).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 }
 
-function monthLabel(date = new Date()): string {
-  return date.toLocaleDateString("en-GB", { month: "long" });
+function browserTimeZone(): string {
+  try {
+    return resolveCargoTimeZone(Intl.DateTimeFormat().resolvedOptions().timeZone);
+  } catch {
+    return "UTC";
+  }
+}
+
+function monthLabel(month?: string): string {
+  return cargoMonthLabel(month ?? currentCalendarMonth(new Date(), browserTimeZone()));
 }
 
 function useMoney(me: CargoMe | undefined) {
@@ -137,7 +149,8 @@ export function CargoHome({ start = false }: { start?: boolean }) {
   const { guildId = "" } = useParams();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
-  const me = useGet<CargoMe>(isGuildId(guildId) ? `/api/guilds/${guildId}/cargo/me` : null);
+  const timeZone = browserTimeZone();
+  const me = useGet<CargoMe>(isGuildId(guildId) ? `/api/guilds/${guildId}/cargo/me?timeZone=${encodeURIComponent(timeZone)}` : null);
   const reviewer = hasCargoReviewerAccess(me.data?.capabilities);
   const admin = Boolean(me.data?.capabilities?.owner || me.data?.capabilities?.administrator);
   const requested = params.get("scope");
@@ -165,7 +178,7 @@ export function CargoHome({ start = false }: { start?: boolean }) {
     const haystack = `${run.number} ${run.vesselName} ${run.fromPort} ${run.toPort} ${"ownerName" in run ? run.ownerName : ""} ${run.state}`.toLowerCase();
     if (!haystack.includes(historyQuery.trim().toLowerCase())) return false;
     if (historyStatus && run.state !== historyStatus) return false;
-    if (historyPeriod && !(run.closedAt ?? run.submittedAt ?? run.startedAt).startsWith(historyPeriod)) return false;
+    if (historyPeriod && voyageHistoryMonth(run, timeZone) !== historyPeriod) return false;
     return true;
   });
   const historyPaid = history.filter((run) => run.state === "paid").reduce((sum, run) => sum + (run.estimate ?? 0), 0);
@@ -200,7 +213,7 @@ export function CargoHome({ start = false }: { start?: boolean }) {
       {tab === "mine" ? (
         <div className="cargo-dash">
           <div>
-            <p className="cargo-earn">{monthLabel()} earnings</p>
+            <p className="cargo-earn">{monthLabel(me.data.dashboard?.month)} earnings</p>
             <p className="metric-value">{money.money(me.data.dashboard?.earnings ?? 0)}</p>
             <div className="cargo-stats">
               <div className="cargo-stat">

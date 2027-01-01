@@ -1,7 +1,7 @@
 import type { CargoPlayerRun } from "@corpbot/shared";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { MoreHorizontal } from "lucide-react";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { apiSend, useGet } from "../../lib/api";
 import { cargoRequestId } from "../../lib/cargo-action";
 import { SearchSelect } from "./SearchSelect";
@@ -21,6 +21,9 @@ export function VoyageActions({ guildId, run, onDone }: { guildId: string; run: 
   const [streamer, setStreamer] = useState(run.liveAttendance?.streamerUserId ?? "");
   const [error, setError] = useState<string | null>(null);
   const members = useGet<{ members: Member[] }>(streamerOpen ? `/api/guilds/${guildId}/cargo/members?query=${encodeURIComponent(memberQuery)}` : null);
+  const closeLoss = useCallback(() => setLossOpen(false), []);
+  const closeCancel = useCallback(() => setCancelOpen(false), []);
+  const closeStreamer = useCallback(() => setStreamerOpen(false), []);
   const open = run.state === "active" || run.state === "paused" || run.state === "ended";
   if (!open) return null;
   return (
@@ -67,7 +70,7 @@ export function VoyageActions({ guildId, run, onDone }: { guildId: string; run: 
       <Modal
         open={lossOpen}
         title="Report loss"
-        onClose={() => setLossOpen(false)}
+        onClose={closeLoss}
       >
         <p>Choose what happened. A loss report does not need photographs.</p>
         <fieldset className="cargo-choice">
@@ -116,7 +119,7 @@ export function VoyageActions({ guildId, run, onDone }: { guildId: string; run: 
           </button>
         </div>
       </Modal>
-      <Modal open={cancelOpen} title="Cancel voyage" onClose={() => setCancelOpen(false)}>
+      <Modal open={cancelOpen} title="Cancel voyage" onClose={closeCancel}>
         <p>Cancel this voyage only if the ship never left port and no cargo was lost. If the ship may have sailed, a reviewer needs to close it.</p>
         <label className="cargo-field">
           <span>Reason</span>
@@ -153,7 +156,7 @@ export function VoyageActions({ guildId, run, onDone }: { guildId: string; run: 
           </button>
         </div>
       </Modal>
-      <Modal open={streamerOpen} title="Change streamer" onClose={() => setStreamerOpen(false)}>
+      <Modal open={streamerOpen} title="Change streamer" onClose={closeStreamer}>
         <SearchSelect
           label="Streamer"
           value={streamer}

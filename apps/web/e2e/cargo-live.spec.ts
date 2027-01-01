@@ -138,12 +138,12 @@ for (const width of [1440, 390]) {
       await page.goto(`/app/${GUILD}/cargo`);
       await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
       await expect(page.getByRole("button", { name: "Start run" })).toBeVisible();
-      await page.route("**/api/guilds/**/cargo/me", async (route) => {
+      await page.route("**/api/guilds/**/cargo/me**", async (route) => {
         await route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: { code: "UNAVAILABLE", message: "Try again." } }) });
       });
       await page.reload();
       await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
-      await page.unroute("**/api/guilds/**/cargo/me");
+      await page.unroute("**/api/guilds/**/cargo/me**");
       await page.getByRole("button", { name: "Try again" }).click();
       await expect(page.getByRole("heading", { name: "Cargo runs" })).toBeVisible();
     });

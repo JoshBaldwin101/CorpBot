@@ -1,4 +1,5 @@
 import {
+  canPlayerUploadEvidence,
   evidenceCategoryProgress,
   optionalPhotoCategories,
   photoCategoryLabel,
@@ -50,8 +51,7 @@ export function categoryLabel(category: string): string {
 
 export function canEditEvidence(run: CargoPlayerRun, reviewer: boolean): boolean {
   if (reviewer) return false;
-  if (run.state === "active" || run.state === "paused" || run.state === "ended") return true;
-  return run.state === "submitted" && run.openRequest?.status === "open";
+  return canPlayerUploadEvidence(run.state, run.openRequest?.status);
 }
 
 export function canRemoveEvidence(run: CargoPlayerRun, reviewer: boolean): boolean {
