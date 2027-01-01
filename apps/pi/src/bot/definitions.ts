@@ -36,7 +36,7 @@ const corporation = new SlashCommandBuilder()
   .addSubcommand((sub) =>
     sub
       .setName("manage")
-      .setDescription("Manage your employment, shares, and corporate responsibilities.")
+      .setDescription("Manage your employment, offer shares, and corporate responsibilities.")
       .addStringOption((option) =>
         option.setName("corporation").setDescription("Corporation name").setRequired(false).setAutocomplete(true),
       ),
@@ -55,7 +55,6 @@ export const commandDefinitions = [
     .setDescription("Draw this server's configured wage.")
     .setDMPermission(false)
     .addStringOption(employerOption),
-  new SlashCommandBuilder().setName("w").setDescription("Draw this server's configured wage.").setDMPermission(false),
   new SlashCommandBuilder().setName("balance").setDescription("Show your balance in this server.").setDMPermission(false),
   new SlashCommandBuilder()
     .setName("pay")

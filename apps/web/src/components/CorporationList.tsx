@@ -1,4 +1,4 @@
-import { formatOwnership, ownershipPercent, type Overview } from "@corpbot/shared";
+import { formatOwnership, ownershipPercent, shareCountLabel, type Overview } from "@corpbot/shared";
 import { Link } from "react-router";
 
 const VISIBLE = 6;
@@ -38,7 +38,7 @@ export function CorporationList({
                 </span>
                 <span className="holding-bottom">
                   <span>
-                    {item.shares} {item.shares === 1 ? "share" : "shares"}
+                    {shareCountLabel(item.shares)}
                   </span>
                   {percent !== null ? <span>{formatOwnership(percent)}</span> : null}
                 </span>

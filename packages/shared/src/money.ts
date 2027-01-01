@@ -27,6 +27,25 @@ export function formatSignedMoney(amount: number, unit: MoneyUnit, symbol = ""):
   return formatMoney(amount, unit, symbol);
 }
 
+export function currencyInputUnit(unit: MoneyUnit, symbol = ""): string {
+  if (unit === "usd") return "$";
+  return symbol.trim();
+}
+
+export function formatExactMoney(amount: number, unit: MoneyUnit, symbol = ""): string {
+  if (unit === "usd") {
+    return new Intl.NumberFormat("en-US", {
+      style: "currency",
+      currency: "USD",
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 3,
+    }).format(amount);
+  }
+  const formatted = amount.toLocaleString("en-US", { maximumFractionDigits: 3 });
+  const unitSymbol = symbol.trim();
+  return unitSymbol ? `${formatted} ${unitSymbol}` : formatted;
+}
+
 export function formatChangePercent(percent: number): string {
   const rounded = percent.toFixed(2);
   return percent > 0 ? `+${rounded}%` : `${rounded}%`;

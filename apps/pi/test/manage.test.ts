@@ -207,7 +207,7 @@ describe("corporation manage command", () => {
     };
     expect(corporation.options?.map((option) => option.name)).toEqual(["create", "info", "manage", "members"]);
     const manage = corporation.options?.find((option) => option.name === "manage");
-    expect(manage?.description).toBe("Manage your employment, shares, and corporate responsibilities.");
+    expect(manage?.description).toBe("Manage your employment, offer shares, and corporate responsibilities.");
     expect(manage?.options?.[0]).toMatchObject({ name: "corporation", required: false });
     const app = open();
     for (const subcommand of ["leave", "offer-employment", "profile-edit"]) {
@@ -262,13 +262,13 @@ describe("corporation manage command", () => {
     expect(manageReplyPayload(gov.services, employeeShares, "https://corpbot.test").embeds[0]?.description).toBe("Employee • 25 shares");
     expect(labels(manageReplyPayload(gov.services, employeeShares, "https://corpbot.test"))).toEqual([
       "Open Dashboard",
-      "Offer Shares",
+      "Manage Shares",
       "Leave Corporation",
     ]);
 
     const shareholder = openManageSession(gov.services, { guildId: GUILD_A, userId: USER_C, corporation: company.companyId });
     expect(manageReplyPayload(gov.services, shareholder, "https://corpbot.test").embeds[0]?.description).toBe("Shareholder • 75 shares");
-    expect(labels(manageReplyPayload(gov.services, shareholder, "https://corpbot.test"))).toEqual(["Open Dashboard", "Offer Shares"]);
+    expect(labels(manageReplyPayload(gov.services, shareholder, "https://corpbot.test"))).toEqual(["Open Dashboard", "Manage Shares"]);
 
     setShares(gov.sqlite, company.companyId, [
       { userId: USER_B, shares: 250 },
@@ -338,11 +338,13 @@ describe("corporation manage command", () => {
     const company = foundGoverned(gov, "Josh Corp");
     const session = openManageSession(gov.services, { guildId: GUILD_A, userId: USER_A, corporation: company.companyId });
     const home = manageReplyPayload(gov.services, session, "https://corpbot.test");
-    expect(labels(home)).toContain("Offer Shares");
+    expect(labels(home)).toContain("Manage Shares");
+    expect(labels(home)).not.toContain("Offer Shares");
     const sharesId = customIds(home).find((id) => parseManageCustomId(id)?.action === "shares");
     expect(sharesId).toBeTruthy();
     await click(gov, sharesId!);
     const afterShares = manageReplyPayload(gov.services, session, "https://corpbot.test");
+    expect(labels(afterShares)).toContain("Offer Shares");
     const newIdButton = customIds(afterShares).find((id) => parseManageCustomId(id)?.action === "shares:new");
     await click(gov, newIdButton!);
 
@@ -430,9 +432,10 @@ describe("corporation manage command", () => {
     setShares(gov.sqlite, company.companyId, [{ userId: USER_B, shares: 1000 }]);
     const session = openManageSession(gov.services, { guildId: GUILD_A, userId: USER_A, corporation: company.companyId });
     const view = manageReplyPayload(gov.services, session, "https://corpbot.test");
-    expect(labels(view)).toContain("Offer Shares");
+    expect(labels(view)).toContain("Manage Shares");
     await click(gov, customIds(view).find((id) => parseManageCustomId(id)?.action === "shares")!);
     const pendingView = manageReplyPayload(gov.services, session, "https://corpbot.test");
+    expect(JSON.stringify(pendingView.components.map((row) => row.toJSON()))).toContain("Rescind an offer");
     expect(JSON.stringify(pendingView.components.map((row) => row.toJSON()))).toContain("20 shares");
     expect(JSON.stringify(pendingView.components.map((row) => row.toJSON()))).toContain("40 CR");
     const rescindId = customIds(pendingView).find((id) => parseManageCustomId(id)?.action === "shares:rescind");

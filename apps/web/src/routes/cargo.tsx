@@ -1,5 +1,12 @@
 import {
   CARGO_RULE_BY_ID,
+  cargoQuantityUnit,
+  cargoTypeLabel,
+  formatCargoKm,
+  formatCargoKnots,
+  formatCargoQuantity,
+  formatCargoReading,
+  formatExactMoney,
   formatMoney,
   formatSignedMoney,
   hasCargoReviewerAccess,
@@ -14,6 +21,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { SearchSelect } from "../components/cargo/SearchSelect";
+import { UnitInput } from "../components/UnitInput";
 import { Brand, Modal } from "../components/ui";
 import { apiDelete, apiGet, apiSend, apiUpload, useGet } from "../lib/api";
 import { cargoRequestId } from "../lib/cargo-action";
@@ -60,7 +68,7 @@ const PHOTO_CATEGORIES = [
 const CLOSED = new Set(["paid", "denied", "loss_recorded", "cancelled", "reversed"]);
 
 function cargoLabel(type: string): string {
-  return CARGO_TYPES.find(([value]) => value === type)?.[1] ?? type.replaceAll("_", " ");
+  return CARGO_TYPES.find(([value]) => value === type)?.[1] ?? cargoTypeLabel(type);
 }
 
 function propulsionLabel(value?: string | null): string {
@@ -84,13 +92,15 @@ function stateLabel(state: string): string {
 }
 
 function km(metres: number | null | undefined): string {
-  if (metres == null) return "—";
-  return `${(metres / 1000).toFixed(1)} km`;
+  return formatCargoKm(metres);
 }
 
 function knots(hundredths: number | null | undefined): string {
-  if (hundredths == null) return "—";
-  return `${(hundredths / 100).toFixed(1)} kn`;
+  return formatCargoKnots(hundredths);
+}
+
+function cargoAmount(type: string, amount: number | null | undefined): string {
+  return formatCargoQuantity(type, amount);
 }
 
 function shortDate(value: string | null | undefined): string {
@@ -109,11 +119,8 @@ function useMoney(me: CargoMe | undefined) {
     symbol,
     money: (amount: number) => formatMoney(amount, unit, symbol),
     signed: (amount: number) => formatSignedMoney(amount, unit, symbol),
-    exact: (millionths: string) => {
-      const amount = Number(millionths) / 1_000_000;
-      const text = amount.toLocaleString("en-US", { maximumFractionDigits: 3 });
-      return symbol ? `${text} ${symbol}` : text;
-    },
+    unit,
+    exact: (millionths: string) => formatExactMoney(Number(millionths) / 1_000_000, unit, symbol),
   };
 }
 
@@ -362,7 +369,7 @@ function breakdownRows(run: CargoReviewerRun, money: ReturnType<typeof useMoney>
   const rows: Array<{ label: string; value: string }> = [];
   if (breakdown.baseMillionths) {
     rows.push({
-      label: run.lines.map((line) => `${line.delivered ?? "—"} ${cargoLabel(line.type).toLowerCase()}`).join(" · "),
+      label: run.lines.map((line) => cargoAmount(line.type, line.delivered)).join(" · "),
       value: money.exact(breakdown.baseMillionths),
     });
   } else if (breakdown.base) {
@@ -501,7 +508,7 @@ function ReviewPane({
           </div>
           <div>
             <span>Cargo</span>
-            <strong>{run.lines.map((line) => `${line.delivered ?? "—"} ${cargoLabel(line.type).toLowerCase()}`).join(", ")}</strong>
+            <strong>{run.lines.map((line) => `${cargoLabel(line.type)} ${cargoAmount(line.type, line.delivered)}`).join(", ")}</strong>
           </div>
         </div>
       </div>
@@ -516,7 +523,7 @@ function ReviewPane({
         {run.lines.map((line) => (
           <div className="cargo-kv" key={line.type}>
             <span>{cargoLabel(line.type)} delivered</span>
-            <span>{line.delivered ?? "—"}</span>
+            <span>{cargoAmount(line.type, line.delivered)}</span>
           </div>
         ))}
         <div className="cargo-kv">
@@ -984,7 +991,7 @@ function CargoRunDetail({ guildId, runId }: { guildId: string; runId: string }) 
               {run.lines.map((line) => (
                 <div className="cargo-kv" key={line.type}>
                   <span>{cargoLabel(line.type)} delivered</span>
-                  <span>{line.delivered ?? "—"}</span>
+                  <span>{cargoAmount(line.type, line.delivered)}</span>
                 </div>
               ))}
               {(run.uncertainFields ?? []).length > 0 ? <p>Check this.</p> : null}
@@ -1337,14 +1344,24 @@ function FinishForm({
       {run.lines.map((line) => (
         <label className="cargo-field" key={line.type}>
           <span>{cargoLabel(line.type)} delivered</span>
-          <input inputMode="decimal" value={delivered[line.type] ?? ""} onChange={(event) => setDelivered((current) => ({ ...current, [line.type]: event.target.value }))} />
+          <UnitInput
+            unit={cargoQuantityUnit(line.type)}
+            inputMode="decimal"
+            value={delivered[line.type] ?? ""}
+            onChange={(event) => setDelivered((current) => ({ ...current, [line.type]: event.target.value }))}
+          />
         </label>
       ))}
       {lostCargo
         ? run.lines.map((line) => (
             <label className="cargo-field" key={`${line.type}-loaded`}>
               <span>{cargoLabel(line.type)} loaded</span>
-              <input inputMode="decimal" value={loaded[line.type] ?? ""} onChange={(event) => setLoaded((current) => ({ ...current, [line.type]: event.target.value }))} />
+              <UnitInput
+                unit={cargoQuantityUnit(line.type)}
+                inputMode="decimal"
+                value={loaded[line.type] ?? ""}
+                onChange={(event) => setLoaded((current) => ({ ...current, [line.type]: event.target.value }))}
+              />
             </label>
           ))
         : null}
@@ -1713,7 +1730,8 @@ function ReviewerTools({
         {run.lines.map((line) => (
           <label className="cargo-field" key={line.type}>
             <span>{cargoLabel(line.type)} delivered</span>
-            <input
+            <UnitInput
+              unit={cargoQuantityUnit(line.type)}
               value={correction.delivered[line.type] ?? ""}
               onChange={(event) => setCorrection((current) => ({ ...current, delivered: { ...current.delivered, [line.type]: event.target.value } }))}
             />
@@ -1991,17 +2009,20 @@ function HistoryDetails({ run }: { run: CargoReviewerRun }) {
             </div>
           ))
         : null}
-      {readings.map((reading) => (
+      {readings.map((reading) => {
+        const formatted = formatCargoReading(reading.field, reading.value);
+        return (
         <div className="cargo-kv" key={`${reading.createdAt}-${reading.field}`}>
           <span>
-            {reading.field} · {reading.value ?? "—"}
+            {formatted.label} · {formatted.display}
           </span>
           <span className="muted">
             {reading.source}
             {reading.actorUserId ? ` · ${reading.actorUserId}` : ""}
           </span>
         </div>
-      ))}
+        );
+      })}
     </details>
   );
 }

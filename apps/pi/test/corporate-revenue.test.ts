@@ -360,7 +360,7 @@ describe("corporate work revenue", () => {
     const remembered = { ...call, idempotencyKey: "remembered", options: {} };
     const repeated = executeSlash(app.services, { ...remembered, name: "work" });
     expect(repeated).toBe("Worked for Northline. Generated 1 CR in corporate revenue. Earned 10 CR. Your balance is 20 CR.");
-    expect(executeSlash(app.services, { ...remembered, name: "w" })).toBe(repeated);
+    expect(executeSlash(app.services, { ...remembered, name: "w" })).toBe("That command is now /work.");
     expect(
       executePrefix(app.services, {
         guildId: call.guildId,

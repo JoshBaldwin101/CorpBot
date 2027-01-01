@@ -1,9 +1,11 @@
 import {
   forumListSchema,
+  currencyInputUnit,
   formatChangePercent,
   formatChartTime,
   formatMoney,
   formatSignedMoney,
+  moneyUnitFor,
   publicationListSchema,
   overviewHistorySchema,
   overviewSchema,
@@ -25,6 +27,7 @@ import { BalanceChart } from "../components/BalanceChart";
 import { ChangeBreakdown } from "../components/ChangeBreakdown";
 import { CorporationList } from "../components/CorporationList";
 import { RangeTabs } from "../components/RangeTabs";
+import { UnitInput } from "../components/UnitInput";
 import { StateMessage } from "../components/ui";
 import { apiSend, useGet } from "../lib/api";
 import { isGuildId } from "../lib/app-route";
@@ -283,6 +286,8 @@ export function Settings() {
     return null;
   }
   if (!form || !numbers) return <div className="skeleton" />;
+  const moneyUnit = moneyUnitFor(form.currencyName, form.currencySymbol);
+  const currencyUnit = currencyInputUnit(moneyUnit, form.currencySymbol);
   return (
     <section className="narrow">
       <h1>Settings</h1>
@@ -339,16 +344,17 @@ export function Settings() {
       >
         <label className="field">
           <span>Minimum</span>
-          <input type="number" value={numbers.workMin} min={0} onChange={(event) => setNumbers({ ...numbers, workMin: event.target.value })} />
+          <UnitInput type="number" unit={currencyUnit} value={numbers.workMin} min={0} onChange={(event) => setNumbers({ ...numbers, workMin: event.target.value })} />
         </label>
         <label className="field">
           <span>Maximum</span>
-          <input type="number" value={numbers.workMax} min={0} onChange={(event) => setNumbers({ ...numbers, workMax: event.target.value })} />
+          <UnitInput type="number" unit={currencyUnit} value={numbers.workMax} min={0} onChange={(event) => setNumbers({ ...numbers, workMax: event.target.value })} />
         </label>
         <label className="field">
-          <span>Cooldown seconds</span>
-          <input
+          <span>Cooldown</span>
+          <UnitInput
             type="number"
+            unit="seconds"
             value={numbers.workCooldownSeconds}
             min={0}
             onChange={(event) => setNumbers({ ...numbers, workCooldownSeconds: event.target.value })}
@@ -366,12 +372,13 @@ export function Settings() {
         <p className="lede">Filing fee and opening capital are whole units of this server's currency. Zero is allowed. A new corporation is not posted to Discord until a forum is set.</p>
         <label className="field">
           <span>Filing fee</span>
-          <input type="number" value={numbers.filingFee} min={0} onChange={(event) => setNumbers({ ...numbers, filingFee: event.target.value })} />
+          <UnitInput type="number" unit={currencyUnit} value={numbers.filingFee} min={0} onChange={(event) => setNumbers({ ...numbers, filingFee: event.target.value })} />
         </label>
         <label className="field">
           <span>Minimum starting capital</span>
-          <input
+          <UnitInput
             type="number"
+            unit={currencyUnit}
             value={numbers.minStartingCapital}
             min={0}
             onChange={(event) => setNumbers({ ...numbers, minStartingCapital: event.target.value })}
@@ -401,8 +408,9 @@ export function Settings() {
         </label>
         <label className="field">
           <span>Corporate revenue rate</span>
-          <input
+          <UnitInput
             type="number"
+            unit="%"
             value={rateText}
             min={0}
             max={100}

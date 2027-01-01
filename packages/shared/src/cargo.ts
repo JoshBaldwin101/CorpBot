@@ -780,3 +780,82 @@ export type CargoMe = z.infer<typeof cargoMeSchema>;
 export type CargoPlayerRun = z.infer<typeof cargoPlayerRunSchema>;
 export type CargoReviewerRun = z.infer<typeof cargoReviewerRunSchema>;
 export type CargoAck = z.infer<typeof cargoAckSchema>;
+
+const CARGO_QUANTITY_UNITS: Record<CargoType, { one: string; many: string }> = {
+  coal: { one: "piece", many: "pieces" },
+  oil: { one: "litre", many: "litres" },
+  large_crate: { one: "large crate", many: "large crates" },
+  small_crate: { one: "small crate", many: "small crates" },
+  car: { one: "car", many: "cars" },
+  log_10m: { one: "10 m log bundle", many: "10 m log bundles" },
+  log_5m: { one: "5 m log bundle", many: "5 m log bundles" },
+};
+
+const CARGO_TYPE_LABELS: Record<CargoType, string> = {
+  coal: "Coal",
+  oil: "Oil",
+  large_crate: "Large crate",
+  small_crate: "Small crate",
+  car: "Car",
+  log_10m: "10 m log",
+  log_5m: "5 m log",
+};
+
+export function cargoTypeLabel(type: string): string {
+  return CARGO_TYPE_LABELS[type as CargoType] ?? type.replaceAll("_", " ");
+}
+
+export function cargoQuantityUnit(type: string, amount = 2): string {
+  const units = CARGO_QUANTITY_UNITS[type as CargoType];
+  if (!units) return "";
+  return Math.abs(amount) === 1 ? units.one : units.many;
+}
+
+export function formatCargoQuantity(type: string, amount: number | null | undefined): string {
+  if (amount == null || !Number.isFinite(amount)) return "—";
+  const unit = cargoQuantityUnit(type, amount);
+  const count = amount.toLocaleString("en-US");
+  return unit ? `${count} ${unit}` : count;
+}
+
+export function formatCargoKm(metres: number | null | undefined): string {
+  if (metres == null) return "—";
+  return `${(metres / 1000).toFixed(1)} km`;
+}
+
+export function formatCargoKnots(hundredths: number | null | undefined): string {
+  if (hundredths == null) return "—";
+  return `${(hundredths / 100).toFixed(1)} kn`;
+}
+
+export function formatCargoReading(field: string, value: string | null): { label: string; display: string } {
+  if (value == null || value === "") {
+    return { label: cargoReadingLabel(field), display: "—" };
+  }
+  if (field === "travelledKm" || field === "directKm") {
+    const km = Number(value);
+    return { label: cargoReadingLabel(field), display: Number.isFinite(km) ? `${km.toFixed(1)} km` : value };
+  }
+  if (field === "maxSpeedKn" || field === "avgSpeedKn") {
+    const knots = Number(value);
+    return { label: cargoReadingLabel(field), display: Number.isFinite(knots) ? `${knots.toFixed(1)} kn` : value };
+  }
+  if (field === "cargoAmount" || field.startsWith("cargoAmount:")) {
+    const type = field.includes(":") ? field.slice(field.indexOf(":") + 1) : "";
+    const amount = Number(value);
+    return {
+      label: type ? `${cargoTypeLabel(type)} delivered` : "Cargo delivered",
+      display: Number.isFinite(amount) ? formatCargoQuantity(type, amount) : value,
+    };
+  }
+  return { label: cargoReadingLabel(field), display: value };
+}
+
+function cargoReadingLabel(field: string): string {
+  if (field === "travelledKm") return "Travelled";
+  if (field === "directKm") return "Direct";
+  if (field === "maxSpeedKn") return "Max speed";
+  if (field === "avgSpeedKn") return "Average speed";
+  if (field === "cargoAmount") return "Cargo delivered";
+  return field.replaceAll("_", " ");
+}

@@ -11,11 +11,12 @@ afterEach(() => {
 describe("command adapters", () => {
   it("registers work aliases and routes them through the same ledger operation", () => {
     const names = commandDefinitions.map((command) => command.name);
-    expect(names).toEqual(expect.arrayContaining(["work", "w", "balance", "pay", "corporation", "setup"]));
+    expect(names).toEqual(expect.arrayContaining(["work", "balance", "pay", "corporation", "setup"]));
+    expect(names).not.toContain("w");
     expect(names).not.toContain("bal");
     expect(names).not.toContain("status");
     expect(names).not.toContain("company");
-    expect(WORK_SLASH_NAMES).toEqual(["work", "w"]);
+    expect(WORK_SLASH_NAMES).toEqual(["work"]);
     expect(parsePrefix("!W")).toEqual({ command: "work" });
     expect(parsePrefix("!work")).toEqual({ command: "work" });
     expect(parsePrefix("!work please")).toBeNull();
@@ -45,11 +46,10 @@ describe("command adapters", () => {
       options: {},
     };
     const slash = executeSlash(app.services, { ...call, name: "work" });
-    const alias = executeSlash(app.services, { ...call, name: "w" });
     const prefix = executePrefix(app.services, { ...call, invocation: parsePrefix("!work")! });
     const short = executePrefix(app.services, { ...call, invocation: parsePrefix("!w")! });
     expect(slash).toBe("Worked independently. Earned 10 CR. Your balance is 10 CR.");
-    expect(alias).toBe(slash);
+    expect(executeSlash(app.services, { ...call, name: "w" })).toBe("That command is now /work.");
     expect(prefix).toBe(slash);
     expect(short).toBe(slash);
     expect(walletBalance(app.sqlite, GUILD_A, USER_A)).toBe(10);

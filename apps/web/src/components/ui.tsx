@@ -3,7 +3,13 @@ import { discordGuildIconUrl, formatMoney, formatSignedMoney } from "@corpbot/sh
 import * as AlertDialog from "@radix-ui/react-alert-dialog";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { ArrowDownRight, ArrowUpRight, ChevronDown, ChevronLeft, MoreHorizontal, Settings } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  cancelBackdropDismiss,
+  createBackdropDismissState,
+  noteBackdropPointerDown,
+  shouldDismissOnBackdropRelease,
+} from "../lib/backdrop-dismiss";
 import { useNavigate } from "react-router";
 import { installedGuilds } from "../lib/guilds";
 
@@ -382,6 +388,7 @@ export function Modal({
   onClose,
   onBack,
   closeDisabled = false,
+  backdropDismissDisabled = false,
   children,
   wide = false,
   className,
@@ -391,10 +398,13 @@ export function Modal({
   onClose: () => void;
   onBack?: () => void;
   closeDisabled?: boolean;
+  backdropDismissDisabled?: boolean;
   children: ReactNode;
   wide?: boolean;
   className?: string;
 }) {
+  const overlayRef = useRef<HTMLDivElement | null>(null);
+  const dismiss = useRef(createBackdropDismissState());
   useEffect(() => {
     if (!open) return;
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -419,24 +429,38 @@ export function Modal({
         first?.focus();
       }
     };
+    const onPointerUp = (event: PointerEvent) => {
+      const releasedOnBackdrop = overlayRef.current !== null && event.target === overlayRef.current;
+      if (shouldDismissOnBackdropRelease(dismiss.current, releasedOnBackdrop, !closeDisabled && !backdropDismissDisabled)) onClose();
+    };
+    const onPointerCancel = () => cancelBackdropDismiss(dismiss.current);
     window.addEventListener("keydown", onKey);
+    window.addEventListener("pointerup", onPointerUp);
+    window.addEventListener("pointercancel", onPointerCancel);
     return () => {
       window.removeEventListener("keydown", onKey);
+      window.removeEventListener("pointerup", onPointerUp);
+      window.removeEventListener("pointercancel", onPointerCancel);
       previous?.focus();
     };
-  }, [closeDisabled, open, onClose]);
+  }, [backdropDismissDisabled, closeDisabled, open, onClose]);
   if (!open) return null;
   const close = () => {
     if (!closeDisabled) onClose();
   };
   return (
-    <div className="modal-overlay" onClick={close}>
+    <div
+      ref={overlayRef}
+      className="modal-overlay"
+      onPointerDown={(event) => {
+        noteBackdropPointerDown(dismiss.current, event.target === event.currentTarget);
+      }}
+    >
       <div
         className={["modal", wide ? "wide" : "", className].filter(Boolean).join(" ")}
         role="dialog"
         aria-modal="true"
         aria-labelledby="corp-modal-title"
-        onClick={(event) => event.stopPropagation()}
       >
         <div className="modal-head">
           <div className="modal-title">

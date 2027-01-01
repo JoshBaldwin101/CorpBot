@@ -28,6 +28,7 @@ if (scope === "global") {
   assertCommandShapes(readCommandShapes(commandDefinitions), shapes);
   console.log(`Registered global commands: ${describeCommandShapes(shapes)}`);
   await removeOverridingGuildCommands(rest, config.discordClientId);
+  await retireLegacyCommandsEverywhere(rest, config.discordClientId);
 } else {
   const guildId = assertRegisterScope(scope, config.registerGuildId);
   if (scope === "guild") {
@@ -48,6 +49,13 @@ async function removeOverridingGuildCommands(rest: REST, applicationId: string):
   }
   for (const guildId of guildIds) {
     await clearGuildDuplicates(rest, applicationId, guildId, "if-present");
+  }
+}
+
+async function retireLegacyCommandsEverywhere(rest: REST, applicationId: string): Promise<void> {
+  const guildIds = await listBotGuildIds(rest);
+  for (const guildId of guildIds) {
+    await retireLegacyGuildCommands(rest, applicationId, guildId);
   }
 }
 

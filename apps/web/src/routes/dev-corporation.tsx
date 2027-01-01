@@ -35,7 +35,18 @@ function fixture(kind: "ceo" | "visitor"): CompanyDetail {
           { userId: "200000000000000002", name: "Ensign", joinedAt: "2026-01-02T00:00:00.000Z", avatar: null, wage: 8 },
         ]
       : [{ userId: "200000000000000002", name: "Ensign", joinedAt: "2026-01-01T00:00:00.000Z", avatar: null, wage: null }],
-    pendingOffers: [],
+    pendingOffers: ceo
+      ? [
+          {
+            id: "o0123456789abcdef01234567",
+            recipientUserId: "200000000000000003",
+            name: "Riley",
+            avatar: null,
+            wage: 6,
+            expiresAt: "2027-01-07T00:00:00.000Z",
+          },
+        ]
+      : [],
     holdings: [{ holderType: "user", holderId: ceo ? "200000000000000001" : "200000000000000002", holderName: ceo ? "Josh" : "Ensign", avatar: null, shares: 1000 }],
     moneyUnit: "custom",
     currencySymbol: "$MH",

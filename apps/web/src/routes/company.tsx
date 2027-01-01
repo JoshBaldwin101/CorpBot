@@ -1,5 +1,6 @@
 import {
   companyDetailSchema,
+  currencyInputUnit,
   describeWageChange,
   discordAvatarUrl,
   formatMoney,
@@ -13,6 +14,7 @@ import { ArrowRight, Bell, Briefcase, ChevronDown, LogOut, Pencil, Upload, Walle
 import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
 import { MemberPicker, useMemberPicker } from "../components/MemberPicker";
+import { UnitInput } from "../components/UnitInput";
 import { Avatar, MemberMenu, Modal, OfferMenu, StateMessage } from "../components/ui";
 import { apiSend, useGet } from "../lib/api";
 import { isCompanyId, isGuildId } from "../lib/app-route";
@@ -123,7 +125,7 @@ export function CompanyView({
         </div>
         <div className="corp-stat">
           <dt>Shares outstanding</dt>
-          <dd>{company.issuedShares.toLocaleString("en-US")}</dd>
+          <dd>{shareCountLabel(company.issuedShares)}</dd>
         </div>
         <div className="corp-stat">
           <dt>Efficiency</dt>
@@ -412,7 +414,14 @@ function ProfileModal({
   }
 
   return (
-    <Modal open={open} title="Edit company profile" onClose={close} closeDisabled={saving} className="profile-modal">
+    <Modal
+      open={open}
+      title="Edit company profile"
+      onClose={close}
+      closeDisabled={saving}
+      backdropDismissDisabled={dirty}
+      className="profile-modal"
+    >
       <form
         className="modal-form profile-form"
         onSubmit={(event) => {
@@ -585,7 +594,12 @@ function JobOffersModal({
         />
         <label className="field">
           <span>Daily wage</span>
-          <input value={wage} onChange={(event) => setWage(event.target.value)} inputMode="numeric" />
+          <UnitInput
+            unit={currencyInputUnit(company.moneyUnit, company.currencySymbol)}
+            value={wage}
+            onChange={(event) => setWage(event.target.value)}
+            inputMode="numeric"
+          />
         </label>
         {error ? <p className="loss">{error}</p> : null}
         <div className="modal-actions">
@@ -739,6 +753,7 @@ function PayrollModal({
       open={open}
       title={confirm ? "Confirm wage change" : "Payroll"}
       onClose={close}
+      backdropDismissDisabled={Boolean(editingId || confirm)}
       onBack={
         confirm
           ? () => {
@@ -983,9 +998,10 @@ function MemberWage({
       <label className="sr-only" htmlFor={`wage-${userId}`}>
         Wage for {name}
       </label>
-      <input
+      <UnitInput
         id={`wage-${userId}`}
         aria-label={`Wage for ${name}`}
+        unit={currencyInputUnit(moneyUnit, currencySymbol)}
         inputMode="numeric"
         value={draft}
         autoFocus

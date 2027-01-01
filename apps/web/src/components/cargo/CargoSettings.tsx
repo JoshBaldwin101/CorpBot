@@ -1,4 +1,6 @@
+import { currencyInputUnit, moneyUnitFor } from "@corpbot/shared";
 import { useMemo, useState } from "react";
+import { UnitInput } from "../UnitInput";
 import { apiSend, useGet } from "../../lib/api";
 import { SearchSelect } from "./SearchSelect";
 
@@ -56,7 +58,7 @@ export function CargoSettings({ guildId }: { guildId: string }) {
   const channels = useGet<{ channels: Channel[] }>(`/api/guilds/${guildId}/cargo/channels`);
   const roles = useGet<{ roles: Role[] }>(`/api/guilds/${guildId}/cargo/roles`);
   const ports = useGet<{ ports: Port[] }>(`/api/guilds/${guildId}/cargo/ports`);
-  const overview = useGet<{ settings: { currencySymbol: string } }>(`/api/guilds/${guildId}/settings`);
+  const overview = useGet<{ settings: { currencyName: string; currencySymbol: string } }>(`/api/guilds/${guildId}/settings`);
   const [port, setPort] = useState("");
   const [abbr, setAbbr] = useState("");
   const [rates, setRates] = useState<Record<string, string>>({});
@@ -70,6 +72,7 @@ export function CargoSettings({ guildId }: { guildId: string }) {
   if (settings.error) return null;
   if (!settings.data) return null;
   const symbol = overview.data?.settings.currencySymbol ?? "";
+  const currencyUnit = currencyInputUnit(moneyUnitFor(overview.data?.settings.currencyName ?? "", symbol), symbol);
   const textChannels = (channels.data?.channels ?? []).filter((channel) => channel.type === 0 || channel.type === 5);
   const forums = (channels.data?.channels ?? []).filter((channel) => channel.type === 15);
   const voices = (channels.data?.channels ?? []).filter((channel) => channel.type === 2 || channel.type === 13);
@@ -229,11 +232,9 @@ export function CargoSettings({ guildId }: { guildId: string }) {
         <summary>Rates</summary>
         {RATE_FIELDS.map(([key, label]) => (
           <label className="cargo-field" key={key}>
-            <span>
-              {label}
-              {symbol ? ` · ${symbol}` : ""}
-            </span>
-            <input
+            <span>{label}</span>
+            <UnitInput
+              unit={currencyUnit}
               inputMode="decimal"
               value={displayedRates[key] ?? ""}
               onChange={(event) => setRates((current) => ({ ...current, [key]: event.target.value }))}
@@ -251,8 +252,9 @@ export function CargoSettings({ guildId }: { guildId: string }) {
               ] as const
             ).map(([key, label]) => (
               <label className="cargo-field" key={key}>
-                <span>{label} · %</span>
-                <input
+                <span>{label}</span>
+                <UnitInput
+                  unit="%"
                   inputMode="decimal"
                   value={String((bonuses[key] ?? settings.data?.bonuses?.[key] ?? 0) / 100)}
                   onChange={(event) => setBonuses((current) => ({ ...current, [key]: Math.round(Number(event.target.value) * 100) }))}

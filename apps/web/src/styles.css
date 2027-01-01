@@ -109,6 +109,13 @@ a { color: inherit; }
 .field-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
 .field span, .field-head label { color: #a6acaf; font-size: 0.92rem; }
 .field input[type="text"], .field input[type="number"], .field input[type="search"], .field select { border: 0; border-bottom: 1px solid #292c2e; border-radius: 0; padding: 12px 0; font: inherit; color: inherit; background: transparent; font-variant-numeric: tabular-nums; }
+.unit-input { display: flex; align-items: baseline; gap: 8px; min-width: 0; border-bottom: 1px solid #292c2e; }
+.unit-input input { flex: 1; min-width: 0; width: 100%; border: 0 !important; border-bottom: 0 !important; padding: 12px 0; background: transparent; font-variant-numeric: tabular-nums; }
+.unit-input-suffix { flex: none; color: #a6acaf; font-variant-numeric: tabular-nums; }
+.field .unit-input input[type="number"], .field .unit-input input[type="text"] { padding: 12px 0; }
+.modal-form .unit-input input { padding: 10px 0; }
+.cargo-field .unit-input { width: 100%; }
+.member-wage-edit .unit-input { min-width: 7rem; }
 .field select option { color: #ffffff; background-color: #101112; }
 .field select option:disabled { color: #a6acaf; }
 .corp-logo { width: 40px; height: 40px; border-radius: 8px; object-fit: cover; background: #1b1d1f; display: inline-flex; align-items: center; justify-content: center; flex: none; font-size: 0.8rem; }
@@ -153,6 +160,8 @@ a { color: inherit; }
 .member-wage, .member-wage-edit { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: none; }
 .member-wage-label { color: #a6acaf; font-size: 0.85rem; }
 .member-wage-edit input { width: 6rem; max-width: 100%; flex: none; border: 0; border-bottom: 1px solid #292c2e; padding: 4px 0; font-variant-numeric: tabular-nums; }
+.member-wage-edit .unit-input { width: auto; }
+.member-wage-edit .unit-input input { width: 6rem; padding: 4px 0; }
 .member-wage-edit .pill { padding: 0.35rem 0.7rem; font-size: 0.85rem; }
 .member-row:has(.member-wage-edit) { flex-wrap: wrap; }
 .member-title-edit { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-width: 0; }
