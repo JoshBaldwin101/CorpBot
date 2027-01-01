@@ -364,6 +364,10 @@ describe("batch 5 operations and disabled cargo", () => {
     expect(ci).toContain('DISCORD_CLIENT_SECRET: ""');
     expect(ci).toContain('PI_INTERNAL_API_TOKEN: ""');
     expect(ci).toMatch(/uses:\s*actions\/checkout@v4/);
+    // Previous-release compatibility tests in cargo-rollback.test.ts read historical
+    // Git objects (git cat-file, git show, and git archive of an older commit).
+    // A shallow checkout omits that history, so CI must fetch the full repository.
+    expect(ci).toMatch(/fetch-depth:\s*0/);
     expect(workflowHasCommand(ciCommands, /pnpm install --frozen-lockfile/)).toBe(true);
     expect(workflowHasCommand(ciCommands, /@corpbot\/shared test/)).toBe(true);
     expect(workflowHasCommand(ciCommands, /@corpbot\/shared build/)).toBe(true);
