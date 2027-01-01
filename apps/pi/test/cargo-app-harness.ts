@@ -16,6 +16,7 @@ import { writeAccess } from "../src/domains/cargo/access.js";
 import { openDatabase } from "../src/db/connection.js";
 import { defaultMigrationsDir, migrate } from "../src/db/migrate.js";
 import { createServices } from "../src/domains/services.js";
+import { installMigratedDatabase } from "./migrated-db.js";
 import { withImmediate } from "../src/db/tx.js";
 import { buildServer } from "../src/api/server.js";
 import { GUILD_A, GUILD_B, USER_A, USER_B, eligibleLookup, primeWork } from "./helpers.js";
@@ -108,8 +109,8 @@ export async function createCargoAppHarness(options: { openai?: boolean; reading
     afkChannelId: () => null,
   };
 
+  installMigratedDatabase(dbPath);
   let sqlite = openDatabase(dbPath);
-  migrate(sqlite, defaultMigrationsDir());
   let services = createServices(sqlite, { clock, cargo: { fetchImpl, directory } });
   primeWork(services, GUILD_A, 10);
   primeWork(services, GUILD_B, 10);

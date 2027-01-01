@@ -8,6 +8,12 @@ on:
 permissions:
   contents: read
 
+# Cancel superseded pull request runs only. Master runs use a unique group so
+# every master commit still gets a complete CI result for deployment.
+concurrency:
+  group: corpbot-ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   OPENAI_API_KEY: ""
   DISCORD_BOT_TOKEN: ""
@@ -20,20 +26,18 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
       - run: corepack enable && pnpm install --frozen-lockfile
       - run: pnpm --filter @corpbot/shared test
       - run: pnpm --filter @corpbot/shared build
-      - run: pnpm --filter @corpbot/pi test
+      - run: pnpm --filter @corpbot/pi exec vitest run
       - run: pnpm --filter @corpbot/pi typecheck
-      - run: pnpm --filter @corpbot/pi build
+      - run: pnpm --filter @corpbot/pi exec tsc -p tsconfig.build.json
       - run: pnpm --filter @corpbot/web test
-      - run: pnpm --filter @corpbot/web typecheck
-      - run: pnpm --filter @corpbot/web build
+      - run: pnpm --filter @corpbot/web exec tsc -p tsconfig.json --noEmit
+      - run: pnpm --filter @corpbot/web exec vite build
       - run: pnpm exec playwright install --with-deps chromium
         working-directory: apps/web
       - run: pnpm --filter @corpbot/web test:e2e

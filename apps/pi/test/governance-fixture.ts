@@ -4,10 +4,10 @@ import { join } from "node:path";
 import { DEFAULT_GOVERNANCE_POLICY, type GovernancePolicy } from "@corpbot/shared";
 import { createAttestation, type AttestationPurpose } from "../src/governance/attestation.js";
 import { openDatabase, type SqliteDatabase } from "../src/db/connection.js";
-import { defaultMigrationsDir, migrate } from "../src/db/migrate.js";
 import { createServices, type Services } from "../src/domains/services.js";
 import { newId } from "../src/ids.js";
 import { GUILD_A, USER_A, person, primeWork, walletBalance } from "./helpers.js";
+import { installMigratedDatabase } from "./migrated-db.js";
 
 export const USER_C = "200000000000000003";
 export const USER_D = "200000000000000004";
@@ -29,8 +29,8 @@ export function openGoverned(policy: GovernancePolicy = DEFAULT_GOVERNANCE_POLIC
   const dbPath = join(dir, "corpbot.sqlite");
   let now = new Date("2026-06-01T00:00:00.000Z");
   const clock = () => now;
+  installMigratedDatabase(dbPath);
   const sqlite = openDatabase(dbPath);
-  migrate(sqlite, defaultMigrationsDir());
   const services = createServices(sqlite, { governanceEnabled: true, clock, policy });
   const app: Governed = {
     dir,

@@ -66,7 +66,7 @@ for (const width of [1440, 390]) {
       await page.getByRole("link", { name: /Bea/ }).click();
       const approve = page.getByRole("button", { name: "Approve & pay" });
       await expect(approve).toBeVisible();
-      await page.waitForTimeout(600);
+      await expect(approve).toBeEnabled();
       await approve.click();
       await expect(page.getByRole("dialog", { name: "Confirm payment" })).toBeVisible();
       await page.getByRole("button", { name: /Pay / }).dblclick();
@@ -121,7 +121,7 @@ for (const width of [1440, 390]) {
       await page.getByRole("link", { name: /Bea/ }).click();
       const approve = page.getByRole("button", { name: "Approve & pay" });
       await expect(approve).toBeVisible();
-      await page.waitForTimeout(600);
+      await expect(approve).toBeEnabled();
       await approve.click();
       await page.getByRole("button", { name: /Pay / }).click();
       await expect(page.getByText("Paid", { exact: true }).first()).toBeVisible({ timeout: 15_000 });

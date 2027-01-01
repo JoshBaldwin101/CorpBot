@@ -1,7 +1,9 @@
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { cargoMeSchema, cargoPlayerRunSchema, cargoPortSchema, cargoReviewerRunSchema, cargoVesselSchema } from "@corpbot/shared";
+import { countGetRequests, waitForAdditionalGets } from "./cargo-wait";
+import { qaShot } from "./qa-shot";
 import { waitForStartForm } from "./start-cargo";
 
 const GUILD = "100000000000000001";
@@ -18,7 +20,6 @@ const EVIDENCE = "ev0123456789abcdef01234567";
 const EVIDENCE_COAL = "ev0123456789abcdef01234568";
 const FROM = "pt0123456789abcdef01234567";
 const TO = "pt0123456789abcdef01234568";
-const SHOTS = join(process.cwd(), "e2e", "screenshots");
 const REF = join(process.cwd(), "..", "..", "CorpBot-Cargo-Handoff-v2", "reference");
 const FALLBACK = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
@@ -363,9 +364,7 @@ async function mockApi(page: Page, role: "player" | "reviewer", writes?: { appro
 }
 
 async function shot(page: Page, name: string, width: number) {
-  mkdirSync(SHOTS, { recursive: true });
-  await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
-  await page.screenshot({ path: join(SHOTS, `${name}-${width}.png`), fullPage: true });
+  await qaShot(page, name, width, { setViewport: true });
 }
 
 for (const width of [1440, 390]) {
@@ -611,7 +610,6 @@ for (const width of [1440, 390]) {
       await page.getByRole("link", { name: /#1048/ }).click();
       const approve = page.getByRole("button", { name: "Approve & pay" });
       await expect(approve).toBeDisabled();
-      await page.waitForTimeout(600);
       await expect(approve).toBeEnabled();
       await approve.click();
       await expect(page.getByRole("dialog", { name: "Confirm payment" })).toBeVisible();
@@ -620,7 +618,7 @@ for (const width of [1440, 390]) {
       await page.getByRole("main").getByRole("link", { name: "Cargo runs" }).click();
       await expect(page.getByText("#1051")).toBeVisible();
       await page.getByRole("link", { name: /#1051/ }).click();
-      await page.waitForTimeout(600);
+      await expect(page.getByRole("button", { name: "Approve & pay" })).toBeEnabled();
       await page.getByRole("button", { name: "Approve & pay" }).click();
       await page.getByRole("button", { name: /Pay / }).dblclick();
       await expect.poll(() => approvals.length).toBe(2);
@@ -670,7 +668,6 @@ for (const width of [1440, 390]) {
       await page.goto(`/app/${GUILD}/cargo/${RUN_REVIEW}`);
       const approve = page.getByRole("button", { name: "Approve & pay" });
       await expect(approve).toBeDisabled();
-      await page.waitForTimeout(600);
       await expect(approve).toBeEnabled();
       await approve.click();
       await expect(page.getByRole("dialog", { name: "Confirm payment" })).toBeVisible();
@@ -684,6 +681,7 @@ test.describe("cargo form focus and local month", () => {
   test.use({ timezoneId: "America/Los_Angeles" });
 
   test("keeps Report loss typing focused through background refreshes", async ({ page }) => {
+    const detailGets = countGetRequests(page, `/api/guilds/${GUILD}/cargo/runs/${RUN_ACTIVE}`);
     await mockApi(page, "player");
     await page.goto(`/app/${GUILD}/cargo/${RUN_ACTIVE}`);
     await page.getByRole("button", { name: "Voyage actions" }).click();
@@ -692,7 +690,8 @@ test.describe("cargo form focus and local month", () => {
     await reason.click();
     await reason.pressSequentially("ab", { delay: 40 });
     await expect(reason).toBeFocused();
-    await page.waitForTimeout(4500);
+    const typedGets = detailGets.count;
+    await waitForAdditionalGets(page, detailGets, typedGets, 2);
     await expect(reason).toBeFocused();
     await reason.pressSequentially("andoned ship", { delay: 40 });
     await expect(reason).toHaveValue("abandoned ship");
@@ -702,6 +701,8 @@ test.describe("cargo form focus and local month", () => {
   });
 
   test("keeps cancel, finish and start form input through refreshes", async ({ page }) => {
+    const activeGets = countGetRequests(page, `/api/guilds/${GUILD}/cargo/runs/${RUN_ACTIVE}`);
+    const finishGets = countGetRequests(page, `/api/guilds/${GUILD}/cargo/runs/${RUN}`);
     await mockApi(page, "player");
     await page.goto(`/app/${GUILD}/cargo/${RUN_ACTIVE}`);
     await page.getByRole("button", { name: "Voyage actions" }).click();
@@ -709,7 +710,8 @@ test.describe("cargo form focus and local month", () => {
     const cancelReason = page.getByLabel("Reason");
     await cancelReason.click();
     await cancelReason.pressSequentially("never left", { delay: 30 });
-    await page.waitForTimeout(4500);
+    const cancelGets = activeGets.count;
+    await waitForAdditionalGets(page, activeGets, cancelGets, 2);
     await expect(cancelReason).toHaveValue("never left");
     await expect(cancelReason).toBeFocused();
     await page.keyboard.press("Escape");
@@ -719,7 +721,8 @@ test.describe("cargo form focus and local month", () => {
     await travelled.click();
     await travelled.fill("");
     await travelled.pressSequentially("37.4", { delay: 30 });
-    await page.waitForTimeout(4500);
+    const typedFinishGets = finishGets.count;
+    await waitForAdditionalGets(page, finishGets, typedFinishGets, 2);
     await expect(travelled).toHaveValue("37.4");
     await expect(travelled).toBeFocused();
 

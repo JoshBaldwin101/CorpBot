@@ -4,9 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { requiredPhotoCategories, type CargoType } from "@corpbot/shared";
 import { openDatabase, type SqliteDatabase } from "../src/db/connection.js";
-import { defaultMigrationsDir, migrate } from "../src/db/migrate.js";
 import { createServices, type Services } from "../src/domains/services.js";
 import { walletId } from "../src/domains/universe.js";
+import { installMigratedDatabase } from "./migrated-db.js";
 
 export const GUILD_A = "100000000000000001";
 export const GUILD_B = "100000000000000002";
@@ -29,8 +29,8 @@ export function eligibleLookup(overrides: Record<string, { status: "member" | "a
 export function tempApp(options: Parameters<typeof createServices>[1] = {}) {
   const dir = mkdtempSync(join(tmpdir(), "corpbot-"));
   const dbPath = join(dir, "corpbot.sqlite");
+  installMigratedDatabase(dbPath);
   const sqlite = openDatabase(dbPath);
-  migrate(sqlite, defaultMigrationsDir());
   const blockedFetch: typeof fetch = async () => {
     throw new Error("Tests must not call external APIs.");
   };
