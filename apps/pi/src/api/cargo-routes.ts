@@ -5,6 +5,7 @@ import {
   cargoEvidenceRequestIdSchema,
   cargoFindingIdSchema,
   cargoPortIdSchema,
+  cargoRecategorizeBodySchema,
   cargoRequestIdSchema,
   cargoReviewActionBodySchema,
   cargoRunIdSchema,
@@ -334,6 +335,30 @@ export function registerCargoRoutes(app: FastifyInstance, deps: CargoRouteDeps):
       category: photo?.category ?? "distance_calculator",
     });
     return { ok: true };
+  });
+
+  app.patch("/v1/guilds/:guildId/cargo/runs/:runId/evidence/:evidenceId", async (request) => {
+    const session = deps.requireSession(request.headers["x-session-hash"]);
+    const guildId = deps.guildParam(request.params);
+    const who = await actor(session, guildId, true);
+    requireAvailable(who);
+    const evidenceId = (request.params as { evidenceId?: string }).evidenceId ?? "";
+    if (!cargoEvidenceIdSchema.safeParse(evidenceId).success) throw new AppError("NOT_FOUND", "That photo is not in this server.", 404);
+    const body = deps.parseBody(cargoRecategorizeBodySchema, request.body);
+    const runId = runParam(request.params);
+    const updated = deps.services.cargo.evidence.recategorize(guildId, runId, evidenceId, who, body);
+    if (updated.shouldRead) {
+      const file = deps.services.cargo.evidence.read(guildId, runId, evidenceId, who, "full", false);
+      void deps.services.cargo.extraction.readPhoto({
+        guildId,
+        runId,
+        evidenceId,
+        ownerUserId: updated.ownerUserId ?? who.userId,
+        bytes: file.bytes,
+        category: updated.category,
+      });
+    }
+    return { evidenceId: updated.evidenceId, version: updated.version, editVersion: updated.editVersion, category: updated.category, cargoType: updated.cargoType };
   });
 
   app.delete("/v1/guilds/:guildId/cargo/runs/:runId/evidence/:evidenceId", async (request) => {

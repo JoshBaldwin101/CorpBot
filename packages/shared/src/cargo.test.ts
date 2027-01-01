@@ -15,6 +15,8 @@ import {
   moreThan30DaysAtSea,
   olderThanCalendarMonth,
   queueOf,
+  evidenceCategoryProgress,
+  optionalPhotoCategories,
   requiredPhotoCategories,
   cargoQuantityUnit,
   formatCargoKm,
@@ -252,6 +254,18 @@ describe("attendance, photos and checks", () => {
       "during_unloading",
       "fully_unloaded",
     ]);
+  });
+
+  it("counts fulfilled evidence categories rather than photographs", () => {
+    const required = requiredPhotoCategories(["car"]);
+    expect(required).toHaveLength(8);
+    expect(evidenceCategoryProgress(required, [{ category: "before_loading" }, { category: "before_loading" }, { category: "departure" }])).toEqual({
+      completed: 2,
+      required: 8,
+      fulfilled: ["before_loading", "departure"],
+    });
+    expect(optionalPhotoCategories(["coal"])).toContain("during_unloading");
+    expect(optionalPhotoCategories(["car"], true)).not.toContain("proof_of_mass");
   });
 
   it("fails checks until values are corrected", () => {

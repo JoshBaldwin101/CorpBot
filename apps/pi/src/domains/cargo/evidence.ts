@@ -1,4 +1,4 @@
-import { evidenceCategorySchema, hasCargoReviewerAccess, isClosedState } from "@corpbot/shared";
+import { evidenceCategorySchema, hasCargoReviewerAccess, isClosedState, READING_CATEGORIES } from "@corpbot/shared";
 import { existsSync } from "node:fs";
 import type { SqliteDatabase } from "../../db/connection.js";
 import { withImmediate } from "../../db/tx.js";
@@ -274,6 +274,86 @@ export function createCargoEvidence(sqlite: SqliteDatabase, runs: CargoRunsDomai
         removeEvidenceFiles(stored!.path, stored!.thumbPath);
         throw error;
       }
+    },
+    recategorize(
+      guildId: string,
+      runId: string,
+      evidenceId: string,
+      actor: Actor,
+      input: { requestId: string; category: string; cargoType?: string | null },
+    ) {
+      const category = evidenceCategorySchema.safeParse(input.category);
+      if (!category.success) throw new AppError("INVALID", "Choose a photo category.", 422);
+      return withImmediate(sqlite, () => {
+        requireAccess(sqlite, guildId);
+        const replayed = readReceiptReplay(
+          sqlite,
+          guildId,
+          ackKey("recategorize", runId, actor.userId, input.requestId),
+          payloadHash({ action: "recategorize", runId, evidenceId, requestId: input.requestId, category: input.category, cargoType: input.cargoType ?? null }),
+        );
+        if (replayed) return replayed as { evidenceId: string; version: number; editVersion: number; category: string; cargoType: string | null; shouldRead: boolean; ownerUserId: string };
+        const row = runs.load(guildId, runId);
+        assertUploadAllowed(guildId, runId, actor, {}, row);
+        const evidence = sqlite
+          .prepare(
+            "SELECT id, category, cargo_type, source_hash, reviewer_only, removed, finding_id FROM cargo_evidence WHERE guild_id = ? AND run_id = ? AND id = ?",
+          )
+          .get(guildId, runId, evidenceId) as
+          | { id: string; category: string; cargo_type: string | null; source_hash: string; reviewer_only: number; removed: number; finding_id: string | null }
+          | undefined;
+        if (!evidence || evidence.removed === 1 || evidence.reviewer_only === 1) throw new AppError("NOT_FOUND", "That photo is not in this server.", 404);
+        const gauges = sqlite
+          .prepare("SELECT cargo_type FROM cargo_lines WHERE guild_id = ? AND run_id = ? AND cargo_type IN ('coal', 'oil')")
+          .all(guildId, runId) as { cargo_type: string }[];
+        const cargoType =
+          category.data === "cargo_amount"
+            ? (input.cargoType ?? evidence.cargo_type ?? (gauges.length === 1 ? gauges[0]?.cargo_type ?? null : null))
+            : null;
+        if (category.data === "cargo_amount" && gauges.length > 1 && !cargoType) {
+          throw new AppError("INVALID", "Choose which cargo this gauge shows.", 422);
+        }
+        const duplicate = sqlite
+          .prepare(
+            "SELECT id FROM cargo_evidence WHERE guild_id = ? AND run_id = ? AND category = ? AND IFNULL(finding_id, '') = ? AND source_hash = ? AND removed = 0 AND id <> ?",
+          )
+          .get(guildId, runId, category.data, evidence.finding_id ?? "", evidence.source_hash, evidenceId) as { id: string } | undefined;
+        if (duplicate) throw new AppError("CONFLICT", "That photo is already saved in this category.", 409);
+        const previousReading = (READING_CATEGORIES as readonly string[]).includes(evidence.category);
+        const nextReading = (READING_CATEGORIES as readonly string[]).includes(category.data);
+        const categoryChanged = evidence.category !== category.data || (evidence.cargo_type ?? null) !== cargoType;
+        if (categoryChanged && previousReading) {
+          sqlite.prepare("DELETE FROM cargo_readings WHERE guild_id = ? AND evidence_id = ? AND source = 'ai'").run(guildId, evidenceId);
+          clearAiValues(sqlite, guildId, runId, evidenceId);
+        }
+        if (categoryChanged) {
+          sqlite
+            .prepare("UPDATE cargo_evidence SET category = ?, cargo_type = ?, reading_status = ?, reading_attempts = ? WHERE guild_id = ? AND id = ?")
+            .run(category.data, cargoType, nextReading ? "pending" : "none", nextReading ? 0 : 0, guildId, evidenceId);
+        } else {
+          sqlite.prepare("UPDATE cargo_evidence SET category = ?, cargo_type = ? WHERE guild_id = ? AND id = ?").run(category.data, cargoType, guildId, evidenceId);
+        }
+        runs.bump(guildId, runId, true);
+        runs.refreshDerived(guildId, runId);
+        const current = runs.load(guildId, runId);
+        const result = {
+          evidenceId,
+          version: current.version,
+          editVersion: current.edit_version,
+          category: category.data,
+          cargoType,
+          shouldRead: nextReading && categoryChanged,
+          ownerUserId: row.owner_user_id,
+        };
+        writeReceipt(
+          sqlite,
+          guildId,
+          ackKey("recategorize", runId, actor.userId, input.requestId),
+          payloadHash({ action: "recategorize", runId, evidenceId, requestId: input.requestId, category: input.category, cargoType: input.cargoType ?? null }),
+          result,
+        );
+        return result;
+      });
     },
     remove(guildId: string, runId: string, evidenceId: string, actor: Actor) {
       return withImmediate(sqlite, () => {

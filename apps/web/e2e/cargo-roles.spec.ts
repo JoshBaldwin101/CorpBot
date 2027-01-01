@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { selectStartVessel } from "./start-cargo";
+import { uploadCategorizedPhotos } from "./upload-photos";
 
 const GUILD = "100000000000000001";
 const PHOTO = join(process.cwd(), "e2e", "generated-evidence.jpg");
@@ -19,13 +20,10 @@ async function login(page: Page, as: "player" | "reviewer" | "admin" | "owner" |
 }
 
 async function uploadRequired(page: Page) {
-  for (const [index, [, label]] of CATEGORIES.entries()) {
-    await page.getByLabel("Photo type").selectOption({ label });
-    const input = page.locator('input[type="file"]');
-    if (index > 0) await input.setInputFiles([]);
-    await input.setInputFiles(PHOTO);
-    await expect(page.getByRole("button", { name: label.toLowerCase() })).toBeVisible({ timeout: 15_000 });
-  }
+  await uploadCategorizedPhotos(
+    page,
+    CATEGORIES.map(([, label]) => ({ file: PHOTO, label })),
+  );
 }
 
 async function submitCleanVoyage(page: Page) {

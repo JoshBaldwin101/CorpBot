@@ -505,11 +505,12 @@ export function createCargoRuns(
       : "";
     const evidence = sqlite
       .prepare(
-        "SELECT id, category, resized, removed, reviewer_only, created_at, reading_status FROM cargo_evidence WHERE guild_id = ? AND run_id = ? AND reviewer_only = 0 AND removed = 0 ORDER BY created_at, id",
+        "SELECT id, category, cargo_type, resized, removed, reviewer_only, created_at, reading_status FROM cargo_evidence WHERE guild_id = ? AND run_id = ? AND reviewer_only = 0 AND removed = 0 ORDER BY created_at, id",
       )
       .all(row.guild_id, row.id) as {
       id: string;
       category: string;
+      cargo_type: string | null;
       resized: number;
       removed: number;
       reviewer_only: number;
@@ -543,6 +544,7 @@ export function createCargoRuns(
       evidence: evidence.map((item) => ({
         id: item.id,
         category: item.category,
+        cargoType: item.cargo_type,
         resized: item.resized === 1,
         removed: item.removed === 1,
         reviewerOnly: false,
@@ -576,10 +578,11 @@ export function createCargoRuns(
   function reviewerView(row: RunRow) {
     const player = playerView(row);
     const evidence = sqlite
-      .prepare("SELECT id, category, resized, removed, reviewer_only, created_at, reading_status FROM cargo_evidence WHERE guild_id = ? AND run_id = ? AND removed = 0 ORDER BY created_at, id")
+      .prepare("SELECT id, category, cargo_type, resized, removed, reviewer_only, created_at, reading_status FROM cargo_evidence WHERE guild_id = ? AND run_id = ? AND removed = 0 ORDER BY created_at, id")
       .all(row.guild_id, row.id) as {
       id: string;
       category: string;
+      cargo_type: string | null;
       resized: number;
       removed: number;
       reviewer_only: number;
@@ -593,6 +596,7 @@ export function createCargoRuns(
       evidence: evidence.map((item) => ({
         id: item.id,
         category: item.category,
+        cargoType: item.cargo_type,
         resized: item.resized === 1,
         removed: item.removed === 1,
         reviewerOnly: item.reviewer_only === 1,

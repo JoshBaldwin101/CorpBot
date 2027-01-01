@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { runBoundedUploads } from "./cargo-upload";
+import { runBoundedUploadJobs, runBoundedUploads } from "./cargo-upload";
 
 describe("cargo dashboard uploads", () => {
   it("runs at most two uploads at once and keeps each request id across retries", async () => {
@@ -77,5 +77,32 @@ describe("cargo dashboard uploads", () => {
     );
     expect(ids).toHaveLength(1);
     expect(ids[0]).toMatch(/^[0-9a-f-]{36}$/i);
+  });
+
+  it("retries failed jobs with the same request id and leaves successful jobs alone", async () => {
+    const attempts: string[] = [];
+    const first = await runBoundedUploadJobs(
+      [
+        { item: "ok", requestId: "req-ok-0001" },
+        { item: "fail", requestId: "req-fail-001" },
+      ],
+      2,
+      async (item, requestId) => {
+        attempts.push(`${item}:${requestId}`);
+        if (item === "fail") throw new Error("That photo could not be added.");
+      },
+      () => undefined,
+    );
+    expect(first.filter((result) => result.ok).map((result) => result.item)).toEqual(["ok"]);
+    const retry = await runBoundedUploadJobs(
+      first.filter((result) => !result.ok).map((result) => ({ item: result.item, requestId: result.requestId })),
+      2,
+      async (item, requestId) => {
+        attempts.push(`retry:${item}:${requestId}`);
+      },
+      () => undefined,
+    );
+    expect(retry).toEqual([{ item: "fail", requestId: "req-fail-001", ok: true }]);
+    expect(attempts.filter((item) => item.startsWith("ok:") || item.startsWith("retry:ok"))).toEqual(["ok:req-ok-0001"]);
   });
 });

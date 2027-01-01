@@ -64,6 +64,7 @@ const routes: { method: string; pattern: RegExp }[] = [
   { method: "POST", pattern: new RegExp(`^/api/guilds/${GUILD}/cargo/runs/${RUN}/(?:pause|resume|finish|submit|loss|cancel|approve|deny|record-loss|close|reverse|correct|distance-bonus|verify-attendance|notes|findings|evidence-requests|streamer)$`) },
   { method: "PATCH", pattern: new RegExp(`^/api/guilds/${GUILD}/cargo/runs/${RUN}/draft$`) },
   { method: "POST", pattern: new RegExp(`^/api/guilds/${GUILD}/cargo/runs/${RUN}/evidence$`) },
+  { method: "PATCH", pattern: new RegExp(`^/api/guilds/${GUILD}/cargo/runs/${RUN}/evidence/${EVIDENCE}$`) },
   { method: "DELETE", pattern: new RegExp(`^/api/guilds/${GUILD}/cargo/runs/${RUN}/evidence/${EVIDENCE}$`) },
   { method: "POST", pattern: new RegExp(`^/api/guilds/${GUILD}/cargo/runs/${RUN}/evidence/${EVIDENCE}/read$`) },
   { method: "GET", pattern: new RegExp(`^/api/guilds/${GUILD}/cargo/runs/${RUN}/evidence/${EVIDENCE}$`) },
