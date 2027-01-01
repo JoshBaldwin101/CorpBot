@@ -44,6 +44,7 @@ export function VoyageActions({ guildId, run, onDone }: { guildId: string; run: 
               Change streamer
             </DropdownMenu.Item>
             <DropdownMenu.Item
+              className="menu-danger"
               onSelect={() => {
                 setOutcome("");
                 setLossReason("");
@@ -72,7 +73,7 @@ export function VoyageActions({ guildId, run, onDone }: { guildId: string; run: 
         title="Report loss"
         onClose={closeLoss}
       >
-        <p>Choose what happened. A loss report does not need photographs.</p>
+        <p>Choose what happened. Your report will be submitted for review.</p>
         <fieldset className="cargo-choice">
           <legend>Outcome</legend>
           <label className="field check">

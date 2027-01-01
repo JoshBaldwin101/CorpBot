@@ -1,4 +1,4 @@
-import type { CargoMe, CargoPlayerRun } from "@corpbot/shared";
+import { isFullLossOutcome, type CargoMe, type CargoPlayerRun } from "@corpbot/shared";
 import { Mic, Radio } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router";
@@ -8,6 +8,7 @@ import { elapsedLabel } from "../../lib/cargo-evidence";
 import { BatchUpload } from "./BatchUpload";
 import { VoyageActions } from "./VoyageActions";
 import { VoyageGallery } from "./VoyageGallery";
+import { VoyageLossSummary } from "./VoyageLossSummary";
 
 function cargoSummary(run: CargoPlayerRun, label: (type: string) => string): string {
   return run.lines.map((line) => label(line.type)).join(", ");
@@ -87,6 +88,8 @@ export function VoyageRun({
   const notes = attentionNotes(run);
   const voice = run.liveAttendance?.voice;
   const stream = run.liveAttendance?.stream;
+  const live = run.liveAttendance && (run.state === "active" || run.state === "paused");
+  const fullLoss = isFullLossOutcome(run.outcome);
   return (
     <section className="cargo-page cargo-voyage">
       <p className="cargo-back">
@@ -106,51 +109,54 @@ export function VoyageRun({
             {run.state === "active" || run.state === "paused" ? ` · ${elapsedLabel(run.startedAt, now)}` : ""}
           </p>
         </div>
-        <div className="cargo-voyage-tools">
-          <span className={`cargo-live ${run.state === "active" ? "on" : ""}`}>
-            <span className="dot" />
-            {stateLabel(run.state)}
-          </span>
-          {run.state === "active" ? (
-            <>
-              <button className="pill ghost" type="button" onClick={() => void apiSend(`/api/guilds/${guildId}/cargo/runs/${run.id}/pause`, "POST", { requestId: cargoRequestId(), expectedEditVersion: run.editVersion }).then(() => onReload())}>
-                Pause
-              </button>
-              <button className="pill cargo-finish" type="button" onClick={() => void apiSend(`/api/guilds/${guildId}/cargo/runs/${run.id}/finish`, "POST", { requestId: cargoRequestId(), expectedEditVersion: run.editVersion }).then(() => onReload())}>
-                Finish run
-              </button>
-            </>
-          ) : null}
-          {run.state === "paused" ? (
-            <>
-              <button className="pill" type="button" onClick={() => void apiSend(`/api/guilds/${guildId}/cargo/runs/${run.id}/resume`, "POST", { requestId: cargoRequestId(), expectedEditVersion: run.editVersion }).then(() => onReload())}>
+        <div className="cargo-voyage-tools-col">
+          <div className="cargo-voyage-tools">
+            <span className={`cargo-live ${run.state === "active" ? "on" : ""} ${run.state === "loss_recorded" || run.state === "denied" ? "loss" : ""}`}>
+              <span className="dot" />
+              {stateLabel(run.state)}
+            </span>
+            {run.state === "active" ? (
+              <>
+                <button className="pill ghost" type="button" onClick={() => void apiSend(`/api/guilds/${guildId}/cargo/runs/${run.id}/pause`, "POST", { requestId: cargoRequestId(), expectedEditVersion: run.editVersion }).then(() => onReload())}>
+                  Pause
+                </button>
+                <button className="pill cargo-finish" type="button" onClick={() => void apiSend(`/api/guilds/${guildId}/cargo/runs/${run.id}/finish`, "POST", { requestId: cargoRequestId(), expectedEditVersion: run.editVersion }).then(() => onReload())}>
+                  Finish run
+                </button>
+              </>
+            ) : null}
+            {run.state === "paused" ? (
+              <>
+                <button className="pill" type="button" onClick={() => void apiSend(`/api/guilds/${guildId}/cargo/runs/${run.id}/resume`, "POST", { requestId: cargoRequestId(), expectedEditVersion: run.editVersion }).then(() => onReload())}>
+                  Resume
+                </button>
+                <button className="pill ghost" type="button" onClick={() => void apiSend(`/api/guilds/${guildId}/cargo/runs/${run.id}/finish`, "POST", { requestId: cargoRequestId(), expectedEditVersion: run.editVersion }).then(() => onReload())}>
+                  Finish run
+                </button>
+              </>
+            ) : null}
+            {run.state === "ended" ? (
+              <button className="pill ghost" type="button" onClick={() => void apiSend(`/api/guilds/${guildId}/cargo/runs/${run.id}/resume`, "POST", { requestId: cargoRequestId(), expectedEditVersion: run.editVersion }).then(() => onReload())}>
                 Resume
               </button>
-              <button className="pill ghost" type="button" onClick={() => void apiSend(`/api/guilds/${guildId}/cargo/runs/${run.id}/finish`, "POST", { requestId: cargoRequestId(), expectedEditVersion: run.editVersion }).then(() => onReload())}>
-                Finish run
-              </button>
-            </>
+            ) : null}
+            <VoyageActions guildId={guildId} run={run} onDone={onReload} />
+          </div>
+          {live ? (
+            <div className="cargo-live-row">
+              <span className={`cargo-live-chip ${voice === "present" ? "ok" : voice === "absent" ? "bad" : "warn"}`}>
+                <Mic size={14} aria-hidden="true" />
+                {voice === "present" ? run.liveAttendance?.channelName ?? "In voice" : voice === "absent" ? "Not in voice" : "Voice unknown"}
+              </span>
+              <span className={`cargo-live-chip ${stream === "present" ? "ok" : stream === "absent" ? "bad" : "warn"}`}>
+                <Radio size={14} aria-hidden="true" />
+                {stream === "present" ? "Streaming" : stream === "absent" ? "Not streaming" : "Stream unknown"}
+              </span>
+            </div>
           ) : null}
-          {run.state === "ended" ? (
-            <button className="pill ghost" type="button" onClick={() => void apiSend(`/api/guilds/${guildId}/cargo/runs/${run.id}/resume`, "POST", { requestId: cargoRequestId(), expectedEditVersion: run.editVersion }).then(() => onReload())}>
-              Resume
-            </button>
-          ) : null}
-          <VoyageActions guildId={guildId} run={run} onDone={onReload} />
         </div>
       </div>
-      {run.liveAttendance && (run.state === "active" || run.state === "paused") ? (
-        <div className="cargo-live-row">
-          <span className={`cargo-live-chip ${voice === "present" ? "ok" : voice === "absent" ? "bad" : "warn"}`}>
-            <Mic size={14} aria-hidden="true" />
-            {voice === "present" ? run.liveAttendance.channelName ?? "In voice" : voice === "absent" ? "Not in voice" : "Voice unknown"}
-          </span>
-          <span className={`cargo-live-chip ${stream === "present" ? "ok" : stream === "absent" ? "bad" : "warn"}`}>
-            <Radio size={14} aria-hidden="true" />
-            {stream === "present" ? "Streaming" : stream === "absent" ? "Not streaming" : "Stream unknown"}
-          </span>
-        </div>
-      ) : null}
+      <VoyageLossSummary run={run} />
       {notes.length > 0 ? (
         <div className="cargo-attention">
           {notes.map((note) => (
@@ -177,7 +183,7 @@ export function VoyageRun({
         }}
       />
       {finish}
-      {run.state === "submitted" ? (
+      {run.state === "submitted" && !fullLoss ? (
         <div className="cargo-section">
           {run.lines.map((line) => (
             <div className="cargo-kv" key={line.type}>

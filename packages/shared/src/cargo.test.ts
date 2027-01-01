@@ -24,6 +24,11 @@ import {
   evidenceCategoryProgress,
   optionalPhotoCategories,
   requiredPhotoCategories,
+  voyageRequiredPhotoCategories,
+  cargoTypeLabel,
+  isFullLossOutcome,
+  lossOutcomeLabel,
+  voyageRouteProgress,
   cargoQuantityUnit,
   formatCargoKm,
   formatCargoKnots,
@@ -344,5 +349,48 @@ describe("shared cargo contracts", () => {
     expect(formatCargoReading("travelledKm", "37.4")).toEqual({ label: "Travelled", display: "37.4 km" });
     expect(formatCargoReading("maxSpeedKn", "14.1")).toEqual({ label: "Max speed", display: "14.1 kn" });
     expect(formatCargoReading("cargoAmount:coal", "150262")).toEqual({ label: "Coal delivered", display: "150,262 pieces" });
+    expect(cargoTypeLabel("car")).toBe("Cars");
+    expect(formatCargoQuantity("car", 1)).toBe("1 car");
+    expect(formatCargoQuantity("car", 2)).toBe("2 cars");
+  });
+
+  it("drops ordinary delivery photo requirements after a full-loss report", () => {
+    expect(voyageRequiredPhotoCategories(["coal"], false, "abandoned", "submitted")).toEqual([]);
+    expect(voyageRequiredPhotoCategories(["coal"], false, "delivered", "submitted")).toContain("arrival");
+    expect(isFullLossOutcome("sunk")).toBe(true);
+    expect(lossOutcomeLabel("abandoned")).toBe("Vessel abandoned");
+    expect(lossOutcomeLabel("sunk")).toBe("Vessel sank");
+    expect(lossOutcomeLabel("cargo_lost")).toBe("All cargo lost");
+  });
+
+  it("colours route stops from confirmed journey milestones", () => {
+    expect(voyageRouteProgress({ departure: "unknown", state: "active", outcome: null, evidenceCategories: [] })).toEqual({
+      departure: "neutral",
+      destination: "neutral",
+    });
+    expect(voyageRouteProgress({ departure: "yes", state: "active", outcome: null, evidenceCategories: ["departure"] })).toEqual({
+      departure: "confirmed",
+      destination: "neutral",
+    });
+    expect(voyageRouteProgress({ departure: "yes", state: "ended", outcome: null, evidenceCategories: ["departure", "arrival"] })).toEqual({
+      departure: "confirmed",
+      destination: "confirmed",
+    });
+    expect(voyageRouteProgress({ departure: "yes", state: "loss_recorded", outcome: "sunk", evidenceCategories: ["departure"] })).toEqual({
+      departure: "confirmed",
+      destination: "failed",
+    });
+    expect(voyageRouteProgress({ departure: "yes", state: "loss_recorded", outcome: "cargo_lost", evidenceCategories: ["arrival"] })).toEqual({
+      departure: "confirmed",
+      destination: "confirmed",
+    });
+    expect(voyageRouteProgress({ departure: "yes", state: "loss_recorded", outcome: "cargo_lost", evidenceCategories: [] })).toEqual({
+      departure: "confirmed",
+      destination: "neutral",
+    });
+    expect(voyageRouteProgress({ departure: "no", state: "cancelled", outcome: null, evidenceCategories: [] })).toEqual({
+      departure: "neutral",
+      destination: "neutral",
+    });
   });
 });

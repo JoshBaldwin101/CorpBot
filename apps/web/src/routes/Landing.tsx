@@ -60,18 +60,20 @@ export function Landing() {
           </span>
         </div>
       </main>
-      <a className="privacy-link" href="/privacy">
-        Privacy
-      </a>
-      <a
-        className="github-link"
-        href={GITHUB_REPO}
-        target="_blank"
-        rel="noopener noreferrer"
-        aria-label="CorpBot on GitHub"
-      >
-        <Github aria-hidden="true" />
-      </a>
+      <div className="landing-foot">
+        <a
+          className="github-link"
+          href={GITHUB_REPO}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label="CorpBot on GitHub"
+        >
+          <Github aria-hidden="true" />
+        </a>
+        <a className="privacy-link" href="/privacy">
+          Privacy
+        </a>
+      </div>
     </div>
   );
 }

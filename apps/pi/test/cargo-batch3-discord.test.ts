@@ -332,9 +332,22 @@ describe("batch 3 Discord lifecycle", () => {
     await replyToCargoComponent(loss.interaction as never, app.services, "https://corpbot.app");
     expect(app.services.cargo.runs.load(GUILD_A, lossRun.run.id).outcome).toBe("sunk");
     const submitted = app.services.cargo.runs.load(GUILD_A, lossRun.run.id);
+    const pendingView = app.services.cargo.runs.playerView(submitted) as { playerStatement?: string | null; decisionReason?: string | null };
+    expect(pendingView.playerStatement).toBe("Hit a rock");
+    expect(pendingView.decisionReason ?? null).toBeNull();
     if (submitted.state === "submitted") {
       app.services.cargo.review.recordLoss(GUILD_A, submitted.id, reviewer, "record-loss-b3", submitted.version, "Confirmed wreck");
-      expect(app.services.cargo.runs.load(GUILD_A, submitted.id).state).toBe("loss_recorded");
+      const recorded = app.services.cargo.runs.load(GUILD_A, submitted.id);
+      expect(recorded.state).toBe("loss_recorded");
+      const recordedView = app.services.cargo.runs.playerView(recorded) as {
+        playerStatement?: string | null;
+        decisionReason?: string | null;
+        notes?: unknown;
+      };
+      expect(recordedView.playerStatement).toBe("Hit a rock");
+      expect(recordedView.decisionReason).toBe("Confirmed wreck");
+      expect(recordedView.notes).toBeUndefined();
+      expect(JSON.stringify(recordedView)).not.toContain("internal");
     }
   });
 

@@ -6,6 +6,8 @@ import {
   canRemoveEvidence,
   categorizedCount,
   elapsedLabel,
+  requiredCategories,
+  startRequiredCategories,
   voyageEvidenceProgress,
   type PendingPhoto,
 } from "./cargo-evidence";
@@ -102,5 +104,16 @@ describe("cargo evidence helpers", () => {
 
   it("formats elapsed voyage time", () => {
     expect(elapsedLabel("2026-12-31T16:00:00.000Z", Date.parse("2026-12-31T16:32:00.000Z"))).toBe("32 min elapsed");
+  });
+
+  it("previews start-run evidence from cargo selection and custom cars", () => {
+    expect(startRequiredCategories(["coal"], false)).toEqual(requiredPhotoCategories(["coal"]));
+    expect(startRequiredCategories(["coal", "car"], false)).toEqual(requiredPhotoCategories(["coal", "car"]));
+    expect(startRequiredCategories(["car"], true)).toContain("proof_of_mass");
+  });
+
+  it("does not keep ordinary delivery categories outstanding after a full-loss report", () => {
+    expect(requiredCategories(run({ state: "submitted", outcome: "abandoned" }))).toEqual([]);
+    expect(requiredCategories(run({ state: "active", outcome: null }))).toContain("fully_unloaded");
   });
 });

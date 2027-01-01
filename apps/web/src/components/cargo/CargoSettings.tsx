@@ -27,7 +27,7 @@ const RATE_FIELDS = [
   ["oilMillionths", "Oil per litre"],
   ["largeCrateMillionths", "Large crate"],
   ["smallCrateMillionths", "Small crate"],
-  ["carMillionths", "Car"],
+  ["carMillionths", "Cars"],
   ["log10mMillionths", "10 m log bundle"],
   ["log5mMillionths", "5 m log bundle"],
 ] as const;

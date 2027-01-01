@@ -13,9 +13,12 @@ import {
   cargoMonthLabel,
   currentCalendarMonth,
   moneyUnitFor,
+  photoCategoryLabel,
   requiredPhotoCategories,
   resolveCargoTimeZone,
+  routeStopLabel,
   voyageHistoryMonth,
+  voyageRouteProgress,
   type CargoMe,
   type CargoPlayerRun,
   type CargoReviewerRun,
@@ -53,7 +56,7 @@ const CARGO_TYPES = [
   ["oil", "Oil"],
   ["large_crate", "Large crate"],
   ["small_crate", "Small crate"],
-  ["car", "Car"],
+  ["car", "Cars"],
   ["log_10m", "10 m log"],
   ["log_5m", "5 m log"],
 ] as const;
@@ -139,6 +142,32 @@ function useMoney(me: CargoMe | undefined) {
 
 function requiredCategories(run: CargoPlayerRun) {
   return requiredPhotoCategories(run.lines.map((line) => line.type as CargoType), Boolean(run.customCar));
+}
+
+function statusClass(state: string): string {
+  if (state === "paid") return "gain";
+  if (state === "denied" || state === "loss_recorded") return "loss";
+  return "";
+}
+
+function RouteStops({ run }: { run: CargoPlayerRun | CargoReviewerRun }) {
+  const progress = voyageRouteProgress({
+    departure: run.departure,
+    state: run.state,
+    outcome: run.outcome,
+    evidenceCategories: run.evidence.map((item) => item.category),
+  });
+  return (
+    <div className="cargo-route">
+      <span>{run.fromPort}</span>
+      <span className={`dot ${progress.departure}`} aria-hidden="true" />
+      <span className="sr-only">{routeStopLabel("departure", progress.departure)}</span>
+      <span className="line" />
+      <span className={`dot ${progress.destination}`} aria-hidden="true" />
+      <span className="sr-only">{routeStopLabel("destination", progress.destination)}</span>
+      <span>{run.toPort}</span>
+    </div>
+  );
 }
 
 function cargoSummary(run: CargoPlayerRun): string {
@@ -345,7 +374,7 @@ function RunRows({
             {paid ? (
               <span className="cargo-pay gain">{money.signed(run.estimate ?? 0)}</span>
             ) : (
-              <span className={`cargo-status ${run.state === "denied" ? "loss" : ""}`}>
+              <span className={`cargo-status ${statusClass(run.state)}`}>
                 {reviewer && "queue" in run && run.queue === "flagged" ? "Flagged" : stateLabel(run.state)}
               </span>
             )}
@@ -626,6 +655,7 @@ function StartDialog({ guildId, open, onClose }: { guildId: string; open: boolea
   const selectedVesselId = vesselChoice ?? saved[0]?.id ?? "";
   const selectedSaved = saved.find((vessel) => vessel.id === selectedVesselId);
   const selfName = me.data?.user.globalName || me.data?.user.username || "Me";
+  const startEvidence = requiredPhotoCategories(cargo as CargoType[], customCar && cargo.includes("car"));
   useEffect(() => {
     if (!open) setVesselChoice(null);
   }, [open]);
@@ -769,6 +799,18 @@ function StartDialog({ guildId, open, onClose }: { guildId: string; open: boolea
             ))}
           </div>
         </div>
+        {startEvidence.length > 0 ? (
+          <details className="cargo-evidence-preview">
+            <summary>
+              {startEvidence.length} required photo {startEvidence.length === 1 ? "type" : "types"}
+            </summary>
+            <ul>
+              {startEvidence.map((category) => (
+                <li key={category}>{photoCategoryLabel(category)}</li>
+              ))}
+            </ul>
+          </details>
+        ) : null}
         <SearchSelect
           label="Streaming the voyage"
           value={streamerUserId || me.data?.user.id || ""}
@@ -862,15 +904,9 @@ function CargoRunDetail({ guildId, runId }: { guildId: string; runId: string }) 
             #{run.number} · {run.vesselName}
             {run.propulsion ? ` · ${propulsionLabel(run.propulsion)}` : ""}
           </p>
-          <div className="cargo-route">
-            <span>{run.fromPort}</span>
-            <span className="dot" />
-            <span className="line" />
-            <span className="dot" />
-            <span>{run.toPort}</span>
-          </div>
+          <RouteStops run={run} />
         </div>
-        <span className={`cargo-status ${run.state === "denied" ? "loss" : run.state === "paid" ? "gain" : ""}`}>
+        <span className={`cargo-status ${statusClass(run.state)}`}>
           {reviewer && (run as CargoReviewerRun).queue === "flagged" ? "Payment on hold" : stateLabel(run.state)}
         </span>
       </div>
@@ -879,7 +915,6 @@ function CargoRunDetail({ guildId, runId }: { guildId: string; runId: string }) 
           <div>
             <h2>Voyage evidence</h2>
             {shown ? <CargoImage guildId={guildId} runId={run.id} evidenceId={shown.id} onReady={calculator && shown.id === calculator.id ? () => setCalculatorReady(true) : undefined} /> : run.photosRemoved ? <p>Photos removed.</p> : <p className="muted">No photos yet.</p>}
-            {shown?.resized ? <p className="muted">Resized copy.</p> : null}
             {calculator && shown?.id !== calculator.id ? (
               <span hidden>
                 <CargoImage guildId={guildId} runId={run.id} evidenceId={calculator.id} onReady={() => setCalculatorReady(true)} />
@@ -992,7 +1027,6 @@ function CargoRunDetail({ guildId, runId }: { guildId: string; runId: string }) 
             </div>
           ) : null}
           {shown ? <CargoImage guildId={guildId} runId={run.id} evidenceId={shown.id} /> : null}
-          {shown?.resized ? <p className="muted">Resized copy.</p> : null}
           {!reviewer && shown && (run.state === "active" || run.state === "paused" || run.state === "ended") ? (
             <button className="pill ghost" type="button" onClick={() => void apiDelete(`/api/guilds/${guildId}/cargo/runs/${run.id}/evidence/${shown.id}`).then(() => detail.reload())}>
               Remove photo
