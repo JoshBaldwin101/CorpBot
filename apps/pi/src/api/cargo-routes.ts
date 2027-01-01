@@ -81,7 +81,8 @@ export function registerCargoRoutes(app: FastifyInstance, deps: CargoRouteDeps):
     const guildId = deps.guildParam(request.params);
     const who = await actor(session, guildId, false);
     requireAvailable(who);
-    return deps.services.cargo.me(guildId, who);
+    const timeZone = String((request.query as { timeZone?: string }).timeZone ?? "").trim();
+    return deps.services.cargo.me(guildId, who, timeZone || undefined);
   });
 
   app.get("/v1/guilds/:guildId/cargo/ports", async (request) => {

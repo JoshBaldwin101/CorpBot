@@ -1,4 +1,4 @@
-import { evidenceCategorySchema, hasCargoReviewerAccess, isClosedState, READING_CATEGORIES } from "@corpbot/shared";
+import { canPlayerUploadEvidence, evidenceCategorySchema, hasCargoReviewerAccess, isClosedState, READING_CATEGORIES } from "@corpbot/shared";
 import { existsSync } from "node:fs";
 import type { SqliteDatabase } from "../../db/connection.js";
 import { withImmediate } from "../../db/tx.js";
@@ -88,13 +88,12 @@ export function createCargoEvidence(sqlite: SqliteDatabase, runs: CargoRunsDomai
       return;
     }
     runs.requireOwner(row, actor);
-    if (row.state === "submitted") {
-      const request = openRequest(sqlite, guildId, runId);
-      if (!request || request.status !== "open") throw new AppError("INVALID", "This voyage was already submitted.", 422);
-      if (input.evidenceRequestId && input.evidenceRequestId !== request.id) {
-        throw new AppError("INVALID", "This voyage was already submitted.", 422);
-      }
-    } else if (isClosedState(row.state)) {
+    const request = openRequest(sqlite, guildId, runId);
+    if (!canPlayerUploadEvidence(row.state, request?.status === "open" ? "open" : request?.status ?? null)) {
+      if (isClosedState(row.state)) throw new AppError("INVALID", "That voyage is closed.", 422);
+      throw new AppError("INVALID", "This voyage was already submitted.", 422);
+    }
+    if (row.state === "submitted" && input.evidenceRequestId && request && input.evidenceRequestId !== request.id) {
       throw new AppError("INVALID", "This voyage was already submitted.", 422);
     }
   }

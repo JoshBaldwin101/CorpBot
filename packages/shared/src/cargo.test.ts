@@ -6,7 +6,13 @@ import {
   attendanceRow,
   calculateCargoPayout,
   calendarMonthAfter,
+  calendarMonthInTimeZone,
+  canPlayerUploadEvidence,
+  cargoMonthLabel,
   capacityExceeded,
+  currentCalendarMonth,
+  resolveCargoTimeZone,
+  voyageHistoryMonth,
   CARGO_RULES,
   departureStatus,
   evaluateChecks,
@@ -139,6 +145,26 @@ describe("capacity and age", () => {
     expect(olderThanCalendarMonth("2026-01-31T12:00:00.000Z", "2026-02-28T12:00:00.001Z")).toBe(true);
     expect(moreThan30DaysAtSea("2026-01-01T00:00:00.000Z", "2026-01-31T00:00:00.000Z")).toBe(false);
     expect(moreThan30DaysAtSea("2026-01-01T00:00:00.000Z", "2026-01-31T00:00:00.001Z")).toBe(true);
+  });
+
+  it("assigns calendar months in the player's time zone across year and DST boundaries", () => {
+    expect(calendarMonthInTimeZone("2027-01-01T02:00:00.000Z", "America/Los_Angeles")).toBe("2026-12");
+    expect(calendarMonthInTimeZone("2027-01-01T02:00:00.000Z", "UTC")).toBe("2027-01");
+    expect(calendarMonthInTimeZone("2026-12-31T16:00:00.000Z", "America/Los_Angeles")).toBe("2026-12");
+    expect(calendarMonthInTimeZone("2026-12-31T16:00:00.000Z", "Asia/Tokyo")).toBe("2027-01");
+    expect(currentCalendarMonth(new Date("2027-01-01T02:10:00.000Z"), "America/Los_Angeles")).toBe("2026-12");
+    expect(cargoMonthLabel("2026-12")).toBe("December");
+    expect(calendarMonthInTimeZone("2026-03-08T10:30:00.000Z", "America/Los_Angeles")).toBe("2026-03");
+    expect(calendarMonthInTimeZone("2026-11-01T08:30:00.000Z", "America/Los_Angeles")).toBe("2026-11");
+    expect(voyageHistoryMonth({ closedAt: "2027-01-01T02:00:00.000Z", submittedAt: "2026-12-31T20:00:00.000Z", startedAt: "2026-12-31T18:00:00.000Z" }, "America/Los_Angeles")).toBe(
+      "2026-12",
+    );
+    expect(resolveCargoTimeZone("")).toBe("UTC");
+    expect(() => resolveCargoTimeZone("Not/AZone")).toThrow(/invalid time zone/);
+    expect(canPlayerUploadEvidence("submitted", null)).toBe(false);
+    expect(canPlayerUploadEvidence("submitted", "open")).toBe(true);
+    expect(canPlayerUploadEvidence("paid", "open")).toBe(false);
+    expect(canPlayerUploadEvidence("ended")).toBe(true);
   });
 });
 

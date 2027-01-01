@@ -227,6 +227,50 @@ export function isClosedState(state: CargoRunState): boolean {
   return (CARGO_CLOSED_STATES as readonly string[]).includes(state);
 }
 
+export function canPlayerUploadEvidence(state: string, openRequestStatus?: string | null): boolean {
+  if (state === "active" || state === "paused" || state === "ended") return true;
+  return state === "submitted" && openRequestStatus === "open";
+}
+
+export function isValidTimeZone(timeZone: string): boolean {
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function resolveCargoTimeZone(value: string | null | undefined): string {
+  const timeZone = (value ?? "").trim() || "UTC";
+  if (!isValidTimeZone(timeZone)) throw new Error("invalid time zone");
+  return timeZone;
+}
+
+export function calendarMonthInTimeZone(iso: string, timeZone: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) throw new Error("invalid time");
+  const parts = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit" }).formatToParts(date);
+  const year = parts.find((part) => part.type === "year")?.value;
+  const month = parts.find((part) => part.type === "month")?.value;
+  if (!year || !month) throw new Error("invalid time");
+  return `${year}-${month}`;
+}
+
+export function currentCalendarMonth(now: Date, timeZone: string): string {
+  return calendarMonthInTimeZone(now.toISOString(), timeZone);
+}
+
+export function cargoMonthLabel(yearMonth: string): string {
+  const match = /^(\d{4})-(\d{2})$/.exec(yearMonth);
+  if (!match) return yearMonth;
+  return new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, 1)).toLocaleDateString("en-GB", { month: "long", timeZone: "UTC" });
+}
+
+export function voyageHistoryMonth(run: { closedAt?: string | null; submittedAt?: string | null; startedAt: string }, timeZone: string): string {
+  return calendarMonthInTimeZone(run.closedAt ?? run.submittedAt ?? run.startedAt, timeZone);
+}
+
 export function isUnfinishedState(state: CargoRunState): boolean {
   return state === "active" || state === "paused" || state === "ended" || state === "submitted";
 }
@@ -603,6 +647,8 @@ export const cargoMeSchema = z.object({
       awaitingReview: z.number().int().nonnegative(),
       currencySymbol: z.string(),
       moneyUnit: z.enum(["usd", "custom"]),
+      month: z.string().regex(/^\d{4}-\d{2}$/).optional(),
+      timeZone: z.string().optional(),
     })
     .optional(),
 });

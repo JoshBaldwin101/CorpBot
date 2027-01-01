@@ -404,18 +404,25 @@ export function Modal({
   className?: string;
 }) {
   const overlayRef = useRef<HTMLDivElement | null>(null);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
   const dismiss = useRef(createBackdropDismissState());
+  const onCloseRef = useRef(onClose);
+  const closeDisabledRef = useRef(closeDisabled);
+  const backdropDismissDisabledRef = useRef(backdropDismissDisabled);
+  onCloseRef.current = onClose;
+  closeDisabledRef.current = closeDisabled;
+  backdropDismissDisabledRef.current = backdropDismissDisabled;
   useEffect(() => {
     if (!open) return;
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const dialog = document.querySelector<HTMLElement>("[role='dialog'][aria-modal='true']");
+    const dialog = dialogRef.current;
     const focusable = () =>
       [...(dialog?.querySelectorAll<HTMLElement>("button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])") ?? [])].filter(
         (node) => !node.hasAttribute("disabled"),
       );
     focusable()[0]?.focus();
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !closeDisabled) onClose();
+      if (event.key === "Escape" && !closeDisabledRef.current) onCloseRef.current();
       if (event.key !== "Tab") return;
       const nodes = focusable();
       if (nodes.length === 0) return;
@@ -431,7 +438,9 @@ export function Modal({
     };
     const onPointerUp = (event: PointerEvent) => {
       const releasedOnBackdrop = overlayRef.current !== null && event.target === overlayRef.current;
-      if (shouldDismissOnBackdropRelease(dismiss.current, releasedOnBackdrop, !closeDisabled && !backdropDismissDisabled)) onClose();
+      if (shouldDismissOnBackdropRelease(dismiss.current, releasedOnBackdrop, !closeDisabledRef.current && !backdropDismissDisabledRef.current)) {
+        onCloseRef.current();
+      }
     };
     const onPointerCancel = () => cancelBackdropDismiss(dismiss.current);
     window.addEventListener("keydown", onKey);
@@ -443,7 +452,7 @@ export function Modal({
       window.removeEventListener("pointercancel", onPointerCancel);
       previous?.focus();
     };
-  }, [backdropDismissDisabled, closeDisabled, open, onClose]);
+  }, [open]);
   if (!open) return null;
   const close = () => {
     if (!closeDisabled) onClose();
@@ -457,6 +466,7 @@ export function Modal({
       }}
     >
       <div
+        ref={dialogRef}
         className={["modal", wide ? "wide" : "", className].filter(Boolean).join(" ")}
         role="dialog"
         aria-modal="true"

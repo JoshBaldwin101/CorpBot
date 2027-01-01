@@ -17,7 +17,7 @@ import {
   type ModalSubmitInteraction,
   type VoiceState,
 } from "discord.js";
-import { CARGO_RULE_BY_ID, type CargoType } from "@corpbot/shared";
+import { CARGO_RULE_BY_ID, canPlayerUploadEvidence, isClosedState, type CargoRunState, type CargoType } from "@corpbot/shared";
 import type { Services } from "../domains/services.js";
 import { AppError } from "../errors.js";
 import { cargoHash } from "../domains/cargo/hash.js";
@@ -338,11 +338,18 @@ export async function replyToCargoComponent(
       const row = services.cargo.runs.load(interaction.guildId, runId);
       if (row.owner_user_id !== interaction.user.id) throw new AppError("FORBIDDEN", "That voyage belongs to someone else.", 403);
       const view = services.cargo.runs.playerView(row);
+      const blocked = uploadBlockReason(view);
+      if (blocked) throw new AppError("INVALID", blocked, 422);
       await interaction.reply({ flags: MessageFlags.Ephemeral, ...photoCategoryMenu(runId, view) });
       return true;
     }
     if (interaction.isStringSelectMenu() && id.startsWith("cg:photocat:")) {
       const runId = id.slice("cg:photocat:".length);
+      const row = services.cargo.runs.load(interaction.guildId, runId);
+      if (row.owner_user_id !== interaction.user.id) throw new AppError("FORBIDDEN", "That voyage belongs to someone else.", 403);
+      const view = services.cargo.runs.playerView(row);
+      const blocked = uploadBlockReason(view);
+      if (blocked) throw new AppError("INVALID", blocked, 422);
       const choice = interaction.values[0] ?? "distance_calculator";
       const consent = services.cargo.consent(interaction.user.id);
       const modal = new ModalBuilder().setCustomId(`cg:upload:${runId}:${choice}`).setTitle("Add photos");
@@ -367,33 +374,46 @@ export async function replyToCargoComponent(
       const [, , runId, categoryPart, cargoPart] = id.split(":");
       const category = categoryPart ?? "distance_calculator";
       try {
-        if (interaction.fields.getCheckbox("consent")) services.cargo.acceptConsent(interaction.user.id);
-      } catch {
-        // Consent checkbox is absent after the first acceptance.
+        const row = services.cargo.runs.load(interaction.guildId, runId ?? "");
+        if (row.owner_user_id !== interaction.user.id) throw new AppError("FORBIDDEN", "That voyage belongs to someone else.", 403);
+        const view = services.cargo.runs.playerView(row);
+        const blocked = uploadBlockReason(view);
+        if (blocked) throw new AppError("INVALID", blocked, 422);
+        try {
+          if (interaction.fields.getCheckbox("consent")) services.cargo.acceptConsent(interaction.user.id);
+        } catch {
+          // Consent checkbox is absent after the first acceptance.
+        }
+        const files = interaction.fields.getUploadedFiles("photos", true);
+        if (files.size === 0) throw new AppError("INVALID", "Choose at least one photo.", 422);
+        for (const file of files.values()) {
+          const bytes = await readDiscordAttachment(
+            { url: file.url, size: file.size },
+            { maxBytes: EVIDENCE_SOURCE_MAX_BYTES, limitMessage: "That photo is too large to process. Keep it under 25 MB." },
+          );
+          const uploaded = await services.cargo.evidence.upload(interaction.guildId, runId ?? "", actor(interaction), {
+            requestId: `ix:${interaction.id}:${file.id}`,
+            category,
+            bytes,
+            cargoType: cargoPart === "coal" || cargoPart === "oil" ? cargoPart : null,
+            evidenceRequestId: view.openRequest?.status === "open" ? view.openRequest.id : null,
+          });
+          const stored = services.cargo.evidence.read(interaction.guildId, runId ?? "", uploaded.evidenceId, actor(interaction), "full", false);
+          if (!uploaded.evidenceId || stored.bytes.length === 0) throw new AppError("INVALID", "That photo could not be saved.", 422);
+          void services.cargo.extraction.readPhoto({
+            guildId: interaction.guildId,
+            runId: runId ?? "",
+            evidenceId: uploaded.evidenceId,
+            ownerUserId: uploaded.ownerUserId ?? interaction.user.id,
+            bytes: stored.bytes,
+            category: uploaded.category ?? category,
+          });
+        }
+        await interaction.editReply("Photos saved.");
+      } catch (error) {
+        const message = error instanceof AppError ? error.message : "That photo could not be saved.";
+        await interaction.editReply(message);
       }
-      const files = interaction.fields.getUploadedFiles("photos", true);
-      for (const file of files.values()) {
-        const bytes = await readDiscordAttachment(
-          { url: file.url, size: file.size },
-          { maxBytes: EVIDENCE_SOURCE_MAX_BYTES, limitMessage: "That photo is too large to process. Keep it under 25 MB." },
-        );
-        const uploaded = await services.cargo.evidence.upload(interaction.guildId, runId ?? "", actor(interaction), {
-          requestId: `ix:${interaction.id}:${file.id}`,
-          category,
-          bytes,
-          cargoType: cargoPart === "coal" || cargoPart === "oil" ? cargoPart : null,
-        });
-        const stored = services.cargo.evidence.read(interaction.guildId, runId ?? "", uploaded.evidenceId, actor(interaction), "full", false);
-        void services.cargo.extraction.readPhoto({
-          guildId: interaction.guildId,
-          runId: runId ?? "",
-          evidenceId: uploaded.evidenceId,
-          ownerUserId: uploaded.ownerUserId ?? interaction.user.id,
-          bytes: stored.bytes,
-          category: uploaded.category ?? category,
-        });
-      }
-      await interaction.editReply("Photos saved.");
       return true;
     }
     if (interaction.isButton() && id.startsWith("cg:edit:")) {
@@ -515,7 +535,9 @@ export async function replyToCargoComponent(
     if (interaction.isStringSelectMenu() && id.startsWith("cg:more:")) {
       const runId = id.slice("cg:more:".length);
       const choice = interaction.values[0];
+      const current = services.cargo.runs.playerView(services.cargo.runs.load(interaction.guildId, runId));
       if (choice === "streamer") {
+        requireOpenVoyage(current.state, "The streamer cannot be changed.");
         await interaction.update({
           content: "Choose a streamer, or enter an external stream link.",
           components: [
@@ -539,6 +561,7 @@ export async function replyToCargoComponent(
         return true;
       }
       if (choice === "loss") {
+        requireOpenVoyage(current.state, "A loss cannot be reported.");
         await interaction.update({
           content: "Choose the loss outcome.",
           components: [
@@ -556,6 +579,7 @@ export async function replyToCargoComponent(
         return true;
       }
       if (choice === "cancel") {
+        requireOpenVoyage(current.state, "This voyage cannot be cancelled.");
         const modal = new ModalBuilder().setCustomId(`cg:cancel:${runId}`).setTitle("Cancel");
         modal.addComponents(
           new ActionRowBuilder<TextInputBuilder>().addComponents(
@@ -689,6 +713,32 @@ export async function replyToCargoComponent(
   return true;
 }
 
+function voyageStateLabel(state: string): string {
+  if (state === "active") return "Underway";
+  if (state === "paused") return "Paused";
+  if (state === "ended") return "Finishing";
+  if (state === "submitted") return "Awaiting review";
+  if (state === "paid") return "Paid";
+  if (state === "denied") return "Denied";
+  if (state === "loss_recorded") return "Loss recorded";
+  if (state === "cancelled") return "Cancelled";
+  if (state === "reversed") return "Reversed";
+  return state;
+}
+
+function uploadBlockReason(run: { state: string; openRequest?: { status: string } | null }): string | null {
+  if (canPlayerUploadEvidence(run.state, run.openRequest?.status)) return null;
+  if (isClosedState(run.state as CargoRunState)) return "That voyage is closed.";
+  if (run.state === "submitted") return "This voyage was already submitted.";
+  return "Photos cannot be added to this voyage.";
+}
+
+function requireOpenVoyage(state: string, action: string): void {
+  if (state === "active" || state === "paused" || state === "ended") return;
+  if (state === "submitted") throw new AppError("INVALID", `This voyage was already submitted. ${action}`, 422);
+  throw new AppError("INVALID", `That voyage is closed. ${action}`, 422);
+}
+
 function photoCategoryMenu(
   runId: string,
   view: { lines: { type: string }[]; customCar?: boolean },
@@ -791,7 +841,10 @@ function panel(
   origin: string,
   guildId: string,
 ) {
-  const buttons = [new ButtonBuilder().setCustomId(`cg:photos:${run.id}`).setLabel("Add photos").setStyle(ButtonStyle.Secondary)];
+  const buttons: ButtonBuilder[] = [];
+  if (canPlayerUploadEvidence(run.state, run.openRequest?.status)) {
+    buttons.push(new ButtonBuilder().setCustomId(`cg:photos:${run.id}`).setLabel("Add photos").setStyle(ButtonStyle.Secondary));
+  }
   if (run.openRequest?.status === "open") {
     buttons.push(new ButtonBuilder().setCustomId(`cg:reply:${run.id}`).setLabel("Send reply").setStyle(ButtonStyle.Primary));
   }
@@ -822,23 +875,27 @@ function panel(
           run.liveAttendance?.stream === "present" ? "Detected" : run.liveAttendance?.stream === "absent" ? "Not detected" : "Unknown"
         }.`
       : "";
+  const moreOptions = [
+    ...(run.state === "active" || run.state === "paused" || run.state === "ended"
+      ? [
+          { label: "Change streamer", value: "streamer" },
+          { label: "Report loss", value: "loss" },
+          { label: "Cancel", value: "cancel" },
+        ]
+      : []),
+    { label: "Open Dashboard", value: "dashboard" },
+    { label: "Turn off automatic reading", value: "withdraw" },
+  ];
+  const components = [];
+  if (buttons.length > 0) components.push(new ActionRowBuilder<ButtonBuilder>().addComponents(buttons.slice(0, 5)));
+  components.push(
+    new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
+      new StringSelectMenuBuilder().setCustomId(`cg:more:${run.id}`).setPlaceholder("More").addOptions(moreOptions),
+    ),
+  );
   return {
-    content: `#${run.number} ${run.fromPort} to ${run.toPort}${run.estimate !== null ? ` · ${run.estimate}` : ""}${values}${question}${live}\nThis voyage followed the cargo rules.\n${origin}/app/${guildId}/cargo/${run.id}`,
-    components: [
-      new ActionRowBuilder<ButtonBuilder>().addComponents(buttons.slice(0, 5)),
-      new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
-        new StringSelectMenuBuilder()
-          .setCustomId(`cg:more:${run.id}`)
-          .setPlaceholder("More")
-          .addOptions(
-            { label: "Change streamer", value: "streamer" },
-            { label: "Report loss", value: "loss" },
-            { label: "Cancel", value: "cancel" },
-            { label: "Open Dashboard", value: "dashboard" },
-            { label: "Turn off automatic reading", value: "withdraw" },
-          ),
-      ),
-    ],
+    content: `#${run.number} ${run.fromPort} to ${run.toPort}${run.estimate !== null ? ` · ${run.estimate}` : ""} · ${voyageStateLabel(run.state)}${values}${question}${live}\nThis voyage followed the cargo rules.\n${origin}/app/${guildId}/cargo/${run.id}`,
+    components,
   };
 }
 
