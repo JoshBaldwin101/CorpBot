@@ -11,6 +11,7 @@ import { openPrivateStore, type PrivateStore } from "./private-store.js";
 import { createCargoReview } from "./review.js";
 import { createCargoRuns, type Actor } from "./runs.js";
 import { createCargoSettings } from "./settings.js";
+import { listCargoDeliveryJobs, retryCargoDeliveryJob } from "../../cargo/outbox.js";
 import { createCargoEvidence } from "./evidence.js";
 import { evidenceRoot } from "../../cargo/evidence-store.js";
 import { createRetention } from "../../cargo/retention.js";
@@ -31,6 +32,7 @@ export function createCargo(
 ) {
   let privateStore: PrivateStore | null = null;
   let attendanceDomain: AttendanceDomain | null = null;
+  let deliveryWake: (() => void) | null = null;
 
   function store(): PrivateStore {
     if (!privateStore) privateStore = openPrivateStore(sqlite.name);
@@ -200,6 +202,20 @@ export function createCargo(
     },
     access: () => readAccess(sqlite),
     accessOn: (guildId: string) => accessAllows(sqlite, guildId),
+    setDeliveryWake(wake: (() => void) | null) {
+      deliveryWake = wake;
+    },
+    wakeDelivery() {
+      deliveryWake?.();
+    },
+    listDelivery(guildId: string) {
+      return listCargoDeliveryJobs(sqlite, guildId);
+    },
+    retryDelivery(guildId: string, jobId: string) {
+      const job = retryCargoDeliveryJob(sqlite, guildId, jobId);
+      deliveryWake?.();
+      return job;
+    },
     consent,
     acceptConsent(userId: string, guildId?: string) {
       withImmediate(sqlite, () => {

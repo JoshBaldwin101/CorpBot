@@ -128,7 +128,14 @@ export function createDeliveryWorker(
         return;
       }
       if ((view.kind === "cargo_update" || view.kind === "cargo_request") && input.holdCargo?.(row.guild_id)) {
-        finish(row, owner, { status: "pending", error: "held", nextAttemptAt: new Date(now.getTime() + 60_000).toISOString() });
+        sqlite
+          .prepare(
+            `UPDATE notification_deliveries
+             SET status = 'pending', lease_owner = NULL, lease_expires_at = NULL, last_error = 'held',
+                 next_attempt_at = ?, attempts = CASE WHEN attempts > 0 THEN attempts - 1 ELSE 0 END
+             WHERE guild_id = ? AND id = ? AND lease_owner = ?`,
+          )
+          .run(new Date(now.getTime() + 60_000).toISOString(), row.guild_id, row.id, owner);
         return;
       }
       const channelId = row.discord_channel_id ?? (await input.transport.openChannel(row.recipient_user_id));

@@ -317,4 +317,38 @@ describe("discord delivery", () => {
     expect(delivery(app, notice.id).status).toBe("sent");
     expect(skipped.calls.some((call) => refersToNotification(call.body, notice.id))).toBe(true);
   });
+
+  it("does not consume cargo DM attempts while access holds delivery", async () => {
+    const app = open();
+    app.services.universe.ensurePersonUnlocked(GUILD_A, USER_B, "bea");
+    const created = app.services.notifications.create({
+      guildId: GUILD_A,
+      recipientUserId: USER_B,
+      kind: "cargo_update",
+      interactive: false,
+      title: "Cargo run overdue",
+      summary: "Cargo run #1 has been at sea for 30 days or more.",
+      icon: "info",
+      payload: {},
+      dedupeKey: "cargo-overdue:hold-attempts",
+    });
+    let held = true;
+    const fakeTransport = fake();
+    const deliveryWorker = createDeliveryWorker(app.sqlite, {
+      present: (guildId, notificationId) => app.services.notifications.presentById(guildId, notificationId),
+      transport: fakeTransport.transport,
+      origin: "http://localhost:5173",
+      holdCargo: () => held,
+    });
+    for (let i = 0; i < 7; i += 1) {
+      await deliveryWorker.sweep();
+      app.sqlite.prepare("UPDATE notification_deliveries SET next_attempt_at = ? WHERE notification_id = ?").run("2020-01-01T00:00:00.000Z", created.id);
+    }
+    expect(delivery(app, created.id).status).toBe("pending");
+    expect(delivery(app, created.id).attempts).toBe(0);
+    expect(fakeTransport.calls).toHaveLength(0);
+    held = false;
+    await deliveryWorker.sweep();
+    expect(delivery(app, created.id).status).toBe("sent");
+  });
 });

@@ -21,6 +21,7 @@ import type { Actor } from "../domains/cargo/runs.js";
 import { parseMemberSearchQuery } from "../discord/member-search.js";
 import { requireEligibleMembers, type MembershipLookup } from "../discord/membership.js";
 import { AppError } from "../errors.js";
+import { cargoAnnouncementBlocker, cargoForumSettingsBlocker, type CargoChannelInspection } from "../cargo/channel-inspect.js";
 import { createRateLimit } from "../governance/limit.js";
 import type { SessionView } from "../domains/sessions.js";
 
@@ -33,6 +34,7 @@ export type CargoRouteDeps = {
   parseBody: <T>(schema: z.ZodType<T>, body: unknown) => T;
   resolveCargoCapabilities?: (guildId: string, userId: string, reviewerRoleId: string | null, fresh: boolean) => Promise<Caps>;
   listChannels?: (guildId: string) => Promise<{ id: string; name: string; type: number; tags?: { id: string; name: string }[] }[]>;
+  inspectChannel?: (guildId: string, channelId: string) => Promise<CargoChannelInspection | null>;
   listRoles?: (guildId: string) => Promise<{ id: string; name: string }[]>;
   listMembers?: (
     guildId: string,
@@ -88,6 +90,15 @@ export function registerCargoRoutes(app: FastifyInstance, deps: CargoRouteDeps):
     requireAvailable(who);
     if (!who.capabilities.owner && !who.capabilities.administrator) {
       throw new AppError("FORBIDDEN", "The server owner or an Administrator has to do that.", 403);
+    }
+  }
+
+  async function inspectChannelOrUnavailable(deps: CargoRouteDeps, guildId: string, channelId: string): Promise<CargoChannelInspection | null> {
+    if (!deps.inspectChannel) return null;
+    try {
+      return await deps.inspectChannel(guildId, channelId);
+    } catch {
+      throw new AppError("UNAVAILABLE", "CorpBot can't reach Discord right now.", 503);
     }
   }
 
@@ -202,6 +213,7 @@ export function registerCargoRoutes(app: FastifyInstance, deps: CargoRouteDeps):
     ]);
     const started = deps.services.cargo.runs.start(guildId, who, body);
     await deps.services.cargo.tracker.begin(guildId, started.run.id);
+    deps.services.cargo.wakeDelivery();
     return { ...started, run: deps.services.cargo.runs.playerView(deps.services.cargo.runs.load(guildId, started.run.id)) };
   });
 
@@ -274,6 +286,7 @@ export function registerCargoRoutes(app: FastifyInstance, deps: CargoRouteDeps):
     const body = deps.parseBody(cargoActionBodySchema, request.body);
     const result = deps.services.cargo.runs[action](guildId, runParam(request.params), who, body.requestId, body.expectedEditVersion);
     if (action === "resume") await deps.services.cargo.tracker.resume(guildId, runParam(request.params));
+    deps.services.cargo.wakeDelivery();
     return result;
   }
 
@@ -294,7 +307,9 @@ export function registerCargoRoutes(app: FastifyInstance, deps: CargoRouteDeps):
       cargoActionBodySchema.extend({ statement: z.string().trim().max(200).optional().default(""), declarations: z.array(z.string()).default([]) }),
       request.body,
     );
-    return deps.services.cargo.runs.submit(guildId, runParam(request.params), who, body.requestId, body.expectedEditVersion, body.statement ?? "", body.declarations ?? []);
+    const submitted = await deps.services.cargo.runs.submit(guildId, runParam(request.params), who, body.requestId, body.expectedEditVersion, body.statement ?? "", body.declarations ?? []);
+    deps.services.cargo.wakeDelivery();
+    return submitted;
   });
 
   app.post("/v1/guilds/:guildId/cargo/runs/:runId/loss", async (request) => {
@@ -310,7 +325,9 @@ export function registerCargoRoutes(app: FastifyInstance, deps: CargoRouteDeps):
       }),
       request.body,
     );
-    return deps.services.cargo.runs.reportLoss(guildId, runParam(request.params), who, body.requestId, body.expectedEditVersion, body.outcome, body.lines as never, body.reason);
+    const reported = deps.services.cargo.runs.reportLoss(guildId, runParam(request.params), who, body.requestId, body.expectedEditVersion, body.outcome, body.lines as never, body.reason);
+    deps.services.cargo.wakeDelivery();
+    return reported;
   });
 
   app.post("/v1/guilds/:guildId/cargo/runs/:runId/cancel", async (request) => {
@@ -319,7 +336,9 @@ export function registerCargoRoutes(app: FastifyInstance, deps: CargoRouteDeps):
     const who = await actor(session, guildId, true);
     requireAvailable(who);
     const body = deps.parseBody(cargoActionBodySchema.extend({ reason: z.string().trim().min(1).max(300), statement: z.string().trim().min(1).max(200) }), request.body);
-    return deps.services.cargo.runs.cancel(guildId, runParam(request.params), who, body.requestId, body.expectedEditVersion, body.reason, body.statement);
+    const cancelled = deps.services.cargo.runs.cancel(guildId, runParam(request.params), who, body.requestId, body.expectedEditVersion, body.reason, body.statement);
+    deps.services.cargo.wakeDelivery();
+    return cancelled;
   });
 
   app.post("/v1/guilds/:guildId/cargo/runs/:runId/evidence", { bodyLimit: 4_100_000 }, async (request) => {
@@ -524,7 +543,9 @@ export function registerCargoRoutes(app: FastifyInstance, deps: CargoRouteDeps):
     });
     if (replayed) return replayed;
     requireReviewer(who);
-    return deps.services.cargo.review.ask(guildId, runParam(request.params), who, body.expectedVersion, body.question, body.requestId);
+    const asked = deps.services.cargo.review.ask(guildId, runParam(request.params), who, body.expectedVersion, body.question, body.requestId);
+    deps.services.cargo.wakeDelivery();
+    return asked;
   });
 
   for (const action of ["clarify", "resolve", "withdraw"] as const) {
@@ -541,7 +562,9 @@ export function registerCargoRoutes(app: FastifyInstance, deps: CargoRouteDeps):
       });
       if (replayed) return replayed;
       requireReviewer(who);
-      return deps.services.cargo.review.requestAction(guildId, runParam(request.params), evidenceRequestId, who, body.expectedVersion, action, body.message, body.requestId);
+      const updated = deps.services.cargo.review.requestAction(guildId, runParam(request.params), evidenceRequestId, who, body.expectedVersion, action, body.message, body.requestId);
+      deps.services.cargo.wakeDelivery();
+      return updated;
     });
   }
 
@@ -673,7 +696,9 @@ export function registerCargoRoutes(app: FastifyInstance, deps: CargoRouteDeps):
     });
     if (replayed) return replayed;
     requireReviewer(who);
-    return deps.services.cargo.review.approve(guildId, runParam(request.params), who, body.requestId, body.expectedVersion, body.quoteHash);
+    const approved = deps.services.cargo.review.approve(guildId, runParam(request.params), who, body.requestId, body.expectedVersion, body.quoteHash);
+    deps.services.cargo.wakeDelivery();
+    return approved;
   });
 
   for (const action of ["deny", "record-loss", "close"] as const) {
@@ -688,9 +713,14 @@ export function registerCargoRoutes(app: FastifyInstance, deps: CargoRouteDeps):
       });
       if (replayed) return replayed;
       requireReviewer(who);
-      if (action === "deny") return deps.services.cargo.review.deny(guildId, runParam(request.params), who, body.requestId, body.expectedVersion, body.reason);
-      if (action === "record-loss") return deps.services.cargo.review.recordLoss(guildId, runParam(request.params), who, body.requestId, body.expectedVersion, body.reason);
-      return deps.services.cargo.review.close(guildId, runParam(request.params), who, body.requestId, body.expectedVersion, body.reason);
+      const decided =
+        action === "deny"
+          ? deps.services.cargo.review.deny(guildId, runParam(request.params), who, body.requestId, body.expectedVersion, body.reason)
+          : action === "record-loss"
+            ? deps.services.cargo.review.recordLoss(guildId, runParam(request.params), who, body.requestId, body.expectedVersion, body.reason)
+            : deps.services.cargo.review.close(guildId, runParam(request.params), who, body.requestId, body.expectedVersion, body.reason);
+      deps.services.cargo.wakeDelivery();
+      return decided;
     });
   }
 
@@ -717,7 +747,9 @@ export function registerCargoRoutes(app: FastifyInstance, deps: CargoRouteDeps):
     });
     if (replayed) return replayed;
     requireAvailable(who);
-    return deps.services.cargo.review.reverse(guildId, runParam(request.params), who, body.requestId, body.expectedVersion, body.balance, body.reason);
+    const reversed = deps.services.cargo.review.reverse(guildId, runParam(request.params), who, body.requestId, body.expectedVersion, body.balance, body.reason);
+    deps.services.cargo.wakeDelivery();
+    return reversed;
   });
 
   app.get("/v1/guilds/:guildId/cargo/channels", async (request) => {
@@ -805,7 +837,46 @@ export function registerCargoRoutes(app: FastifyInstance, deps: CargoRouteDeps):
       request.body,
     );
     const { expectedRevision, ...patch } = body;
+    if (patch.forumTagIds && patch.forumTagIds.length > 5) throw new AppError("INVALID", "Choose at most five forum tags.", 422);
+    if (deps.inspectChannel && (patch.announcementChannelId !== undefined || patch.forumChannelId !== undefined || patch.forumTagIds !== undefined)) {
+      const current = deps.services.cargo.settings.get(guildId);
+      const announcementId = patch.announcementChannelId === undefined ? current.announcementChannelId : patch.announcementChannelId;
+      const forumId = patch.forumChannelId === undefined ? current.forumChannelId : patch.forumChannelId;
+      const forumChanged = patch.forumChannelId !== undefined && patch.forumChannelId !== current.forumChannelId;
+      const tagIds = patch.forumTagIds ?? (forumChanged ? [] : current.forumTagIds);
+      if (announcementId) {
+        const announcement = await inspectChannelOrUnavailable(deps, guildId, announcementId);
+        if (!announcement) throw new AppError("INVALID", "That announcement channel is not in this server.", 422);
+        const blocker = cargoAnnouncementBlocker(announcement, guildId);
+        if (blocker) throw new AppError("INVALID", blocker, 422);
+      }
+      if (forumId) {
+        const forum = await inspectChannelOrUnavailable(deps, guildId, forumId);
+        if (!forum) throw new AppError("INVALID", "That forum is not in this server.", 422);
+        const blocker = cargoForumSettingsBlocker(forum, guildId, tagIds);
+        if (blocker) throw new AppError("INVALID", blocker, 422);
+      }
+      if (forumChanged && patch.forumTagIds === undefined) patch.forumTagIds = [];
+    }
     return deps.services.cargo.settings.update(guildId, who.userId, expectedRevision, patch);
+  });
+
+  app.get("/v1/guilds/:guildId/cargo/delivery", async (request) => {
+    const session = deps.requireSession(request.headers["x-session-hash"]);
+    const guildId = deps.guildParam(request.params);
+    const who = await actor(session, guildId, false);
+    requireSettings(who);
+    return { jobs: deps.services.cargo.listDelivery(guildId) };
+  });
+
+  app.post("/v1/guilds/:guildId/cargo/delivery/:jobId/retry", async (request) => {
+    const session = deps.requireSession(request.headers["x-session-hash"]);
+    const guildId = deps.guildParam(request.params);
+    const who = await actor(session, guildId, true);
+    requireSettings(who);
+    const jobId = (request.params as { jobId?: string }).jobId ?? "";
+    if (!/^k[0-9a-f]{24}$/.test(jobId)) throw new AppError("NOT_FOUND", "That delivery job is not in this server.", 404);
+    return deps.services.cargo.retryDelivery(guildId, jobId);
   });
 
   app.post("/v1/guilds/:guildId/cargo/ports", async (request) => {

@@ -1,4 +1,5 @@
-import { ChannelType, REST, type Client } from "discord.js";
+import { ChannelFlags, ChannelType, REST, type Client } from "discord.js";
+import { inspectCargoChannel } from "./cargo/channel-inspect.js";
 import { buildServer } from "./api/server.js";
 import { createDiscordAdminChecker, fetchDiscordProfiles, fetchGuildNicknames, startBot } from "./bot/client.js";
 import { CARGO_MEMBER_SEARCH_LIMIT, createMemberSearch, createRestMemberDirectory } from "./discord/member-search.js";
@@ -135,6 +136,8 @@ const app = buildServer({
   identityRefresh,
   lookupMember,
   searchMembers: (guildId, query, limit) => memberSearch.searchWithNotice(guildId, query, limit),
+  inspectCargoChannel: (guildId, channelId) =>
+    live.discord ? inspectCargoChannel(live.discord, guildId, channelId) : Promise.reject(new Error("Discord is not connected.")),
   listCargoChannels: async (guildId) => {
     if (!live.discord) return [];
     const guild = await live.discord.guilds.fetch(guildId).catch(() => null);
@@ -150,7 +153,7 @@ const app = buildServer({
           channel.type === ChannelType.GuildForum && "availableTags" in channel
             ? channel.availableTags.map((tag) => ({ id: tag.id, name: tag.name }))
             : undefined,
-        requiresTag: channel.type === ChannelType.GuildForum && "availableTags" in channel ? channel.availableTags.length > 0 : undefined,
+        requiresTag: channel.type === ChannelType.GuildForum && "flags" in channel ? channel.flags.has(ChannelFlags.RequireTag) : undefined,
       }));
   },
   listCargoRoles: async (guildId) => {
@@ -295,10 +298,15 @@ void cargoOutbox.sweep();
 services.cargo.retention.sweep();
 services.cargo.runs.sweepOverdue();
 void services.cargo.extraction.resumePending();
+services.cargo.setDeliveryWake(() => {
+  void cargoOutbox.sweep();
+  void live.notifier?.sweep();
+});
 live.cargoTimer = setInterval(() => {
   void cargoCommands.sweep();
   void cargoOutbox.sweep();
   services.cargo.tracker.heartbeat();
+  services.cargo.runs.sweepOverdue();
 }, 30_000);
 live.cargoDailyTimer = setInterval(() => {
   services.cargo.retention.sweep();

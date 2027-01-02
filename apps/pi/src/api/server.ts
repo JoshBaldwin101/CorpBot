@@ -72,6 +72,7 @@ export type ServerDeps = {
   lookupGuildIdentity?: GuildIdentityLookup;
   identityRefresh?: ReturnType<typeof createIdentityRefresh>;
   listCargoChannels?: (guildId: string) => Promise<{ id: string; name: string; type: number; tags?: { id: string; name: string }[] }[]>;
+  inspectCargoChannel?: (guildId: string, channelId: string) => Promise<import("../cargo/channel-inspect.js").CargoChannelInspection | null>;
   listCargoRoles?: (guildId: string) => Promise<{ id: string; name: string }[]>;
   listCargoMembers?: (
     guildId: string,
@@ -319,6 +320,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     parseBody,
     resolveCargoCapabilities: deps.resolveCargoCapabilities,
     listChannels: deps.listCargoChannels,
+    inspectChannel: deps.inspectCargoChannel,
     listRoles: deps.listCargoRoles,
     listMembers: deps.listCargoMembers,
     readReady: deps.readCargoReady,

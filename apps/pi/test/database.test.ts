@@ -48,6 +48,7 @@ describe("sqlite", () => {
       "0023_guild_member_avatar.sql",
       "0024_identity_freshness.sql",
       "0025_guild_member_directory.sql",
+      "0026_cargo_delivery.sql",
     ]);
     expect(second).toEqual([]);
     sqlite

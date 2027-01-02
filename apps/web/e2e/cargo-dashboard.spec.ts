@@ -352,6 +352,7 @@ async function mockApi(page: Page, role: "player" | "reviewer", writes?: { appro
       });
     }
     if (path === `/api/guilds/${GUILD}/cargo/roles`) return json({ roles: [{ id: "300000000000000001", name: "Cargomaster" }] });
+    if (path === `/api/guilds/${GUILD}/cargo/delivery`) return json({ jobs: [] });
     if (path === `/api/guilds/${GUILD}/forums`) return json({ forums: [] });
     if (path === `/api/guilds/${GUILD}/publications`) return json({ publications: [] });
     if (writes && route.request().method() === "POST" && path.endsWith("/approve")) {

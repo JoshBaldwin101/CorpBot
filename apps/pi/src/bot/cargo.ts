@@ -308,6 +308,7 @@ export async function replyToCargoComponent(
       });
       pendingStarts.delete(token);
       await snapshotAttendance(interaction.guild, services, started.run.id);
+      services.cargo.wakeDelivery();
       await interaction.update({ content: `Voyage #${started.run.number} started.`, components: [] });
       return true;
     }
@@ -338,6 +339,7 @@ export async function replyToCargoComponent(
       });
       pendingStarts.delete(token);
       await snapshotAttendance(interaction.guild, services, started.run.id);
+      services.cargo.wakeDelivery();
       await interaction.reply({ content: `Voyage #${started.run.number} started.`, flags: MessageFlags.Ephemeral });
       return true;
     }
@@ -695,6 +697,7 @@ export async function replyToCargoComponent(
           "The ship never left port and no cargo was lost.",
         );
       }
+      services.cargo.wakeDelivery();
       await interaction.reply({ content: id.startsWith("cg:loss:") ? "Loss reported." : "Cancel sent.", flags: MessageFlags.Ephemeral });
       return true;
     }
@@ -715,6 +718,7 @@ export async function replyToCargoComponent(
         "",
         JSON.parse(run.declarations_json || "[]") as string[],
       );
+      services.cargo.wakeDelivery();
       await interaction.update({ content: `Voyage #${run.number} submitted.`, components: [] });
       return true;
     }
@@ -731,6 +735,7 @@ export async function replyToCargoComponent(
         await snapshotAttendance(interaction.guild, services, run.id);
       }
       if (action === "finish") services.cargo.runs.finish(interaction.guildId, run.id, actor(interaction), `ix:${interaction.id}`, run.edit_version);
+      services.cargo.wakeDelivery();
       const next = services.cargo.runs.playerView(services.cargo.runs.load(interaction.guildId, run.id));
       await interaction.update(panel(next, origin, interaction.guildId));
       return true;
