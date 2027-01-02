@@ -180,6 +180,75 @@ describe("guild discovery directory", () => {
     expect(await search.search(GUILD_A, "Fay")).toEqual([]);
   });
 
+  it("does not rewrite unchanged members or overlap a second roster sync", async () => {
+    const app = tempApp();
+    apps.push(app);
+    primeWork(app.services, GUILD_A, 5);
+    const directory = createGuildDirectory(app.sqlite);
+    const roster = [member({ userId: NEWCOMER, username: "newbie", globalName: "New Bee" })];
+    await directory.syncGuild(GUILD_A, async function* () {
+      yield roster;
+    });
+    const first = app.sqlite.prepare("SELECT revision, seen_sync_id FROM guild_member_directory WHERE guild_id = ? AND user_id = ?").get(GUILD_A, NEWCOMER) as {
+      revision: number;
+      seen_sync_id: string;
+    };
+    let lists = 0;
+    const lister = async function* () {
+      lists += 1;
+      yield roster;
+    };
+    const [left, right] = await Promise.all([directory.syncGuild(GUILD_A, lister), directory.syncGuild(GUILD_A, lister)]);
+    expect(left).toBe("complete");
+    expect(right).toBe("complete");
+    expect(lists).toBe(1);
+    const second = app.sqlite.prepare("SELECT revision, seen_sync_id FROM guild_member_directory WHERE guild_id = ? AND user_id = ?").get(GUILD_A, NEWCOMER) as {
+      revision: number;
+      seen_sync_id: string;
+    };
+    expect(second.revision).toBe(first.revision);
+    expect(second.seen_sync_id).not.toBe(first.seen_sync_id);
+  });
+
+  it("removes members who left before this process after the first completed sync", async () => {
+    const app = tempApp();
+    apps.push(app);
+    primeWork(app.services, GUILD_A, 5);
+    const directory = createGuildDirectory(app.sqlite);
+    directory.upsertEvent(GUILD_A, member({ userId: LEAVER, username: "fay", globalName: "Fay" }));
+    directory.upsertEvent(GUILD_A, member({ userId: NEWCOMER, username: "newbie", globalName: "New Bee" }));
+    await directory.syncGuild(GUILD_A, async function* () {
+      yield [
+        member({ userId: LEAVER, username: "fay", globalName: "Fay" }),
+        member({ userId: NEWCOMER, username: "newbie", globalName: "New Bee" }),
+      ];
+    });
+    directory.invalidateCompletedSyncs();
+    const status = await directory.syncGuild(GUILD_A, async function* () {
+      yield [member({ userId: NEWCOMER, username: "newbie", globalName: "New Bee" })];
+    });
+    expect(status).toBe("complete");
+    expect(directory.get(GUILD_A, LEAVER)).toBeNull();
+    expect(directory.get(GUILD_A, NEWCOMER)?.username).toBe("newbie");
+  });
+
+  it("recovers a missed departure on the next complete roster sync", async () => {
+    const app = tempApp();
+    apps.push(app);
+    primeWork(app.services, GUILD_A, 5);
+    const directory = createGuildDirectory(app.sqlite);
+    await directory.syncGuild(GUILD_A, async function* () {
+      yield [member({ userId: LEAVER, username: "fay", globalName: "Fay" })];
+    });
+    expect(directory.get(GUILD_A, LEAVER)?.username).toBe("fay");
+    const status = await directory.syncGuild(GUILD_A, async function* () {
+      yield [];
+    });
+    expect(status).toBe("complete");
+    expect(directory.get(GUILD_A, LEAVER)).toBeNull();
+    expect(app.sqlite.prepare("SELECT COUNT(*) AS count FROM universe_members WHERE user_id = ?").get(LEAVER)).toEqual({ count: 0 });
+  });
+
   it("keeps discovery rows and pending notices inside one guild", async () => {
     const app = tempApp();
     apps.push(app);

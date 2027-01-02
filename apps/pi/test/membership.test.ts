@@ -97,6 +97,66 @@ describe("transaction-time membership", () => {
     await server.close();
   });
 
+  it("refuses a departed recipient accepting an outstanding job offer and leaves the offer pending", async () => {
+    const app = tempApp();
+    apps.push(app);
+    primeWork(app.services, GUILD_A, 5);
+    app.services.economy.work({ guildId: GUILD_A, person: person(USER_A, "ada"), idempotencyKey: "wage" });
+    const company = app.services.companies.create({ guildId: GUILD_A, founder: person(USER_A, "ada"), name: "Leave Co", idempotencyKey: "leave-co" });
+    const recipientHash = createHash("sha256").update("departed-recipient").digest("hex");
+    app.services.sessions.create({
+      tokenHash: hash,
+      userId: USER_A,
+      username: "ada",
+      globalName: "Ada",
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      guilds: [{ id: GUILD_A, name: "Alpha", icon: null, owner: false, permissions: "0" }],
+    });
+    app.services.sessions.create({
+      tokenHash: recipientHash,
+      userId: USER_B,
+      username: "bea",
+      globalName: "Bea",
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      guilds: [{ id: GUILD_A, name: "Alpha", icon: null, owner: false, permissions: "0" }],
+    });
+    const members = new Map<string, { status: "member" | "absent" }>([
+      [USER_A, { status: "member" }],
+      [USER_B, { status: "member" }],
+    ]);
+    const server = buildServer({
+      services: app.services,
+      sqlite: app.sqlite,
+      internalToken: "pi-test-token",
+      resolveAdmin: async () => false,
+      lookupMember: async (_guildId, userId) => ({ username: userId, ...(members.get(userId) ?? { status: "absent" as const }) }),
+    });
+    const sent = await server.inject({
+      method: "POST",
+      url: `/v1/guilds/${GUILD_A}/corporations/${company.companyId}/offers`,
+      headers: { authorization: "Bearer pi-test-token", "x-session-hash": hash },
+      payload: { recipientUserId: USER_B, wage: 3, requestId: "offer-then-leave" },
+    });
+    expect(sent.statusCode).toBe(200);
+    const offerId = (sent.json() as { offerId: string }).offerId;
+    const notification = app.sqlite.prepare("SELECT id FROM notifications WHERE guild_id = ? AND recipient_user_id = ? AND kind = 'job_offer'").get(GUILD_A, USER_B) as {
+      id: string;
+    };
+    members.set(USER_B, { status: "absent" });
+    const accept = await server.inject({
+      method: "POST",
+      url: `/v1/guilds/${GUILD_A}/notifications/${notification.id}/respond`,
+      headers: { authorization: "Bearer pi-test-token", "x-session-hash": recipientHash },
+      payload: { action: "accept" },
+    });
+    expect(accept.statusCode).toBe(404);
+    expect(app.sqlite.prepare("SELECT status FROM job_offers WHERE id = ?").get(offerId)).toEqual({ status: "pending" });
+    expect(app.sqlite.prepare("SELECT COUNT(*) AS count FROM company_memberships WHERE guild_id = ? AND user_id = ?").get(GUILD_A, USER_B)).toEqual({
+      count: 0,
+    });
+    await server.close();
+  });
+
   it("keeps a pending job offer when acceptance cannot confirm membership", async () => {
     const app = tempApp();
     apps.push(app);

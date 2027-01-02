@@ -17,7 +17,7 @@ import { createAttestation, type MemberLookup } from "../governance/attestation.
 import { lookupPreferringPayload, requireEligibleMembers, type MembershipLookup } from "../discord/membership.js";
 import type { GuildDirectory } from "../discord/guild-directory.js";
 import type { DirectoryMember, GuildMemberLister } from "../discord/guild-directory.js";
-import { discordClientOptions, intentAttempts, isDisallowedIntent, loginDiscordClient } from "./discord-client.js";
+import { DIRECTORY_RESYNC_MS, discordClientOptions, intentAttempts, isDisallowedIntent, loginDiscordClient } from "./discord-client.js";
 import { AppError } from "../errors.js";
 import type { DiscordProfile, GuildNickname } from "../domains/universe.js";
 import { readDiscordAttachment } from "./attachments.js";
@@ -216,8 +216,8 @@ export function wireBot(
 ): void {
   const lookup = lookupMember ?? ((guildId: string, userId: string) => fetchGuildMember(client, guildId, userId));
   const syncGuild = (guildId: string) => {
-    if (!directory || !listMembers) return;
-    void directory.syncGuild(guildId, listMembers).then((status) => {
+    if (!directory || !listMembers) return Promise.resolve();
+    return directory.syncGuild(guildId, listMembers).then((status) => {
       if (status !== "complete") console.error("guild member discovery sync failed", guildId);
       sweepGuildMemberCache(client, guildId);
     });
@@ -226,13 +226,27 @@ export function wireBot(
     for (const guild of client.guilds.cache.values()) {
       services.universe.ensureUniverse(guild.id, guild.name);
       onGuildReady?.(guild.id);
-      syncGuild(guild.id);
+      void syncGuild(guild.id);
+    }
+    if (directory && listMembers) {
+      let resyncing = false;
+      setInterval(() => {
+        if (resyncing) return;
+        resyncing = true;
+        void (async () => {
+          for (const guild of client.guilds.cache.values()) {
+            await syncGuild(guild.id);
+          }
+        })().finally(() => {
+          resyncing = false;
+        });
+      }, DIRECTORY_RESYNC_MS).unref();
     }
   });
   client.on("guildCreate", (guild: Guild) => {
     services.universe.ensureUniverse(guild.id, guild.name);
     onGuildReady?.(guild.id);
-    syncGuild(guild.id);
+    void syncGuild(guild.id);
   });
   client.on("guildDelete", (guild: Guild) => {
     services.universe.markRemoved(guild.id);
@@ -249,6 +263,7 @@ export function wireBot(
   if (directory) {
     client.on("guildMemberAdd", (member) => rememberDirectoryMember(services, directory, member));
     client.on("guildMemberUpdate", (_previous, member) => rememberDirectoryMember(services, directory, member));
+    client.on("guildMemberAvailable", (member) => rememberDirectoryMember(services, directory, member));
     client.on("guildMemberRemove", (member) => {
       directory.removeMember(member.guild.id, member.id);
     });
@@ -731,7 +746,7 @@ function noteServerNickname(
 }
 
 function rememberDirectoryMember(services: Services, directory: GuildDirectory, member: GuildMember | PartialGuildMember): void {
-  const record = directoryRecord(member);
+  const record = directoryRecord(member, directory.get(member.guild.id, member.id));
   if (!record) return;
   directory.upsertEvent(member.guild.id, record);
   try {
@@ -742,17 +757,17 @@ function rememberDirectoryMember(services: Services, directory: GuildDirectory, 
   }
 }
 
-function directoryRecord(member: GuildMember | PartialGuildMember): DirectoryMember | null {
+function directoryRecord(member: GuildMember | PartialGuildMember, existing: DirectoryMember | null): DirectoryMember | null {
   if (!member.user || member.user.partial || !member.user.username) return null;
   return {
     userId: member.id,
     username: member.user.username,
     globalName: member.user.globalName,
-    nickname: member.nickname,
+    nickname: member.partial ? (existing?.nickname ?? member.nickname) : member.nickname,
     avatar: member.user.avatar,
-    guildAvatar: member.avatar,
+    guildAvatar: member.partial ? (existing?.guildAvatar ?? member.avatar) : member.avatar,
     bot: member.user.bot,
-    pending: member.pending === true,
+    pending: typeof member.pending === "boolean" ? member.pending : (existing?.pending ?? false),
   };
 }
 
