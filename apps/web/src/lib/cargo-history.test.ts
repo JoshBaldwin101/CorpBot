@@ -121,3 +121,46 @@ describe("attendance presentation", () => {
     expect(lines.join(" ")).toContain("Checked the recording");
   });
 });
+
+describe("compact attendance summary", () => {
+  it("hides zero and negligible unknown categories and keeps excused absences distinct from presence", async () => {
+    const { attendanceCompactSummary } = await import("./cargo-attendance-view");
+    const absent = attendanceCompactSummary(
+      {
+        summary: {
+          totals: {
+            activeMs: 180000,
+            voicePresentMs: 0,
+            voiceAbsentMs: 180000,
+            voiceUnknownMs: 200,
+            streamPresentMs: 0,
+            streamAbsentMs: 180000,
+            streamUnknownMs: 200,
+          },
+        },
+      },
+      { verified: false, fallback: "Voice absent 3m · 100%" },
+    );
+    expect(absent.text).toBe("Voice absent 3 min · Stream absent 3 min");
+    expect(absent.text).not.toContain("unknown");
+    expect(absent.tone).toBe("loss");
+
+    const excused = attendanceCompactSummary(
+      {
+        summary: {
+          totals: {
+            activeMs: 180000,
+            voiceAbsentMs: 180000,
+            voiceUnknownMs: 0,
+            streamAbsentMs: 180000,
+            streamUnknownMs: 0,
+          },
+        },
+      },
+      { verified: false, excused: true },
+    );
+    expect(excused.text).toContain("Exception allowed");
+    expect(excused.text).not.toContain("Complete");
+    expect(excused.tone).toBe("muted");
+  });
+});

@@ -552,6 +552,10 @@ describe("shared cargo contracts", () => {
       departure: "confirmed",
       destination: "failed",
     });
+    expect(voyageRouteProgress({ departure: "yes", state: "submitted", outcome: "abandoned", evidenceCategories: ["departure"] })).toEqual({
+      departure: "confirmed",
+      destination: "failed",
+    });
     expect(voyageRouteProgress({ departure: "yes", state: "loss_recorded", outcome: "cargo_lost", evidenceCategories: ["arrival"] })).toEqual({
       departure: "confirmed",
       destination: "confirmed",
@@ -563,6 +567,18 @@ describe("shared cargo contracts", () => {
     expect(voyageRouteProgress({ departure: "no", state: "cancelled", outcome: null, evidenceCategories: [] })).toEqual({
       departure: "neutral",
       destination: "neutral",
+    });
+    expect(voyageRouteProgress({ departure: "unknown", state: "submitted", outcome: "abandoned", evidenceCategories: ["arrival"] })).toEqual({
+      departure: "neutral",
+      destination: "confirmed",
+    });
+    expect(voyageRouteProgress({ departure: "unknown", state: "submitted", outcome: "abandoned", evidenceCategories: [] })).toEqual({
+      departure: "neutral",
+      destination: "failed",
+    });
+    expect(voyageRouteProgress({ departure: "yes", state: "submitted", outcome: "abandoned", evidenceCategories: ["arrival"] })).toEqual({
+      departure: "confirmed",
+      destination: "confirmed",
     });
   });
 });

@@ -1,15 +1,17 @@
 import { CARGO_RULE_BY_ID, isClosedState, type CargoReviewerRun } from "@corpbot/shared";
-import { AlertTriangle } from "lucide-react";
+import { AlertTriangle, Check, ChevronRight } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { ApiError, apiSend, apiUpload, useGet } from "../../lib/api";
 import { cargoRequestId } from "../../lib/cargo-action";
 import {
+  declarationsResolved,
   findingActionCopy,
   findingClassLabel,
   findingContext,
   findingTitle,
   nextOutstandingFindingId,
   permittedFindingActions,
+  resolvedFindingTone,
   resolvedFindings,
   type FindingAction,
   type FindingAttendance,
@@ -18,7 +20,6 @@ import {
   confirmedBlockingFindings,
   outstandingFindings,
   paymentBlocked,
-  reviewerPaymentKind,
 } from "../../lib/cargo-review";
 
 export function ReviewerFindings({
@@ -43,6 +44,8 @@ export function ReviewerFindings({
   const resolved = resolvedFindings(run);
   const closed = isClosedState(run.state);
   const active = run.findings.find((finding) => finding.id === activeFindingId) ?? null;
+  const declarations = (run.declarations ?? []).map((ruleId) => CARGO_RULE_BY_ID.get(ruleId)?.label ?? ruleId);
+  const unresolvedDeclarations = declarations.length > 0 && !declarationsResolved(run);
 
   useEffect(() => {
     if (activeFindingId && !run.findings.some((finding) => finding.id === activeFindingId)) {
@@ -67,41 +70,32 @@ export function ReviewerFindings({
   }
 
   const waiting = run.openRequest;
-  const ready = outstanding.length === 0 && blocked.length === 0 && !waiting && !paymentBlocked(run) && reviewerPaymentKind(run) === "eligible";
-  if (ready && resolved.length === 0) {
-    return (
-      <div className="cargo-review-ready">
-        <p className="gain">Ready for approval</p>
-        <p className="muted">No outstanding holds</p>
-      </div>
-    );
-  }
-  if (!ready && outstanding.length === 0 && blocked.length === 0 && resolved.length === 0 && !waiting && !paymentBlocked(run)) {
-    return null;
+  if (outstanding.length === 0 && blocked.length === 0 && resolved.length === 0 && !waiting && !paymentBlocked(run) && !unresolvedDeclarations) {
+    return declarations.length > 0 ? (
+      <details className="cargo-section cargo-review-resolved">
+        <summary>Resolved declarations · {declarations.length}</summary>
+        <p className="muted">{declarations.join(" · ")}</p>
+      </details>
+    ) : null;
   }
 
   return (
     <div className="cargo-review-findings">
-      {ready ? (
-        <div className="cargo-review-ready">
-          <p className="gain">Ready for approval</p>
-          <p className="muted">No outstanding holds</p>
-        </div>
-      ) : null}
       {paymentBlocked(run) ? (
         <div className="cargo-review-block">
           <p className="loss">Payment blocked</p>
-          <p className="muted">Confirmed finding</p>
-          {blocked.map((finding) => (
-            <button className="cargo-review-text-button loss" type="button" key={finding.id} onClick={() => onActiveFindingId(finding.id)}>
-              {finding.title}
-            </button>
-          ))}
-          {!closed && blocked[0] ? (
-            <button className="cargo-review-text-button loss" type="button" onClick={() => onActiveFindingId(blocked[0]!.id)}>
-              Review decision
-            </button>
-          ) : null}
+          {blocked.map((finding) => {
+            const source = run.findings.find((item) => item.id === finding.id);
+            return (
+              <FindingRow
+                key={finding.id}
+                title={source ? findingTitle(source, run) : finding.title}
+                detail="Confirmed violation"
+                tone="loss"
+                onOpen={() => onActiveFindingId(finding.id)}
+              />
+            );
+          })}
         </div>
       ) : null}
       {waiting ? (
@@ -110,47 +104,82 @@ export function ReviewerFindings({
           <p className="muted">{waiting.question}</p>
         </div>
       ) : null}
-      {(run.declarations ?? []).length > 0 ? (
-        <p className="muted">Declared: {(run.declarations ?? []).map((ruleId) => CARGO_RULE_BY_ID.get(ruleId)?.label ?? ruleId).join(" · ")}</p>
-      ) : null}
+      {unresolvedDeclarations ? <p className="loss cargo-review-declarations">Declared: {declarations.join(" · ")}</p> : null}
       {outstanding.length > 0 ? (
         <>
           <h2 className="loss cargo-review-issue-count">
             {outstanding.length} {outstanding.length === 1 ? "issue" : "issues"} to review
           </h2>
           <ul className="cargo-review-issue-list">
-            {outstanding.map((finding) => (
-              <li key={finding.id}>
-                <button className="cargo-review-issue" type="button" onClick={() => onActiveFindingId(finding.id)}>
-                  <AlertTriangle className="cargo-review-issue-icon" size={18} aria-hidden="true" />
-                  <span>
-                    <span>{finding.title}</span>
-                    {finding.detail ? <span className="muted">{finding.detail}</span> : null}
-                  </span>
-                </button>
-              </li>
-            ))}
+            {outstanding.map((finding) => {
+              const source = run.findings.find((item) => item.id === finding.id);
+              return (
+                <li key={finding.id}>
+                  <FindingRow
+                    title={source ? findingTitle(source, run) : finding.title}
+                    detail={finding.detail}
+                    tone="loss"
+                    icon
+                    onOpen={() => onActiveFindingId(finding.id)}
+                  />
+                </li>
+              );
+            })}
           </ul>
         </>
       ) : null}
-      {resolved.length > 0 ? (
-        <details className="cargo-section">
-          <summary>Resolved findings</summary>
+      {resolved.length > 0 || (declarations.length > 0 && !unresolvedDeclarations) ? (
+        <details className="cargo-section cargo-review-resolved">
+          <summary>Resolved findings · {resolved.length}</summary>
+          {declarations.length > 0 && !unresolvedDeclarations ? <p className="muted cargo-review-resolved-declarations">Declared: {declarations.join(" · ")}</p> : null}
           <ul className="cargo-review-issue-list">
             {resolved.map((finding) => (
               <li key={finding.id}>
-                <button className="cargo-review-issue" type="button" onClick={() => onActiveFindingId(finding.id)}>
-                  <span>
-                    <span>{findingTitle(finding)}</span>
-                    <span className="muted">{findingClassLabel(finding)}</span>
-                  </span>
-                </button>
+                <FindingRow
+                  title={findingTitle(finding, run)}
+                  detail={findingClassLabel(finding)}
+                  tone={resolvedFindingTone(finding)}
+                  resolved={finding.status === "dismissed" || finding.status === "excepted"}
+                  confirmed={finding.status === "confirmed"}
+                  onOpen={() => onActiveFindingId(finding.id)}
+                />
               </li>
             ))}
           </ul>
         </details>
       ) : null}
     </div>
+  );
+}
+
+function FindingRow({
+  title,
+  detail,
+  tone,
+  icon = false,
+  resolved = false,
+  confirmed = false,
+  onOpen,
+}: {
+  title: string;
+  detail?: string | null;
+  tone: "loss" | "gain" | "muted";
+  icon?: boolean;
+  resolved?: boolean;
+  confirmed?: boolean;
+  onOpen: () => void;
+}) {
+  return (
+    <button className={`cargo-review-issue ${tone}`} type="button" onClick={onOpen}>
+      {icon ? <AlertTriangle className="cargo-review-issue-icon" size={18} aria-hidden="true" /> : null}
+      {resolved ? <Check className="cargo-review-issue-check" size={16} aria-hidden="true" /> : null}
+      {confirmed ? <AlertTriangle className="cargo-review-issue-icon" size={16} aria-hidden="true" /> : null}
+      <span className="cargo-review-issue-copy">
+        <span>{title}</span>
+        {detail ? <span className="muted">{detail}</span> : null}
+      </span>
+      <ChevronRight className="cargo-review-issue-chevron" size={16} aria-hidden="true" />
+    </button>
   );
 }
 
@@ -186,6 +215,7 @@ function FindingDetail({
   const [busy, setBusy] = useState(false);
   const requestId = useRef(cargoRequestId());
   const noteRef = useRef(note);
+  const fileRef = useRef<HTMLInputElement | null>(null);
   noteRef.current = note;
 
   useEffect(() => {
@@ -241,7 +271,7 @@ function FindingDetail({
   return (
     <div className="cargo-review-finding">
       <div className="cargo-review-finding-bar">
-        <button className="cargo-review-text-button muted" type="button" onClick={onBack}>
+        <button className="cargo-review-back" type="button" onClick={onBack}>
           ‹ All issues
         </button>
         <span className="muted">{openCount} open</span>
@@ -257,26 +287,20 @@ function FindingDetail({
       {attendance.error ? <p className="muted">Attendance records are unavailable.</p> : null}
       {run.openRequest ? <p className="muted">{run.openRequest.question}</p> : null}
       {!closed && onRequestEvidence ? (
-        <button className="cargo-review-text-button" type="button" onClick={() => onRequestEvidence(finding.id)}>
+        <button className="cargo-review-secondary-action" type="button" onClick={() => onRequestEvidence(finding.id)}>
           {run.openRequest ? (run.openRequest.status === "answered" ? "Review evidence" : "View request") : "Request evidence"}
         </button>
       ) : null}
-      {!closed && finding.status === "open" ? (
+      {!closed && (finding.status === "open" || actions.includes("reopen")) ? (
         <label className="cargo-field">
-          <span>Optional note</span>
-          <input value={note} onChange={(event) => setNote(event.target.value)} />
-        </label>
-      ) : null}
-      {!closed && finding.status !== "open" && actions.includes("reopen") ? (
-        <label className="cargo-field">
-          <span>Optional note</span>
+          <span>Optional note · Reviewers only</span>
           <input value={note} onChange={(event) => setNote(event.target.value)} />
         </label>
       ) : null}
       {error ? <p className="loss">{error}</p> : null}
       {actions.length > 0 ? (
         <div className="cargo-review-choices">
-          <p className="muted">Choose a decision</p>
+          {actions.length > 1 ? <p className="muted">Choose a decision</p> : null}
           {actions.map((action) => {
             const copy = findingActionCopy(action);
             return (
@@ -297,14 +321,15 @@ function FindingDetail({
         <p className="muted">{closed ? "This voyage is closed." : "This finding is no longer open for review."}</p>
       )}
       {finding.status === "open" && openCount > 0 ? (
-        <button className="cargo-review-text-button muted" type="button" onClick={skip}>
+        <button className="cargo-review-back" type="button" onClick={skip}>
           Skip for now →
         </button>
       ) : null}
       {!closed && finding.status === "open" ? (
-        <label className="cargo-field">
-          <span>Finding attachment</span>
+        <div className="cargo-review-attach">
           <input
+            ref={fileRef}
+            className="sr-only"
             type="file"
             accept="image/*"
             onChange={(event) => {
@@ -313,9 +338,13 @@ function FindingDetail({
               void apiUpload(`/api/guilds/${guildId}/cargo/runs/${run.id}/findings/${finding.id}/attachments?requestId=${cargoRequestId()}`, file)
                 .then(() => onReload())
                 .catch((caught: unknown) => setError(caught instanceof Error ? caught.message : "That attachment could not be saved."));
+              event.target.value = "";
             }}
           />
-        </label>
+          <button className="cargo-review-secondary-action" type="button" onClick={() => fileRef.current?.click()}>
+            Attach photo
+          </button>
+        </div>
       ) : null}
     </div>
   );

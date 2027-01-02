@@ -152,6 +152,7 @@ export {
   isFullLossOutcome,
   lossOutcomeLabel,
   voyageArrived,
+  voyageDestinationArrival,
   voyageRouteProgress,
   routeStopLabel,
   cargoMonthLabel,

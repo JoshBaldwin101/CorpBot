@@ -22,7 +22,8 @@ export function rememberReviewerScope(guildId: string, scope: ReviewerQueueScope
 export function recalledReviewerScope(guildId: string): ReviewerQueueScope | null {
   try {
     const value = sessionStorage.getItem(`${SCOPE_KEY}.${guildId}`);
-    if (value === "review" || value === "flagged" || value === "live" || value === "waiting" || value === "history") return value;
+    if (value === "flagged") return "review";
+    if (value === "review" || value === "live" || value === "waiting" || value === "history") return value;
     return null;
   } catch {
     return null;
@@ -71,6 +72,7 @@ export function recalledHistoryFilters(guildId: string): ReviewerHistoryFilters 
 }
 
 export function reviewerCargoHomePath(guildId: string, scope?: string | null): string {
-  const next = scope && scope !== "mine" ? scope : recalledReviewerScope(guildId) ?? "review";
+  const recalled = scope && scope !== "mine" ? scope : recalledReviewerScope(guildId) ?? "review";
+  const next = recalled === "flagged" ? "review" : recalled;
   return `/app/${guildId}/cargo?scope=${encodeURIComponent(next)}`;
 }

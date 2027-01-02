@@ -11,6 +11,7 @@ const MOCKED_SPECS = [
   "**/cargo-reviewer-decisions.spec.ts",
   "**/cargo-reviewer-tools.spec.ts",
   "**/cargo-reviewer-queue.spec.ts",
+  "**/cargo-reviewer-ux.spec.ts",
   "**/member-search.spec.ts",
   "**/modal-dismiss.spec.ts",
 ];

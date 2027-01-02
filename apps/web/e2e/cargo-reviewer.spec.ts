@@ -210,8 +210,9 @@ for (const width of [1440, 390]) {
       await expect(page.getByText("7 of 7")).toBeVisible();
       await expect(page.getByText("Image scan")).toBeVisible();
       await expect(page.getByText("Payment", { exact: true })).toBeVisible();
-      await expect(page.getByText("Ready for approval")).toBeVisible();
-      await expect(page.getByRole("button", { name: "Approve & pay" })).toBeVisible();
+      await expect(page.getByText("Ready for approval")).toHaveCount(0);
+      await expect(page.getByText("150,262 pieces of coal").first()).toBeVisible();
+      await expect(page.getByRole("button", { name: "Approve & pay" })).toBeEnabled();
       await expect(page.getByText("Add photos")).toHaveCount(0);
       await expect(page.getByRole("button", { name: "Remove photo" })).toHaveCount(0);
       await expect(page.getByText("Jump to a screen")).toHaveCount(0);
@@ -230,19 +231,19 @@ for (const width of [1440, 390]) {
       await expect(page.getByText("Component mods reported during the voyage.").first()).toBeVisible();
       await expect(page.getByRole("button", { name: "Approve & pay" })).toHaveCount(0);
       await expect(page.getByRole("button", { name: "Review issues" })).toBeVisible();
-      await expect(page.getByRole("button", { name: "More reviewer actions" })).toBeVisible();
+      await expect(page.getByRole("button", { name: "More actions" })).toBeVisible();
       await shot(page, "reviewer-flagged", width);
 
       await page.goto(`/app/${GUILD}/cargo/${RUN_MISSING}`);
       await expect(page.getByText("2 of 7")).toBeVisible();
       await expect(page.getByLabel("Before loading missing")).toBeVisible();
-      await expect(page.getByRole("button", { name: /Missing photo/ })).toBeVisible();
+      await expect(page.getByRole("button", { name: /missing photos/ })).toBeVisible();
       await shot(page, "reviewer-missing", width);
 
       await page.goto(`/app/${GUILD}/cargo/${RUN_LOSS}`);
       await expect(page.getByText("Vessel abandoned").first()).toBeVisible();
       await expect(page.getByText("Took on water and left the ship.").first()).toBeVisible();
-      await expect(page.getByText("None")).toBeVisible();
+      await expect(page.getByText("No payment issued")).toBeVisible();
       await expect(page.getByText("Estimated payment")).toHaveCount(0);
       await expect(page.getByRole("button", { name: "Approve & pay" })).toHaveCount(0);
       await expect(page.getByRole("button", { name: "Record loss" })).toBeVisible();
@@ -262,7 +263,7 @@ for (const width of [1440, 390]) {
       await page.goto(`/app/${GUILD}/cargo/${RUN_PAID}`);
       await expect(page.getByText("Paid", { exact: true }).first()).toBeVisible();
       await expect(page.getByRole("button", { name: "Approve & pay" })).toHaveCount(0);
-      await page.getByRole("button", { name: "More reviewer actions" }).click();
+      await page.getByRole("button", { name: "More actions" }).click();
       await expect(page.getByRole("menuitem", { name: "Correct a reading" })).toHaveCount(0);
       await page.keyboard.press("Escape");
       await shot(page, "reviewer-paid", width);
@@ -369,9 +370,10 @@ for (const width of [1440, 390]) {
       await page.getByRole("button", { name: /Allow exception/ }).click();
       await expect(page.getByRole("heading", { name: "Missing photo" })).toBeVisible();
       await page.getByRole("button", { name: /False alarm/ }).click();
-      await expect(page.getByText("Ready for approval")).toBeVisible();
+      await expect(page.getByText("Ready for approval")).toHaveCount(0);
+      await expect(page.getByText("Resolved findings")).toBeVisible();
       await expect(page.getByRole("button", { name: "Approve & pay" })).toBeVisible();
-      await expect(page.getByRole("button", { name: "More reviewer actions" })).toBeVisible();
+      await expect(page.getByRole("button", { name: "More actions" })).toBeVisible();
       await shot(page, "reviewer-five-issues-cleared", width);
     });
   });

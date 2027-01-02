@@ -1,6 +1,4 @@
 import {
-  cargoTypeLabel,
-  formatCargoQuantity,
   isClosedState,
   isFullLossOutcome,
   lossOutcomeLabel,
@@ -8,6 +6,7 @@ import {
   type CargoReviewerRun,
   type ReviewerQueueScope,
 } from "@corpbot/shared";
+import { formatCargoAmountOrType } from "./cargo-format";
 
 export type ReviewerQueueMoney = {
   money: (amount: number) => string;
@@ -41,12 +40,15 @@ export type ReviewerQueueRow = {
 };
 
 export const REVIEWER_QUEUE_TABS: Array<{ scope: ReviewerQueueScope; label: string; group: "action" | "monitor" | "history" }> = [
-  { scope: "review", label: "Pending review", group: "action" },
-  { scope: "flagged", label: "Flagged", group: "action" },
+  { scope: "review", label: "Review", group: "action" },
   { scope: "waiting", label: "Awaiting evidence", group: "action" },
   { scope: "live", label: "Underway", group: "monitor" },
   { scope: "history", label: "History", group: "history" },
 ];
+
+export function isReviewerReviewScope(scope: string | null | undefined): boolean {
+  return scope === "review" || scope === "flagged";
+}
 
 export function reviewerQueueCountKey(scope: ReviewerQueueScope): "reviewCount" | "flaggedCount" | "waitingCount" | "liveCount" | "historyCount" {
   if (scope === "flagged") return "flaggedCount";
@@ -56,12 +58,69 @@ export function reviewerQueueCountKey(scope: ReviewerQueueScope): "reviewCount" 
   return "reviewCount";
 }
 
+export function reviewerReviewCount(counts: { reviewCount: number; flaggedCount: number }): number {
+  return counts.reviewCount + counts.flaggedCount;
+}
+
+export function reviewerReviewTabCount(input: {
+  mergedCount: number;
+  bothLoaded: boolean;
+  reviewCount: number;
+  flaggedCount: number;
+}): number {
+  if (input.bothLoaded) return input.mergedCount;
+  return reviewerReviewCount(input);
+}
+
+export function voyageCountLabel(count: number): string {
+  return `${count} ${count === 1 ? "voyage" : "voyages"}`;
+}
+
+export function mergeReviewerQueueRuns<T extends { id: string; queue?: string; submittedAt?: string | null; startedAt?: string }>(
+  reviewRuns: T[],
+  flaggedRuns: T[],
+): T[] {
+  const byId = new Map<string, T>();
+  for (const run of flaggedRuns) byId.set(run.id, run);
+  for (const run of reviewRuns) {
+    const existing = byId.get(run.id);
+    if (!existing) {
+      byId.set(run.id, run);
+      continue;
+    }
+    if (existing.queue === "flagged" && run.queue !== "flagged") continue;
+    byId.set(run.id, run);
+  }
+  return [...byId.values()].sort((left, right) => queueTime(right) - queueTime(left) || left.id.localeCompare(right.id));
+}
+
+export function combineReviewerReviewQueue<T extends { id: string; queue?: string; submittedAt?: string | null; startedAt?: string }>(input: {
+  reviewRuns?: T[];
+  flaggedRuns?: T[];
+  reviewError?: string;
+  flaggedError?: string;
+  reviewLoading?: boolean;
+  flaggedLoading?: boolean;
+}): { runs: T[]; loading: boolean; error?: string; partialError?: string } {
+  const runs = mergeReviewerQueueRuns(input.reviewRuns ?? [], input.flaggedRuns ?? []);
+  const loading = Boolean((input.reviewLoading && input.reviewRuns == null) || (input.flaggedLoading && input.flaggedRuns == null));
+  if ((input.reviewError || input.flaggedError) && runs.length === 0 && !loading) {
+    return { runs, loading: false, error: input.reviewError || input.flaggedError };
+  }
+  if (input.reviewError || input.flaggedError) {
+    return { runs, loading: loading && runs.length === 0, partialError: input.reviewError || input.flaggedError };
+  }
+  return { runs, loading: loading && runs.length === 0 };
+}
+
+function queueTime(run: { submittedAt?: string | null; startedAt?: string }): number {
+  const value = Date.parse(run.submittedAt ?? run.startedAt ?? "");
+  return Number.isNaN(value) ? 0 : value;
+}
+
 export function cargoQueueSummary(lines: ReviewerQueueRow["lines"]): string {
   return lines
-    .map((line) => {
-      const amount = line.delivered ?? line.loaded;
-      return amount == null ? cargoTypeLabel(line.type) : `${cargoTypeLabel(line.type)} ${formatCargoQuantity(line.type, amount)}`;
-    })
+    .map((line) => formatCargoAmountOrType(line.type, line.delivered ?? line.loaded))
     .join(" · ");
 }
 
@@ -101,22 +160,24 @@ function outstandingIssueCount(run: ReviewerQueueRow): number {
   return (run.findings ?? []).filter((finding) => finding.status === "open" || (finding.status === "confirmed" && finding.class === "blocking")).length;
 }
 
-export function reviewerQueueStatus(run: ReviewerQueueRow, scope: ReviewerQueueScope): { label: string; tone: "gain" | "loss" | "muted" } {
+export type ReviewerQueueStatus = { label: string; tone: "gain" | "loss" | "muted"; outline?: boolean };
+
+export function reviewerQueueStatus(run: ReviewerQueueRow, scope: ReviewerQueueScope): ReviewerQueueStatus {
   if (scope === "history" || isClosedState(run.state as CargoReviewerRun["state"])) {
     if (run.state === "paid") return { label: "Paid", tone: "gain" };
     if (run.state === "denied") return { label: "Denied", tone: "loss" };
-    if (run.state === "loss_recorded") return { label: "Loss recorded", tone: "loss" };
+    if (run.state === "loss_recorded") return { label: "Loss recorded", tone: "loss", outline: true };
     if (run.state === "cancelled") return { label: "Cancelled", tone: "muted" };
     if (run.state === "reversed") return { label: "Reversed", tone: "muted" };
   }
   if (requestStatus(run) === "open" || run.queue === "waiting") return { label: "Waiting for player", tone: "muted" };
   if (evidenceReceived(run)) return { label: "Evidence received", tone: "muted" };
-  if (run.outcome === "cancel_request") return { label: "Cancellation requested", tone: "loss" };
-  if (isFullLossOutcome(run.outcome) && run.state === "submitted") return { label: lossOutcomeLabel(run.outcome), tone: "loss" };
+  if (run.outcome === "cancel_request") return { label: "Cancellation requested", tone: "loss", outline: true };
+  if (isFullLossOutcome(run.outcome) && run.state === "submitted") return { label: lossOutcomeLabel(run.outcome), tone: "loss", outline: true };
   if (run.overdue && (run.state === "active" || run.state === "paused" || run.state === "ended")) return { label: "Overdue", tone: "loss" };
-  if (scope === "flagged" || run.queue === "flagged") {
+  if (run.queue === "flagged" || scope === "flagged") {
     const count = outstandingIssueCount(run);
-    if (count === 1) return { label: run.issueLabel?.replace(/^Evidence received · /, "") || "1 issue", tone: "loss" };
+    if (count === 1) return { label: conciseIssueLabel(run.issueLabel) || "1 issue", tone: "loss" };
     if (count > 1) return { label: `${count} issues`, tone: "loss" };
     return { label: "Needs review", tone: "loss" };
   }
@@ -126,23 +187,34 @@ export function reviewerQueueStatus(run: ReviewerQueueRow, scope: ReviewerQueueS
     return { label: "Underway", tone: "muted" };
   }
   if (run.state === "submitted") return { label: "Ready to pay", tone: "gain" };
-  return { label: "Pending review", tone: "muted" };
+  return { label: "Review", tone: "muted" };
 }
 
 export function reviewerQueueDetail(run: ReviewerQueueRow, scope: ReviewerQueueScope): string {
+  const status = reviewerQueueStatus(run, scope).label;
   if (evidenceReceived(run) && requestStatus(run) !== "open") {
-    const extra = run.issueLabel && run.issueLabel !== "Evidence received" ? run.issueLabel.replace(/^Evidence received · /, "") : null;
-    return extra ? `Evidence received · ${extra}` : "Evidence received";
+    const extra = run.issueLabel && run.issueLabel !== "Evidence received" ? stripIssueCount(run.issueLabel.replace(/^Evidence received · /, "")) : null;
+    const detail = extra ? `Evidence received · ${extra}` : "Evidence received";
+    return detail === status ? "" : detail;
   }
-  if (requestStatus(run) === "open") return "Waiting for player";
-  if (run.issueLabel) return run.issueLabel;
-  if (scope === "flagged") {
+  if (requestStatus(run) === "open") return status === "Waiting for player" ? "" : "Waiting for player";
+  if (run.issueLabel) {
+    const detail = stripIssueCount(run.issueLabel);
+    return detail === status ? "" : detail;
+  }
+  if (scope === "flagged" || run.queue === "flagged") {
     const count = outstandingIssueCount(run);
-    if (count > 0) return count === 1 ? "1 issue" : `${count} issues`;
+    if (count > 0) {
+      const detail = count === 1 ? "1 issue" : `${count} issues`;
+      return detail === status ? "" : detail;
+    }
   }
-  if (run.outcome === "cancel_request") return "Cancellation requested";
-  if (isFullLossOutcome(run.outcome)) return lossOutcomeLabel(run.outcome);
-  if (run.overdue) return "Overdue";
+  if (run.outcome === "cancel_request") return status === "Cancellation requested" ? "" : "Cancellation requested";
+  if (isFullLossOutcome(run.outcome)) {
+    const detail = lossOutcomeLabel(run.outcome);
+    return detail === status ? "" : detail;
+  }
+  if (run.overdue) return status === "Overdue" ? "" : "Overdue";
   return "";
 }
 
@@ -153,14 +225,23 @@ export function reviewerQueuePayment(run: ReviewerQueueRow, scope: ReviewerQueue
     }
     return null;
   }
-  if (scope === "review" && run.state === "submitted" && !evidenceReceived(run) && requestStatus(run) !== "open") {
+  if (isReviewerReviewScope(scope) && run.queue !== "flagged" && run.state === "submitted" && !evidenceReceived(run) && requestStatus(run) !== "open") {
     const amount = run.payout ?? run.estimate;
     if (amount != null) return { text: money.money(amount), tone: "gain" };
   }
-  if ((scope === "flagged" || scope === "waiting") && (run.payout != null || run.estimate != null) && run.outcome === "delivered") {
+  if ((run.queue === "flagged" || scope === "flagged" || scope === "waiting") && (run.payout != null || run.estimate != null) && run.outcome === "delivered") {
     return { text: money.money(run.payout ?? run.estimate ?? 0), tone: "muted" };
   }
   return null;
+}
+
+function conciseIssueLabel(label: string | null | undefined): string | null {
+  if (!label) return null;
+  return stripIssueCount(label.replace(/^Evidence received · /, "").replace(/^Confirmed violation · /, "Confirmed · "));
+}
+
+function stripIssueCount(label: string): string {
+  return label.replace(/^\d+ issues · /, "").replace(/^Evidence received · /, "");
 }
 
 export function reviewerQueueTime(run: ReviewerQueueRow, scope: ReviewerQueueScope, nowMs = Date.now()): string {

@@ -10,11 +10,11 @@ import {
   type CargoReviewerRun,
 } from "@corpbot/shared";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import { MoreHorizontal } from "lucide-react";
+import { ChevronDown } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, apiGet, apiSend, useGet } from "../../lib/api";
 import { cargoRequestId } from "../../lib/cargo-action";
-import { attendanceIntervalLabel, attendanceStatusLines, type AttendanceSummaryView } from "../../lib/cargo-attendance-view";
+import { attendanceCompactSummary, attendanceFindingExcused, attendanceIntervalLabel, attendanceStatusLines, type AttendanceSummaryView } from "../../lib/cargo-attendance-view";
 import {
   applyCorrectionRefresh,
   buildCorrectionPayload,
@@ -24,7 +24,7 @@ import {
 } from "../../lib/cargo-correction";
 import { reviewerPrimaryAction, reviewerSecondaryActions } from "../../lib/cargo-decision";
 import { formatHistoryWhen, reviewerHistoryItems, reviewerTechnicalHistory } from "../../lib/cargo-history";
-import { associatedReadingPhoto, readingSourceLabelForField, suggestedEvidenceRequest } from "../../lib/cargo-request";
+import { correctionEvidenceNote, suggestedEvidenceRequest } from "../../lib/cargo-request";
 import { calculatorNeedsManualVerification, calculatorPhoto, reviewerBreakdownRows, type ReviewerMoney } from "../../lib/cargo-review";
 import { CargoNumberInput } from "./CargoNumberInput";
 import { Modal } from "../ui";
@@ -78,37 +78,20 @@ export function ReviewerTools({
   const primary = reviewerPrimaryAction(run);
   const decisions = reviewerSecondaryActions(run, primary);
   const fullLoss = isFullLossOutcome(run.outcome) || run.state === "loss_recorded";
+  const attendanceSummary = attendanceCompactSummary(attendance.data, {
+    verified: Boolean(run.attendanceVerified),
+    verifiedHow: run.attendanceVerifiedHow,
+    fallback: run.attendanceSummary,
+    excused: attendanceFindingExcused(run.findings),
+    verificationRequired: Boolean(run.attendanceVerificationRequired) && !run.attendanceVerified,
+  });
 
   return (
     <div className="cargo-review-tools">
-      <div className="cargo-review-attendance-summary">
-        <div className="cargo-kv">
-          <span>Attendance</span>
-          <button className="cargo-review-text-button" type="button" onClick={() => onDialog("attendance")}>
-            {run.attendanceVerified ? "Verified" : (run.attendanceSummary ?? attendance.data?.summary?.row?.text ?? "Unknown")}
-          </button>
-        </div>
-        {attendance.data?.summary?.totals
-          ? attendanceStatusLines(attendance.data, Boolean(run.attendanceVerified), run.attendanceVerifiedHow).slice(0, 2).map((line) => (
-              <p className="muted" key={line}>
-                {line}
-              </p>
-            ))
-          : null}
-      </div>
-      {(run.notes ?? []).length > 0 ? (
-        <details className="cargo-section">
-          <summary>Internal notes</summary>
-          {(run.notes ?? []).map((note) => (
-            <p className="muted" key={note.id}>
-              {note.body}
-            </p>
-          ))}
-        </details>
-      ) : null}
       <DropdownMenu.Root>
-        <DropdownMenu.Trigger className="icon-button cargo-review-more" aria-label="More reviewer actions">
-          <MoreHorizontal size={18} aria-hidden="true" />
+        <DropdownMenu.Trigger className="cargo-review-more" aria-label="More actions">
+          More actions
+          <ChevronDown size={16} aria-hidden="true" />
         </DropdownMenu.Trigger>
         <DropdownMenu.Portal>
           <DropdownMenu.Content className="menu" align="end" sideOffset={8}>
@@ -151,6 +134,22 @@ export function ReviewerTools({
           </DropdownMenu.Content>
         </DropdownMenu.Portal>
       </DropdownMenu.Root>
+      <div className="cargo-review-attendance-summary">
+        <p className="cargo-review-attendance-label">Attendance</p>
+        <button className={`cargo-review-attendance-value ${attendanceSummary.tone}`} type="button" onClick={() => onDialog("attendance")}>
+          {attendanceSummary.text}
+        </button>
+      </div>
+      {(run.notes ?? []).length > 0 ? (
+        <details className="cargo-section">
+          <summary>Internal notes</summary>
+          {(run.notes ?? []).map((note) => (
+            <p className="muted" key={note.id}>
+              {note.body}
+            </p>
+          ))}
+        </details>
+      ) : null}
 
       <HistoryDialog open={dialog === "history"} run={run} money={money} onClose={() => onDialog(null)} />
       <NoteDialog open={dialog === "note"} guildId={guildId} run={run} onClose={() => onDialog(null)} onReload={onReload} />
@@ -535,31 +534,35 @@ function VerifyCalculatorDialog({
       .finally(() => setBusy(false));
   };
   return (
-    <Modal open={open} title="Verify calculator" onClose={onClose} closeDisabled={busy} backdropDismissDisabled={busy}>
+    <Modal open={open} title="Verify calculator" onClose={onClose} closeDisabled={busy} backdropDismissDisabled={busy} className="cargo-review-measure-modal">
       <p>
         {run.ownerName} · Voyage #{run.number}
       </p>
       <p className="muted">Inspect the screenshot and confirm that these readings match it. You can correct a reading before confirming.</p>
-      {calculator ? (
-        <div className="cargo-review-correction-photo">
-          <p className="muted">Distance calculator</p>
-          <CargoImage guildId={guildId} runId={run.id} evidenceId={calculator.id} alt="Distance calculator" className="cargo-review-primary-image" />
+      <div className="cargo-review-measure-layout">
+        {calculator ? (
+          <div className="cargo-review-correction-photo">
+            <p className="muted">Distance calculator</p>
+            <CargoImage guildId={guildId} runId={run.id} evidenceId={calculator.id} alt="Distance calculator" className="cargo-review-measure-image" />
+          </div>
+        ) : (
+          <p className="loss">No calculator screenshot is attached.</p>
+        )}
+        <div className="cargo-review-measure-fields">
+          <label className="cargo-field">
+            <span>Travelled · {formatCargoKm(run.travelledMetres)}</span>
+            <CargoNumberInput field="travelled" unit="km" value={form.travelled} onValueChange={(travelled) => setForm((current) => ({ ...current, travelled }))} />
+          </label>
+          <label className="cargo-field">
+            <span>Direct · {formatCargoKm(run.directMetres)}</span>
+            <CargoNumberInput field="direct" unit="km" value={form.direct} onValueChange={(direct) => setForm((current) => ({ ...current, direct }))} />
+          </label>
+          <label className="cargo-field">
+            <span>Maximum speed · {formatCargoKnots(run.maxSpeedHundredths)}</span>
+            <CargoNumberInput field="speed" unit="kn" value={form.speed} onValueChange={(speed) => setForm((current) => ({ ...current, speed }))} />
+          </label>
         </div>
-      ) : (
-        <p className="loss">No calculator screenshot is attached.</p>
-      )}
-      <label className="cargo-field">
-        <span>Travelled · {formatCargoKm(run.travelledMetres)}</span>
-        <CargoNumberInput field="travelled" unit="km" value={form.travelled} onValueChange={(travelled) => setForm((current) => ({ ...current, travelled }))} />
-      </label>
-      <label className="cargo-field">
-        <span>Direct · {formatCargoKm(run.directMetres)}</span>
-        <CargoNumberInput field="direct" unit="km" value={form.direct} onValueChange={(direct) => setForm((current) => ({ ...current, direct }))} />
-      </label>
-      <label className="cargo-field">
-        <span>Maximum speed · {formatCargoKnots(run.maxSpeedHundredths)}</span>
-        <CargoNumberInput field="speed" unit="kn" value={form.speed} onValueChange={(speed) => setForm((current) => ({ ...current, speed }))} />
-      </label>
+      </div>
       {error ? <p className="loss">{error}</p> : null}
       <div className="modal-actions cargo-review-dialog-actions">
         <button className="pill ghost" type="button" onClick={onClose} disabled={busy}>
@@ -606,45 +609,48 @@ function CorrectDialog({
   }, [open]);
   const dirty = !correctionFormsEqual(form, baseline.current);
   const focusField = field ?? "travelledKm";
-  const source = readingSourceLabelForField(run, focusField === "maxSpeedKn" ? "maxSpeedKn" : focusField);
-  const photo = associatedReadingPhoto(run, focusField === "travelled" ? "travelledKm" : focusField);
+  const evidence = correctionEvidenceNote(run, focusField);
   return (
-    <Modal open={open} title="Correct a reading" onClose={onClose} closeDisabled={busy} backdropDismissDisabled={busy || dirty}>
+    <Modal open={open} title="Correct a reading" onClose={onClose} closeDisabled={busy} backdropDismissDisabled={busy || dirty} className="cargo-review-measure-modal">
       <p className="muted">Only changed fields are saved. A new payment quote must be checked before payment.</p>
-      {source ? <p className="muted">Current source · {source}</p> : null}
-      {photo ? (
-        <div className="cargo-review-correction-photo">
-          <p className="muted">Associated photograph</p>
-          <CargoImage guildId={guildId} runId={run.id} evidenceId={photo.photoId} alt="" className="cargo-review-primary-image" />
+      <p className="muted">{evidence.provenance}</p>
+      <div className="cargo-review-measure-layout">
+        {evidence.photoId ? (
+          <div className="cargo-review-correction-photo">
+            <p className="muted">{evidence.caption}</p>
+            <CargoImage guildId={guildId} runId={run.id} evidenceId={evidence.photoId} alt="" className="cargo-review-measure-image" />
+          </div>
+        ) : (
+          <p className="muted">{evidence.caption}</p>
+        )}
+        <div className="cargo-review-measure-fields">
+          <label className="cargo-field">
+            <span>Travelled · {formatCargoKm(run.travelledMetres)}</span>
+            <CargoNumberInput field="travelled" unit="km" value={form.travelled} onValueChange={(travelled) => setForm((current) => ({ ...current, travelled }))} />
+          </label>
+          <label className="cargo-field">
+            <span>Direct · {formatCargoKm(run.directMetres)}</span>
+            <CargoNumberInput field="direct" unit="km" value={form.direct} onValueChange={(direct) => setForm((current) => ({ ...current, direct }))} />
+          </label>
+          <label className="cargo-field">
+            <span>Maximum speed · {formatCargoKnots(run.maxSpeedHundredths)}</span>
+            <CargoNumberInput field="speed" unit="kn" value={form.speed} onValueChange={(speed) => setForm((current) => ({ ...current, speed }))} />
+          </label>
+          {run.lines.map((line) => (
+            <label className="cargo-field" key={line.type}>
+              <span>
+                {cargoTypeLabel(line.type)} · {line.delivered ?? "Unavailable"}
+              </span>
+              <CargoNumberInput
+                field="delivered"
+                unit={cargoQuantityUnit(line.type)}
+                value={form.delivered[line.type] ?? ""}
+                onValueChange={(delivered) => setForm((current) => ({ ...current, delivered: { ...current.delivered, [line.type]: delivered } }))}
+              />
+            </label>
+          ))}
         </div>
-      ) : (
-        <p className="muted">No photograph is associated with this reading.</p>
-      )}
-      <label className="cargo-field">
-        <span>Travelled · {formatCargoKm(run.travelledMetres)}</span>
-        <CargoNumberInput field="travelled" unit="km" value={form.travelled} onValueChange={(travelled) => setForm((current) => ({ ...current, travelled }))} />
-      </label>
-      <label className="cargo-field">
-        <span>Direct · {formatCargoKm(run.directMetres)}</span>
-        <CargoNumberInput field="direct" unit="km" value={form.direct} onValueChange={(direct) => setForm((current) => ({ ...current, direct }))} />
-      </label>
-      <label className="cargo-field">
-        <span>Maximum speed · {formatCargoKnots(run.maxSpeedHundredths)}</span>
-        <CargoNumberInput field="speed" unit="kn" value={form.speed} onValueChange={(speed) => setForm((current) => ({ ...current, speed }))} />
-      </label>
-      {run.lines.map((line) => (
-        <label className="cargo-field" key={line.type}>
-          <span>
-            {cargoTypeLabel(line.type)} delivered · {line.delivered ?? "Unavailable"}
-          </span>
-          <CargoNumberInput
-            field="delivered"
-            unit={cargoQuantityUnit(line.type)}
-            value={form.delivered[line.type] ?? ""}
-            onValueChange={(delivered) => setForm((current) => ({ ...current, delivered: { ...current.delivered, [line.type]: delivered } }))}
-          />
-        </label>
-      ))}
+      </div>
       {error ? <p className="loss">{error}</p> : null}
       <div className="modal-actions cargo-review-dialog-actions">
         <button className="pill ghost" type="button" onClick={onClose} disabled={busy}>
@@ -785,6 +791,7 @@ function AttendanceDialog({
   return (
     <Modal open={open} title="Attendance" onClose={onClose}>
       {error ? <p className="muted">Attendance records are unavailable.</p> : null}
+      {attendanceFindingExcused(run.findings) ? <p>Exception allowed. This absence was excused and is not treated as verified presence.</p> : null}
       {attendanceStatusLines(data, Boolean(run.attendanceVerified), run.attendanceVerifiedHow).map((line) => (
         <p key={line}>{line}</p>
       ))}

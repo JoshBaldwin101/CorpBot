@@ -14,5 +14,5 @@ export async function qaShot(page: Page, name: string, width: number, options: {
   if (options.setViewport) {
     await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
   }
-  await page.screenshot({ path: join(SHOTS, `${name}-${width}.png`), fullPage: true });
+  await page.screenshot({ path: join(SHOTS, `${name}-${width}.png`), fullPage: width !== 390 });
 }

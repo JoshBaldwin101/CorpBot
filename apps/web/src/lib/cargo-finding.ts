@@ -9,6 +9,7 @@ import {
   type CargoReviewerRun,
   type RuleClass,
 } from "@corpbot/shared";
+import { formatAttendanceDuration, attendanceShare } from "./cargo-attendance-view";
 import { requiredCategories } from "./cargo-evidence";
 import { calculatorPhoto } from "./cargo-review";
 
@@ -43,13 +44,17 @@ const ACTION_COPY: Record<FindingAction, { label: string; detail: string }> = {
   reopen: { label: "Reopen finding", detail: "Return a previously resolved finding to review." },
 };
 
-export function findingTitle(finding: CargoReviewerRun["findings"][number]): string {
+export function findingTitle(finding: CargoReviewerRun["findings"][number], run?: CargoReviewerRun): string {
+  if (finding.ruleId === "missing_photo" && run) {
+    const missing = missingEvidenceLabels(run);
+    if (missing.length > 0) return missingPhotoTitle(missing.length);
+  }
   return CARGO_RULE_BY_ID.get(finding.ruleId)?.label ?? finding.ruleId.replaceAll("_", " ");
 }
 
 export function findingClassLabel(finding: CargoReviewerRun["findings"][number]): string {
   if (finding.status !== "open") {
-    if (finding.status === "confirmed") return "Confirmed";
+    if (finding.status === "confirmed") return "Confirmed violation";
     if (finding.status === "excepted") return "Exception allowed";
     if (finding.status === "dismissed") return "False alarm";
     if (finding.status === "superseded") return "Superseded";
@@ -60,6 +65,31 @@ export function findingClassLabel(finding: CargoReviewerRun["findings"][number])
   if (finding.class === "adjusting") return "Affects compensation";
   if (finding.class === "check") return "Check";
   return "Information";
+}
+
+export function findingOrigin(finding: CargoReviewerRun["findings"][number]): string {
+  if (finding.source === "player") return "Declared by the player.";
+  if (finding.source === "reviewer") return "Raised by a reviewer.";
+  return "Raised automatically from voyage evidence.";
+}
+
+export function missingPhotoTitle(count: number): string {
+  if (count <= 0) return "Missing photo";
+  return count === 1 ? "1 missing photo" : `${count} missing photos`;
+}
+
+export function resolvedFindingTone(finding: CargoReviewerRun["findings"][number]): "gain" | "loss" | "muted" {
+  if (finding.status === "confirmed") return "loss";
+  if (finding.status === "dismissed" || finding.status === "excepted") return "gain";
+  return "muted";
+}
+
+export function declarationsResolved(run: CargoReviewerRun): boolean {
+  const declarations = run.declarations ?? [];
+  if (declarations.length === 0) return true;
+  const related = run.findings.filter((finding) => finding.ruleId === "declared_exception" || declarations.includes(finding.ruleId));
+  if (related.some((finding) => finding.status === "open" || finding.status === "confirmed")) return false;
+  return related.length > 0 || run.queue === "review" || run.state === "paid";
 }
 
 export function permittedFindingActions(finding: CargoReviewerRun["findings"][number], closed: boolean): FindingAction[] {
@@ -145,6 +175,7 @@ export function findingContext(
 ): FindingContext {
   const lines: string[] = [];
   const association = associatedFindingPhoto(run, finding);
+  lines.push(findingOrigin(finding));
   if (finding.ruleId === "declared_exception") {
     const statement = run.playerStatement?.trim();
     if (statement) lines.push(statement);
@@ -153,8 +184,12 @@ export function findingContext(
     else if (!statement) lines.push("The player declared an exception that is not mapped to a specific rule.");
   } else if (finding.ruleId === "missing_photo") {
     const missing = missingEvidenceLabels(run);
-    lines.push(missing.length > 0 ? missing.join(" · ") : "No required categories are currently empty.");
-    if (missing.length > 0) lines.push("One finding covers every missing required category.");
+    if (missing.length > 0) {
+      lines.push(missingPhotoTitle(missing.length));
+      lines.push(missing.join(" · "));
+    } else {
+      lines.push("Required categories currently have photographs.");
+    }
   } else if (finding.ruleId === "speed_high") {
     const limit = extras.limits?.maxSpeedHundredths ?? run.limits?.maxSpeedHundredths ?? DEFAULT_CARGO_LIMITS.maxSpeedHundredths;
     lines.push(
@@ -185,10 +220,9 @@ export function findingContext(
   if (finding.playerMessage?.trim() && finding.playerMessage.trim() !== findingTitle(finding)) lines.push(finding.playerMessage.trim());
   if (finding.internalNote?.trim()) lines.push(`Reviewer note: ${finding.internalNote.trim()}`);
   if (finding.reason?.trim() && finding.status !== "open") lines.push(finding.reason.trim());
-  if (lines.length === 0) lines.push("No additional finding details are available.");
 
   return {
-    title: findingTitle(finding),
+    title: findingTitle(finding, run),
     ruleClass: finding.class,
     classLabel: findingClassLabel(finding),
     lines,
@@ -200,24 +234,18 @@ export function findingContext(
 function attendanceContext(run: CargoReviewerRun, attendance?: FindingAttendance | null): string[] {
   const totals = attendance?.summary?.totals;
   if (totals && totals.activeMs >= 0) {
-    return [
-      `Voice absent ${formatDuration(totals.voiceAbsentMs)} (${share(totals.voiceAbsentMs, totals.activeMs)}%) · Unknown ${formatDuration(totals.voiceUnknownMs)}`,
-      `Stream absent ${formatDuration(totals.streamAbsentMs)} (${share(totals.streamAbsentMs, totals.activeMs)}%) · Unknown ${formatDuration(totals.streamUnknownMs)}`,
-    ];
+    return [attendanceFindingLine("Voice", totals.voiceAbsentMs, totals.voiceUnknownMs, totals.activeMs), attendanceFindingLine("Stream", totals.streamAbsentMs, totals.streamUnknownMs, totals.activeMs)];
   }
   if (run.attendanceSummary?.trim()) return [run.attendanceSummary.trim()];
   return ["Attendance records are unavailable."];
 }
 
-function formatDuration(ms: number): string {
-  if (ms < 60_000) return `${Math.round(ms / 1000)} s`;
-  const minutes = Math.round(ms / 60_000);
-  return `${minutes} min`;
-}
-
-function share(part: number, whole: number): number {
-  if (whole <= 0) return 0;
-  return Math.round((part / whole) * 100);
+function attendanceFindingLine(label: string, absentMs: number, unknownMs: number, activeMs: number): string {
+  const parts: string[] = [];
+  if (absentMs >= 1000) parts.push(`absent ${formatAttendanceDuration(absentMs)} (${attendanceShare(absentMs, activeMs)})`);
+  if (unknownMs >= 1000 && attendanceShare(unknownMs, activeMs) !== "0%") parts.push(`unknown ${formatAttendanceDuration(unknownMs)}`);
+  if (parts.length === 0) return `${label} attendance recorded.`;
+  return `${label} ${parts.join(" · ")}`;
 }
 
 export function nextOutstandingFindingId(run: CargoReviewerRun, currentId: string): string | null {

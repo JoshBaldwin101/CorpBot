@@ -231,6 +231,7 @@ describe("reviewer primary action", () => {
     expect(paid?.tone).toBe("gain");
     expect(paid?.paymentValue).toBe("605 $MH");
     expect(paid?.recipient).toBe("oMoxxie");
+    expect(reviewerDecisionSummary(run({ state: "loss_recorded", outcome: "abandoned", queue: "none", playerStatement: "Took on water." }), (amount) => `${amount}`)?.recipient).toBeNull();
     expect(paid?.reviewerName).toBe("Rae");
 
     const denied = reviewerDecisionSummary(

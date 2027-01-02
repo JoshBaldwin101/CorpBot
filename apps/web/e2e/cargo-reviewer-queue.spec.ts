@@ -173,15 +173,16 @@ for (const width of [1440, 390]) {
     test("shows five categories, mixed statuses, long names and no queue payment", async ({ page }) => {
       await mockQueue(page);
       await page.goto(`/app/${GUILD}/cargo`);
-      await expect(page.getByRole("tab", { name: /Pending review · 2/ })).toHaveAttribute("aria-selected", "true");
+      await expect(page.getByRole("tab", { name: /Review · 4/ })).toHaveAttribute("aria-selected", "true");
       await expect(page.getByRole("button", { name: "Approve & pay" })).toHaveCount(0);
       await expect(page.getByText("Ready to pay")).toBeVisible();
       await expect(page.getByText("Evidence received").first()).toBeVisible();
       await expect(page.getByText("605 $MH").first()).toBeVisible();
-
-      await page.getByRole("tab", { name: /Flagged · 2/ }).click();
+      await expect(page.getByText("150,262 pieces of coal").first()).toBeVisible();
       await expect(page.getByText(LONG).first()).toBeVisible();
-      await expect(page.getByText("2 issues · Component mods during transport")).toBeVisible();
+      await expect(page.getByText("2 issues")).toBeVisible();
+      await expect(page.getByText("Component mods during transport")).toBeVisible();
+      await expect(page.getByText("2 issues · Component mods during transport")).toHaveCount(0);
       await expect(page.getByText("Vessel abandoned")).toBeVisible();
 
       await page.getByRole("tab", { name: /Awaiting evidence · 1/ }).click();
@@ -199,19 +200,34 @@ for (const width of [1440, 390]) {
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth + 1);
       expect(overflow).toBe(false);
 
-      await page.getByRole("tab", { name: /Pending review · 2/ }).click();
+      await page.getByRole("tab", { name: /Review · 4/ }).click();
       await page.getByRole("link", { name: /#1048/ }).click();
       await expect(page.getByRole("link", { name: "Cargo runs" })).toBeVisible();
       await page.getByRole("main").getByRole("link", { name: "Cargo runs" }).click();
-      await expect(page.getByRole("tab", { name: /Pending review · 2/ })).toHaveAttribute("aria-selected", "true");
+      await expect(page.getByRole("tab", { name: /Review · 4/ })).toHaveAttribute("aria-selected", "true");
+    });
+
+    test("keeps Review voyages reachable when the flagged queue fails", async ({ page }) => {
+      await mockQueue(page);
+      await page.route(`**/api/guilds/${GUILD}/cargo/runs?**`, async (route) => {
+        const url = new URL(route.request().url());
+        if (url.searchParams.get("scope") === "flagged") {
+          await route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: { message: "Flagged voyages could not be loaded." } }) });
+          return;
+        }
+        await route.fallback();
+      });
+      await page.goto(`/app/${GUILD}/cargo?scope=review`);
+      await expect(page.getByRole("link", { name: /#1048/ })).toBeVisible();
+      await expect(page.getByText("Ready to pay")).toBeVisible();
+      await expect(page.getByText("Flagged voyages could not be loaded.")).toBeVisible();
     });
 
     test("shows empty queues and keeps player navigation available", async ({ page }) => {
       await mockQueue(page, { empty: true });
       await page.goto(`/app/${GUILD}/cargo?scope=review`);
       await expect(page.getByText("No voyages waiting for review.")).toBeVisible();
-      await page.getByRole("tab", { name: /Flagged · 0/ }).click();
-      await expect(page.getByText("No flagged voyages.")).toBeVisible();
+      await expect(page.getByRole("tab", { name: /Review · 0/ })).toBeVisible();
       await page.getByRole("tab", { name: /Awaiting evidence · 0/ }).click();
       await expect(page.getByText("No voyages waiting for evidence.")).toBeVisible();
       await page.getByRole("tab", { name: /Underway · 0/ }).click();
