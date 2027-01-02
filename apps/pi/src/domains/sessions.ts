@@ -69,19 +69,21 @@ export function createSessions(sqlite: SqliteDatabase, universe: UniverseDomain)
       const avatarKnown = input.avatar !== undefined;
       sqlite
         .prepare(
-          `INSERT INTO discord_users (user_id, username, global_name, avatar, updated_at)
-           VALUES (?, ?, ?, ?, ?)
+          `INSERT INTO discord_users (user_id, username, global_name, avatar, updated_at, profile_refreshed_at)
+           VALUES (?, ?, ?, ?, ?, ?)
            ON CONFLICT(user_id) DO UPDATE SET
              username = excluded.username,
              global_name = excluded.global_name,
              avatar = CASE WHEN ? = 1 THEN excluded.avatar ELSE discord_users.avatar END,
-             updated_at = excluded.updated_at`,
+             updated_at = excluded.updated_at,
+             profile_refreshed_at = excluded.profile_refreshed_at`,
         )
         .run(
           input.userId,
           input.username,
           input.globalName,
           avatarKnown ? (discordAvatarHash(input.avatar) ?? "") : null,
+          timestamp,
           timestamp,
           avatarKnown ? 1 : 0,
         );

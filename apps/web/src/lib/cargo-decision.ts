@@ -167,7 +167,7 @@ export function reviewerDecisionSummary(run: CargoReviewerRun, money: (amount: n
       recipient: run.ownerName,
       playerStatement: genuineCargoPlayerStatement(run.playerStatement),
       decisionReason: run.decisionReason ?? null,
-      reviewerName: run.decisionActorName ?? run.decisionActorUserId ?? null,
+      reviewerName: run.decisionActorName ?? (run.decisionActorUserId ? "Reviewer" : null),
       decidedAt: run.decisionAt ?? run.closedAt,
     };
   }
@@ -180,7 +180,7 @@ export function reviewerDecisionSummary(run: CargoReviewerRun, money: (amount: n
       recipient: run.ownerName,
       playerStatement: genuineCargoPlayerStatement(run.playerStatement),
       decisionReason: run.decisionReason ?? null,
-      reviewerName: run.decisionActorName ?? run.decisionActorUserId ?? null,
+      reviewerName: run.decisionActorName ?? (run.decisionActorUserId ? "Reviewer" : null),
       decidedAt: run.decisionAt ?? run.closedAt,
     };
   }
@@ -200,7 +200,7 @@ export function reviewerDecisionSummary(run: CargoReviewerRun, money: (amount: n
     recipient: null,
     playerStatement: genuineCargoPlayerStatement(run.playerStatement),
     decisionReason: run.decisionReason ?? null,
-    reviewerName: run.decisionActorName ?? run.decisionActorUserId ?? null,
+    reviewerName: run.decisionActorName ?? (run.decisionActorUserId ? "Reviewer" : null),
     decidedAt: run.decisionAt ?? run.closedAt,
   };
 }

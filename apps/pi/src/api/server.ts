@@ -8,6 +8,7 @@ import { z } from "zod";
 import type { SqliteDatabase } from "../db/connection.js";
 import type { Services } from "../domains/services.js";
 import type { DiscordProfile, GuildNickname } from "../domains/universe.js";
+import { createIdentityRefresh, type GuildIdentityLookup } from "../discord/identity-refresh.js";
 import { AppError, errorBody } from "../errors.js";
 import { newId, safeEqual } from "../ids.js";
 import { forumBlocker, type ForumAdapter } from "../publish/forum.js";
@@ -68,6 +69,8 @@ export type ServerDeps = {
   lookupUsers?: (userIds: string[]) => Promise<DiscordProfile[]>;
   lookupMember?: (guildId: string, userId: string) => Promise<MemberLookup>;
   lookupNicknames?: (guildId: string, userIds: string[]) => Promise<GuildNickname[]>;
+  lookupGuildIdentity?: GuildIdentityLookup;
+  identityRefresh?: ReturnType<typeof createIdentityRefresh>;
   listCargoChannels?: (guildId: string) => Promise<{ id: string; name: string; type: number; tags?: { id: string; name: string }[] }[]>;
   listCargoRoles?: (guildId: string) => Promise<{ id: string; name: string }[]>;
   listCargoMembers?: (
@@ -80,6 +83,15 @@ export type ServerDeps = {
 };
 
 export function buildServer(deps: ServerDeps): FastifyInstance {
+  const identityRefresh =
+    deps.identityRefresh ??
+    createIdentityRefresh({
+      sqlite: deps.sqlite,
+      universe: deps.services.universe,
+      lookup: deps.lookupGuildIdentity,
+      lookupUsers: deps.lookupUsers,
+      lookupNicknames: deps.lookupNicknames,
+    });
   const app = Fastify({
     bodyLimit: 65_536,
     requestTimeout: 30_000,
@@ -134,7 +146,17 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
 
   app.get("/v1/me", async (request) => {
     const session = requireSession(deps, request.headers["x-session-hash"]);
-    return { user: { id: session.userId, username: session.username, globalName: session.globalName, avatar: session.avatar } };
+    const cached = deps.sqlite
+      .prepare("SELECT username, global_name AS globalName, avatar FROM discord_users WHERE user_id = ?")
+      .get(session.userId) as { username: string | null; globalName: string | null; avatar: string | null } | undefined;
+    return {
+      user: {
+        id: session.userId,
+        username: cached?.username?.trim() || session.username,
+        globalName: cached ? cached.globalName : session.globalName,
+        avatar: cached ? discordAvatarHash(cached.avatar) : session.avatar,
+      },
+    };
   });
 
   app.get("/v1/guilds", async (request) => {
@@ -189,7 +211,12 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     const session = requireSession(deps, request.headers["x-session-hash"]);
     const guildId = guildParam(request.params);
     deps.services.overview(session, guildId);
-    const view = deps.services.notifications.get(guildId, session.userId, notificationParam(request.params));
+    let view = deps.services.notifications.get(guildId, session.userId, notificationParam(request.params));
+    const userIds = (view.details ?? []).filter((detail) => detail.type === "user").map((detail) => detail.value);
+    if (userIds.length > 0) {
+      await identityRefresh.refreshShown(guildId, userIds);
+      view = deps.services.notifications.get(guildId, session.userId, notificationParam(request.params));
+    }
     deps.onNotificationQueued?.();
     return view;
   });
@@ -276,9 +303,9 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     return { publications: deps.services.companies.listPublications(guildId) };
   });
 
-  registerCompanyRoutes(app, deps, "companies");
-  registerCompanyRoutes(app, deps, "corporations");
-  registerGovernanceRoutes(app, deps);
+  registerCompanyRoutes(app, deps, "companies", identityRefresh);
+  registerCompanyRoutes(app, deps, "corporations", identityRefresh);
+  registerGovernanceRoutes(app, deps, identityRefresh);
   registerCargoRoutes(app, {
     services: deps.services,
     requireSession: (header) => requireSession(deps, header),
@@ -346,7 +373,12 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   return app;
 }
 
-function registerCompanyRoutes(app: FastifyInstance, deps: ServerDeps, prefix: "companies" | "corporations"): void {
+function registerCompanyRoutes(
+  app: FastifyInstance,
+  deps: ServerDeps,
+  prefix: "companies" | "corporations",
+  identityRefresh: ReturnType<typeof createIdentityRefresh>,
+): void {
   app.get(`/v1/guilds/:guildId/${prefix}`, async (request) => {
     const session = requireSession(deps, request.headers["x-session-hash"]);
     const guildId = guildParam(request.params);
@@ -366,12 +398,10 @@ function registerCompanyRoutes(app: FastifyInstance, deps: ServerDeps, prefix: "
     const overview = deps.services.overview(session, guildId);
     const companyId = companyParam(request.params);
     let detail = deps.services.companies.detail(guildId, companyId, session.userId);
-    if (await refreshNicknames(deps, guildId, namedUserIds(detail))) {
-      detail = deps.services.companies.detail(guildId, companyId, session.userId);
-    }
-    const fresh = await withFreshCompanyAvatars(deps, detail);
+    await identityRefresh.refreshShown(guildId, namedUserIds(detail));
+    detail = deps.services.companies.detail(guildId, companyId, session.userId);
     return {
-      ...fresh,
+      ...detail,
       moneyUnit: overview.moneyUnit,
       currencySymbol: overview.currencySymbol,
       capabilities: { governance: deps.services.governanceGate.capabilities() },
@@ -520,53 +550,10 @@ function registerCompanyRoutes(app: FastifyInstance, deps: ServerDeps, prefix: "
   });
 }
 
-const AVATAR_LOOKUP_MS = 2500;
-
-async function withFreshAvatars<T extends { userId: string; avatar: string | null }>(deps: ServerDeps, members: T[]): Promise<T[]> {
-  if (!deps.lookupUsers || members.length === 0) return members;
-  const unknown = deps.services.universe.unknownAvatarIds(members.map((member) => member.userId));
-  if (unknown.length === 0) return members;
-  const found = await lookupProfiles(deps.services.universe.rememberUsers, deps.lookupUsers, unknown);
-  if (found.length === 0) return members;
-  const hashes = new Map(found.map((user) => [user.userId, discordAvatarHash(user.avatar)]));
-  return members.map((member) => (hashes.has(member.userId) ? { ...member, avatar: hashes.get(member.userId) ?? null } : member));
-}
-
-async function withFreshCompanyAvatars<
-  T extends {
-    ceoUserId: string | null;
-    ceoAvatar?: string | null;
-    members: { userId: string; avatar: string | null }[];
-    pendingOffers: { recipientUserId: string; avatar: string | null }[];
-    holdings: { holderType: string; holderId: string; avatar: string | null }[];
-  },
->(deps: ServerDeps, detail: T): Promise<T> {
-  const refreshed = await withFreshAvatars(deps, [
-    ...detail.members,
-    ...detail.pendingOffers.map((offer) => ({ userId: offer.recipientUserId, avatar: offer.avatar })),
-    ...detail.holdings
-      .filter((holding) => holding.holderType === "user")
-      .map((holding) => ({ userId: holding.holderId, avatar: holding.avatar })),
-    ...(detail.ceoUserId ? [{ userId: detail.ceoUserId, avatar: detail.ceoAvatar ?? null }] : []),
-  ]);
-  const hashes = new Map(refreshed.map((person) => [person.userId, person.avatar]));
-  return {
-    ...detail,
-    ceoAvatar: detail.ceoUserId && hashes.has(detail.ceoUserId) ? (hashes.get(detail.ceoUserId) ?? null) : detail.ceoAvatar,
-    members: detail.members.map((member) => (hashes.has(member.userId) ? { ...member, avatar: hashes.get(member.userId) ?? null } : member)),
-    pendingOffers: detail.pendingOffers.map((offer) =>
-      hashes.has(offer.recipientUserId) ? { ...offer, avatar: hashes.get(offer.recipientUserId) ?? null } : offer,
-    ),
-    holdings: detail.holdings.map((holding) =>
-      holding.holderType === "user" && hashes.has(holding.holderId) ? { ...holding, avatar: hashes.get(holding.holderId) ?? null } : holding,
-    ),
-  };
-}
-
 const governanceLooks = createRateLimit();
 const governanceRequest = z.object({ requestId: z.string().min(8).max(80) });
 
-function registerGovernanceRoutes(app: FastifyInstance, deps: ServerDeps): void {
+function registerGovernanceRoutes(app: FastifyInstance, deps: ServerDeps, identityRefresh: ReturnType<typeof createIdentityRefresh>): void {
   const base = "/v1/guilds/:guildId/corporations/:companyId";
   app.get(`${base}/governance`, async (request) => {
     const session = requireSession(deps, request.headers["x-session-hash"]);
@@ -574,9 +561,8 @@ function registerGovernanceRoutes(app: FastifyInstance, deps: ServerDeps): void 
     deps.services.overview(session, guildId);
     const companyId = companyParam(request.params);
     let view = deps.services.governance.view(guildId, companyId, session.userId);
-    if (await refreshNicknames(deps, guildId, governanceUserIds(view))) {
-      view = deps.services.governance.view(guildId, companyId, session.userId);
-    }
+    await identityRefresh.refreshShown(guildId, governanceUserIds(view));
+    view = deps.services.governance.view(guildId, companyId, session.userId);
     return view;
   });
   app.get(`${base}/share-offers`, async (request) => {
@@ -586,9 +572,8 @@ function registerGovernanceRoutes(app: FastifyInstance, deps: ServerDeps): void 
     const companyId = companyParam(request.params);
     let offers = deps.services.governance.listShareOffers(guildId, companyId, session.userId);
     const userIds = offers.offers.flatMap((offer) => [offer.recipientUserId, offer.sellerUserId]);
-    if (await refreshNicknames(deps, guildId, userIds)) {
-      offers = deps.services.governance.listShareOffers(guildId, companyId, session.userId);
-    }
+    await identityRefresh.refreshShown(guildId, userIds);
+    offers = deps.services.governance.listShareOffers(guildId, companyId, session.userId);
     return offers;
   });
   app.post(`${base}/share-offers`, async (request) => {
@@ -762,71 +747,6 @@ function namedUserIds(detail: {
     ...detail.pendingOffers.map((offer) => offer.recipientUserId),
     ...detail.holdings.filter((holding) => holding.holderType === "user").map((holding) => holding.holderId),
   ];
-}
-
-async function refreshNicknames(deps: ServerDeps, guildId: string, userIds: string[]): Promise<boolean> {
-  if (!deps.lookupNicknames) return false;
-  if (deps.services.universe.getSettings(guildId).memberName !== "nickname") return false;
-  const ids = [...new Set(userIds)].filter((userId) => snowflakeSchema.safeParse(userId).success).slice(0, 50);
-  if (ids.length === 0) return false;
-  const found = await lookupWithin(AVATAR_LOOKUP_MS, deps.lookupNicknames(guildId, ids), [] as GuildNickname[]);
-  if (found.length === 0) return false;
-  try {
-    deps.services.universe.rememberNicknames(guildId, found);
-  } catch {
-    return false;
-  }
-  return true;
-}
-
-function lookupWithin<T>(ms: number, work: Promise<T>, fallback: T): Promise<T> {
-  return new Promise((resolve) => {
-    let settled = false;
-    const timer = setTimeout(() => {
-      settled = true;
-      resolve(fallback);
-    }, ms);
-    work.then(
-      (value) => {
-        clearTimeout(timer);
-        if (!settled) resolve(value);
-      },
-      () => {
-        clearTimeout(timer);
-        if (!settled) resolve(fallback);
-      },
-    );
-  });
-}
-
-function lookupProfiles(
-  remember: (users: DiscordProfile[]) => void,
-  lookup: (userIds: string[]) => Promise<DiscordProfile[]>,
-  userIds: string[],
-): Promise<DiscordProfile[]> {
-  return new Promise((resolve) => {
-    let settled = false;
-    const timer = setTimeout(() => {
-      settled = true;
-      resolve([]);
-    }, AVATAR_LOOKUP_MS);
-    lookup(userIds).then(
-      (users) => {
-        clearTimeout(timer);
-        const profiles = Array.isArray(users) ? users : [];
-        try {
-          if (profiles.length > 0) remember(profiles);
-        } catch {
-          // The page can still show the pictures from this response.
-        }
-        if (!settled) resolve(profiles);
-      },
-      () => {
-        clearTimeout(timer);
-        if (!settled) resolve([]);
-      },
-    );
-  });
 }
 
 async function assertForumChange(deps: ServerDeps, guildId: string, patch: Record<string, unknown>): Promise<void> {

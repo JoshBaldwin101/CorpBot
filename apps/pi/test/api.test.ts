@@ -53,6 +53,9 @@ describe("pi api", () => {
     const me = await server.inject({ method: "GET", url: "/v1/me", headers: auth });
     expect(me.statusCode).toBe(200);
     expect(me.json().user.avatar).toBe("a1b2c3d4e5f6789012345678abcdef01");
+    app.sqlite.prepare("UPDATE discord_users SET avatar = ? WHERE user_id = ?").run("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", USER_A);
+    const refreshed = await server.inject({ method: "GET", url: "/v1/me", headers: auth });
+    expect(refreshed.json().user.avatar).toBe("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb");
     const overview = await server.inject({ method: "GET", url: `/v1/guilds/${GUILD_A}/overview`, headers: auth });
     expect(overview.statusCode).toBe(200);
     expect(overview.json().balance).toBe(9);
@@ -239,8 +242,7 @@ describe("pi api", () => {
       headers: { authorization: "Bearer pi-test-token", "x-session-hash": hash },
     });
     expect(response.statusCode).toBe(200);
-    expect(lookedUp).toHaveLength(1);
-    expect(lookedUp[0]).toEqual(expect.arrayContaining([USER_A, USER_B]));
+    expect(lookedUp.flat()).toEqual(expect.arrayContaining([USER_A, USER_B]));
     expect(response.json().holdings).toEqual(
       expect.arrayContaining([expect.objectContaining({ holderType: "user", holderId: USER_B, avatar, shares: 2 })]),
     );
@@ -324,13 +326,13 @@ describe("pi api", () => {
     const displayName = await server.inject({ method: "GET", url, headers });
     expect(displayName.json().members[0].name).toBe("Ensign");
     expect(displayName.json().ceoName).toBe("Ensign");
-    expect(nicknameLookups).toBe(0);
+    expect(nicknameLookups).toBe(1);
 
     app.services.universe.updateSettings(GUILD_A, USER_A, { memberName: "username" });
     const username = await server.inject({ method: "GET", url, headers });
     expect(username.json().members[0].name).toBe("ensign");
     expect(username.json().founderName).toBe("ensign");
-    expect(nicknameLookups).toBe(0);
+    expect(nicknameLookups).toBe(1);
 
     app.services.universe.updateSettings(GUILD_A, USER_A, { memberName: "nickname" });
     const nickname = await server.inject({ method: "GET", url, headers });
@@ -338,6 +340,8 @@ describe("pi api", () => {
     expect(nickname.json().ceoName).toBe("Duke");
     expect(nicknameLookups).toBe(1);
 
+    app.sqlite.prepare("UPDATE universe_members SET identity_refreshed_at = ? WHERE guild_id = ? AND user_id = ?").run("2020-01-01T00:00:00.000Z", GUILD_A, USER_B);
+    app.sqlite.prepare("UPDATE discord_users SET profile_refreshed_at = ? WHERE user_id = ?").run("2020-01-01T00:00:00.000Z", USER_B);
     const cleared = await server.inject({ method: "GET", url, headers });
     expect(cleared.json().members[0].name).toBe("Ensign");
     expect(nicknameLookups).toBe(2);
@@ -630,8 +634,10 @@ describe("pi api", () => {
       name: "Atreides",
       idempotencyKey: "identity-cache",
     });
-    app.sqlite.prepare("UPDATE discord_users SET username = ?, avatar = ? WHERE user_id = ?").run("ensign", "c1b2c3d4e5f6789012345678abcdef01", USER_B);
-    app.sqlite.prepare("UPDATE universe_members SET guild_avatar = ? WHERE guild_id = ? AND user_id = ?").run("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", GUILD_A, USER_B);
+    app.sqlite.prepare("UPDATE discord_users SET username = ?, avatar = ?, profile_refreshed_at = ? WHERE user_id = ?").run("ensign", "c1b2c3d4e5f6789012345678abcdef01", new Date().toISOString(), USER_B);
+    app.sqlite
+      .prepare("UPDATE universe_members SET guild_avatar = ?, identity_refreshed_at = ? WHERE guild_id = ? AND user_id = ?")
+      .run("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", new Date().toISOString(), GUILD_A, USER_B);
     app.services.sessions.create({
       tokenHash: hash,
       userId: USER_A,

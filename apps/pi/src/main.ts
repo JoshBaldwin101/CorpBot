@@ -2,6 +2,7 @@ import { ChannelType, REST, type Client } from "discord.js";
 import { buildServer } from "./api/server.js";
 import { createDiscordAdminChecker, fetchDiscordProfiles, fetchGuildNicknames, startBot } from "./bot/client.js";
 import { CARGO_MEMBER_SEARCH_LIMIT, createMemberSearch, createRestMemberDirectory } from "./discord/member-search.js";
+import { createIdentityRefresh } from "./discord/identity-refresh.js";
 import { lookupFromDirectory } from "./discord/membership.js";
 import { createCargoPermissionChecker } from "./bot/cargo-permissions.js";
 import { retireLegacyGuildCommands } from "./bot/legacy-commands.js";
@@ -46,6 +47,7 @@ const live: {
   notificationTimer?: ReturnType<typeof setInterval>;
   cargoTimer?: ReturnType<typeof setInterval>;
   cargoDailyTimer?: ReturnType<typeof setInterval>;
+  identityTimer?: ReturnType<typeof setInterval>;
 } = { botReady: false, shuttingDown: false };
 const rest = new REST({ version: "10" }).setToken(config.discordBotToken);
 const restDirectory = createRestMemberDirectory(rest);
@@ -56,15 +58,23 @@ const memberSearch = createMemberSearch({
   memberNameStyle: (guildId) => services.universe.getSettings(guildId).memberName,
 });
 const lookupMember = lookupFromDirectory(memberDirectory);
+const identityRefresh = createIdentityRefresh({
+  sqlite,
+  universe: services.universe,
+  lookup: (guildId, userId) => memberDirectory.get(guildId, userId),
+});
 
 function rememberDirectory(directory: ReturnType<typeof createRestMemberDirectory>) {
-  const remember = (guildId: string, member: { userId: string; username: string; globalName: string | null; avatar: string | null; guildAvatar: string | null } | null) => {
+  const remember = (
+    guildId: string,
+    member: { userId: string; username: string; globalName: string | null; nickname: string | null; avatar: string | null; guildAvatar: string | null } | null,
+  ) => {
     if (!member) return;
     try {
       services.universe.rememberUsers([
         { userId: member.userId, username: member.username, globalName: member.globalName, avatar: member.avatar },
       ]);
-      services.universe.rememberGuildAvatars(guildId, [{ userId: member.userId, guildAvatar: member.guildAvatar }]);
+      services.universe.rememberNicknames(guildId, [{ userId: member.userId, nickname: member.nickname, guildAvatar: member.guildAvatar }]);
     } catch {
       // Identity cache writes must not fail the lookup that already succeeded.
     }
@@ -115,6 +125,8 @@ const app = buildServer({
   botStatus: () => (live.botReady ? "ready" : "connecting"),
   lookupUsers: (userIds) => (live.discord ? fetchDiscordProfiles(live.discord, userIds) : Promise.resolve([])),
   lookupNicknames: (guildId, userIds) => (live.discord ? fetchGuildNicknames(live.discord, guildId, userIds) : Promise.resolve([])),
+  lookupGuildIdentity: (guildId, userId) => memberDirectory.get(guildId, userId),
+  identityRefresh,
   lookupMember,
   searchMembers: (guildId, query, limit) => memberSearch.search(guildId, query, limit),
   listCargoChannels: async (guildId) => {
@@ -178,6 +190,7 @@ async function shutdown(code = 0): Promise<void> {
   if (live.notificationTimer) clearInterval(live.notificationTimer);
   if (live.cargoTimer) clearInterval(live.cargoTimer);
   if (live.cargoDailyTimer) clearInterval(live.cargoDailyTimer);
+  if (live.identityTimer) clearInterval(live.identityTimer);
   await app.close();
   services.cargo.close();
   sqlite.close();
@@ -281,6 +294,10 @@ live.cargoDailyTimer = setInterval(() => {
   services.cargo.retention.sweep();
   services.cargo.runs.sweepOverdue();
 }, 24 * 60 * 60 * 1000);
+void identityRefresh.sweep();
+live.identityTimer = setInterval(() => {
+  void identityRefresh.sweep();
+}, 30_000);
 live.botReady = true;
 bot.once("shardDisconnect", () => {
   live.botReady = false;

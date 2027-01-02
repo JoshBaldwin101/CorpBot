@@ -59,15 +59,22 @@ describe("migration runner", () => {
     seed(sqlite);
     const before = snapshotTables(sqlite);
     const memberColumns = (sqlite.prepare("PRAGMA table_info(universe_members)").all() as { name: string }[]).map((column) => column.name);
+    const userColumns = (sqlite.prepare("PRAGMA table_info(discord_users)").all() as { name: string }[]).map((column) => column.name);
     sqlite.close();
     const again = openDatabase(dbPath);
     const ran = migrate(again, defaultMigrationsDir(), { backupDir: join(dirs[0] ?? "", "backups") });
-    expect(ran).toEqual(["0013_companies_nullable_ceo.sql", "0014_share_offers.sql", "0015_succession.sql", "0016_cargo.sql", "0017_cargo_discord.sql", "0018_cargo_vessel_facts.sql", "0019_cargo_reading_reuse.sql", "0020_cargo_calculator_decode.sql", "0021_cargo_ruleset_immutable.sql", "0022_cargo_calculator_verification.sql", "0023_guild_member_avatar.sql"]);
+    expect(ran).toEqual(["0013_companies_nullable_ceo.sql", "0014_share_offers.sql", "0015_succession.sql", "0016_cargo.sql", "0017_cargo_discord.sql", "0018_cargo_vessel_facts.sql", "0019_cargo_reading_reuse.sql", "0020_cargo_calculator_decode.sql", "0021_cargo_ruleset_immutable.sql", "0022_cargo_calculator_verification.sql", "0023_guild_member_avatar.sql", "0024_identity_freshness.sql"]);
     const after = snapshotTables(again);
     for (const [name, snap] of before) {
       if (name === "universe_members") {
         expect(digestTable(again, name, memberColumns), name).toEqual(snap);
         expect((again.prepare("PRAGMA table_info(universe_members)").all() as { name: string }[]).some((column) => column.name === "guild_avatar")).toBe(true);
+        expect((again.prepare("PRAGMA table_info(universe_members)").all() as { name: string }[]).some((column) => column.name === "identity_refreshed_at")).toBe(true);
+        continue;
+      }
+      if (name === "discord_users") {
+        expect(digestTable(again, name, userColumns), name).toEqual(snap);
+        expect((again.prepare("PRAGMA table_info(discord_users)").all() as { name: string }[]).some((column) => column.name === "profile_refreshed_at")).toBe(true);
         continue;
       }
       expect(after.get(name), name).toEqual(snap);

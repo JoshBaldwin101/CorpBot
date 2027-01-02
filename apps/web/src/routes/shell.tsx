@@ -6,6 +6,7 @@ import { MobileNav } from "../components/MobileNav";
 import { NotificationBell } from "../components/NotificationBell";
 import { Brand, ProfileMenu, ServerMenu } from "../components/ui";
 import { apiSend, useGet } from "../lib/api";
+import { ME_FALLBACK_MS } from "../lib/get-cache";
 import { classifyAppPath } from "../lib/app-route";
 import { forgetGuild, rememberGuild } from "../lib/guilds";
 import { DEFAULT_PREFERENCES, loadPreferences, savePreferences, type Preferences } from "../lib/preferences";
@@ -41,7 +42,7 @@ export function usePageFault(active: boolean, retry?: () => void) {
 }
 
 export function AppShell() {
-  const me = useGet<Me>("/api/me");
+  const me = useGet<Me>("/api/me", ME_FALLBACK_MS);
   const guilds = useGet<{ guilds: GuildSummary[] }>("/api/guilds");
   const config = useGet<PublicConfig>("/api/config");
   const [overviewAccent, setOverviewAccent] = useState<Accent>("gain");

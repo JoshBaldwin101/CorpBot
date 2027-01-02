@@ -1,18 +1,15 @@
 import { expect, test } from "@playwright/test";
 
 test.describe("dashboard member identity", () => {
-  test.use({ permissions: ["clipboard-read", "clipboard-write"] });
-
-  test("opens a profile popover, copies the user ID, and dismisses with Escape", async ({ page }) => {
+  test("opens a profile popover without showing a Discord user ID, and dismisses with Escape", async ({ page }) => {
     await page.goto("/dev/corporation");
     await page.getByRole("button", { name: "Identity for Josh" }).first().click();
     const popover = page.locator(".member-identity-popover");
     await expect(popover).toBeVisible();
     await expect(popover.getByText("Josh", { exact: true })).toBeVisible();
     await expect(popover.getByText("@josh")).toBeVisible();
-    await expect(popover.getByText("200000000000000001")).toBeVisible();
-    await popover.getByRole("button", { name: "Copy user ID" }).click();
-    await expect(popover.getByText("Copied")).toBeVisible();
+    await expect(popover.getByText("200000000000000001")).toHaveCount(0);
+    await expect(popover.getByRole("button", { name: "Copy user ID" })).toHaveCount(0);
     await page.keyboard.press("Escape");
     await expect(popover).toHaveCount(0);
   });
@@ -43,7 +40,8 @@ test.describe("dashboard member identity", () => {
     await page.getByRole("dialog", { name: "Payroll" }).getByRole("button", { name: "Identity for Josh" }).click();
     const popover = page.locator(".member-identity-popover");
     await expect(popover).toBeVisible();
-    await expect(popover.getByText("200000000000000001")).toBeVisible();
+    await expect(popover.getByText("@josh")).toBeVisible();
+    await expect(popover.getByText("200000000000000001")).toHaveCount(0);
     await page.keyboard.press("Escape");
     await expect(popover).toHaveCount(0);
     await expect(page.getByRole("dialog", { name: "Payroll" })).toBeVisible();

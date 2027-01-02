@@ -21,7 +21,8 @@ describe("member picker", () => {
       }),
     );
     expect(html).toContain("Recipient");
-    expect(html).toContain("Name or user ID");
+    expect(html).toContain("Search by name or username");
+    expect(html).not.toContain("Name or user ID");
     expect(html).toContain("Recipient search results");
     expect(html).toContain("Ensign");
     expect(html).toContain("ensign");

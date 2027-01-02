@@ -203,13 +203,14 @@ export function createUniverse(sqlite: SqliteDatabase) {
 
   function rememberUsers(users: DiscordProfile[]): void {
     const statement = sqlite.prepare(
-      `INSERT INTO discord_users (user_id, username, global_name, avatar, updated_at)
-       VALUES (?, ?, ?, ?, ?)
+      `INSERT INTO discord_users (user_id, username, global_name, avatar, updated_at, profile_refreshed_at)
+       VALUES (?, ?, ?, ?, ?, ?)
        ON CONFLICT(user_id) DO UPDATE SET
          username = CASE WHEN ? = 1 THEN excluded.username ELSE discord_users.username END,
          global_name = CASE WHEN ? = 1 THEN excluded.global_name ELSE discord_users.global_name END,
          avatar = CASE WHEN ? = 1 THEN excluded.avatar ELSE discord_users.avatar END,
-         updated_at = excluded.updated_at`,
+         updated_at = excluded.updated_at,
+         profile_refreshed_at = excluded.profile_refreshed_at`,
     );
     const timestamp = nowIso();
     const write = sqlite.transaction((rows: DiscordProfile[]) => {
@@ -226,6 +227,7 @@ export function createUniverse(sqlite: SqliteDatabase) {
           username,
           globalName,
           avatarKnown ? (discordAvatarHash(user.avatar) ?? "") : null,
+          timestamp,
           timestamp,
           usernameKnown ? 1 : 0,
           globalNameKnown ? 1 : 0,
@@ -248,11 +250,14 @@ export function createUniverse(sqlite: SqliteDatabase) {
 
   function rememberNicknames(guildId: string, rows: GuildNickname[]): void {
     if (!snowflakeSchema.safeParse(guildId).success) return;
-    const statement = sqlite.prepare("UPDATE universe_members SET nickname = ? WHERE guild_id = ? AND user_id = ?");
+    const timestamp = nowIso();
+    const statement = sqlite.prepare(
+      "UPDATE universe_members SET nickname = ?, identity_refreshed_at = ?, identity_retry_at = NULL, identity_fail_count = 0 WHERE guild_id = ? AND user_id = ?",
+    );
     const write = sqlite.transaction((items: GuildNickname[]) => {
       for (const row of items) {
         if (!snowflakeSchema.safeParse(row.userId).success) continue;
-        statement.run(cleanNickname(row.nickname), guildId, row.userId);
+        statement.run(cleanNickname(row.nickname), timestamp, guildId, row.userId);
       }
     });
     write(rows);
@@ -264,11 +269,14 @@ export function createUniverse(sqlite: SqliteDatabase) {
 
   function rememberGuildAvatars(guildId: string, rows: GuildAvatar[]): void {
     if (!snowflakeSchema.safeParse(guildId).success) return;
-    const statement = sqlite.prepare("UPDATE universe_members SET guild_avatar = ? WHERE guild_id = ? AND user_id = ?");
+    const timestamp = nowIso();
+    const statement = sqlite.prepare(
+      "UPDATE universe_members SET guild_avatar = ?, identity_refreshed_at = ?, identity_retry_at = NULL, identity_fail_count = 0 WHERE guild_id = ? AND user_id = ?",
+    );
     const write = sqlite.transaction((items: GuildAvatar[]) => {
       for (const row of items) {
         if (!snowflakeSchema.safeParse(row.userId).success) continue;
-        statement.run(discordAvatarHash(row.guildAvatar) ?? "", guildId, row.userId);
+        statement.run(discordAvatarHash(row.guildAvatar) ?? "", timestamp, guildId, row.userId);
       }
     });
     write(rows);
