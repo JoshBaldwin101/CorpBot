@@ -11,6 +11,7 @@ import {
   shouldDismissOnBackdropRelease,
 } from "../lib/backdrop-dismiss";
 import { useNavigate } from "react-router";
+import { SERVER_INSTALLATION_ENABLED } from "../lib/features";
 import { installedGuilds } from "../lib/guilds";
 import { avatarSourceAfterFailures, identityPopoverFocusable, memberIdentityPopoverBlocksDismiss } from "../lib/member-identity-overlay";
 
@@ -150,6 +151,8 @@ export function ServerMenu({ guilds, currentId, canAdd }: { guilds: GuildSummary
   const installedCurrent = installed.find((guild) => guild.id === currentId);
   const current = installedCurrent ?? guilds.find((guild) => guild.id === currentId);
   const label = current?.name ?? "Server";
+  const showAdd = canAdd || !SERVER_INSTALLATION_ENABLED;
+  const addEnabled = canAdd && SERVER_INSTALLATION_ENABLED;
   return (
     <DropdownMenu.Root>
       <DropdownMenu.Trigger className="trigger server-trigger" aria-label={`Current server, ${label}`}>
@@ -191,8 +194,17 @@ export function ServerMenu({ guilds, currentId, canAdd }: { guilds: GuildSummary
               </div>
             );
           })}
-          {canAdd ? (
-            <DropdownMenu.Item onSelect={() => navigate("/app/add-server")}>
+          {showAdd ? (
+            <DropdownMenu.Item
+              disabled={!addEnabled}
+              onSelect={(event) => {
+                if (!addEnabled) {
+                  event.preventDefault();
+                  return;
+                }
+                navigate("/app/add-server");
+              }}
+            >
               <span className="server-icon" aria-hidden="true">
                 +
               </span>

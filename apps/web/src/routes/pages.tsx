@@ -32,6 +32,7 @@ import { StateMessage } from "../components/ui";
 import { apiSend, useGet } from "../lib/api";
 import { isGuildId } from "../lib/app-route";
 import { parsePercentSetting, parseWholeSetting } from "../lib/settings-form";
+import { SERVER_INSTALLATION_ENABLED } from "../lib/features";
 import { forgetGuild, manageableUninstalled, rememberGuild, selectGuild } from "../lib/guilds";
 import { resolveOverviewAccent, type Accent } from "../lib/trend";
 import { usePageFault, useShell } from "./shell";
@@ -40,6 +41,13 @@ export function GuildIndex() {
   const { guilds, inviteUrl, me, preferences } = useShell();
   const chosen = selectGuild(guilds, { userId: me.user.id, storage: localStorage, defaultGuild: preferences.defaultGuild });
   if (chosen) return <Navigate to={`/app/${chosen.id}`} replace />;
+  if (!SERVER_INSTALLATION_ENABLED) {
+    return (
+      <section className="narrow">
+        <StateMessage title="No servers available.">This account doesn't have a CorpBot server to open.</StateMessage>
+      </section>
+    );
+  }
   const canAdd = Boolean(inviteUrl) && guilds.some((guild) => guild.canManage && !guild.botInstalled);
   if (canAdd) {
     return (
@@ -65,6 +73,11 @@ export function GuildIndex() {
 }
 
 export function AddServer() {
+  if (!SERVER_INSTALLATION_ENABLED) return <Navigate to="/app" replace />;
+  return <AddServerScreen />;
+}
+
+function AddServerScreen() {
   const { inviteUrl, me } = useShell();
   const live = useGet<{ guilds: GuildSummary[] }>("/api/guilds", 4000);
   const navigate = useNavigate();
@@ -622,6 +635,13 @@ function publicationLabel(state: string | null): string {
 }
 
 function Install({ name, inviteUrl }: { name: string; inviteUrl: string | null }) {
+  if (!SERVER_INSTALLATION_ENABLED) {
+    return (
+      <section className="narrow">
+        <StateMessage title={`${name} is unavailable.`}>CorpBot isn't available on this server.</StateMessage>
+      </section>
+    );
+  }
   return (
     <section className="narrow">
       <StateMessage title={`${name} does not have CorpBot yet.`}>Install it, then refresh this page. Existing records are kept if it was here before.</StateMessage>
