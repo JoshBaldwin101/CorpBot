@@ -619,4 +619,50 @@ describe("pi api", () => {
     expect(app.sqlite.prepare("SELECT COUNT(*) AS count FROM universe_members WHERE user_id = ?").get(newcomer)).toEqual({ count: 0 });
     await server.close();
   });
+
+  it("reads cached member identity on company detail without a new avatar lookup", async () => {
+    const app = tempApp();
+    apps.push(app);
+    primeWork(app.services, GUILD_A, 9, 0);
+    const created = app.services.companies.create({
+      guildId: GUILD_A,
+      founder: { userId: USER_B, username: "ensign", globalName: "Ensign" },
+      name: "Atreides",
+      idempotencyKey: "identity-cache",
+    });
+    app.sqlite.prepare("UPDATE discord_users SET username = ?, avatar = ? WHERE user_id = ?").run("ensign", "c1b2c3d4e5f6789012345678abcdef01", USER_B);
+    app.sqlite.prepare("UPDATE universe_members SET guild_avatar = ? WHERE guild_id = ? AND user_id = ?").run("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", GUILD_A, USER_B);
+    app.services.sessions.create({
+      tokenHash: hash,
+      userId: USER_A,
+      username: "ada",
+      globalName: "Ada",
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      guilds: [{ id: GUILD_A, name: "Alpha", icon: null, owner: false, permissions: "0" }],
+    });
+    let lookups = 0;
+    const server = buildServer({
+      services: app.services,
+      sqlite: app.sqlite,
+      internalToken: "pi-test-token",
+      resolveAdmin: async () => false,
+      lookupUsers: async () => {
+        lookups += 1;
+        return [];
+      },
+    });
+    const headers = { authorization: "Bearer pi-test-token", "x-session-hash": hash };
+    const detail = await server.inject({ method: "GET", url: `/v1/guilds/${GUILD_A}/corporations/${created.companyId}`, headers });
+    expect(detail.statusCode).toBe(200);
+    expect(detail.json().members[0]).toEqual(
+      expect.objectContaining({
+        userId: USER_B,
+        username: "ensign",
+        avatar: "c1b2c3d4e5f6789012345678abcdef01",
+        guildAvatar: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      }),
+    );
+    expect(lookups).toBe(0);
+    await server.close();
+  });
 });

@@ -11,6 +11,7 @@ import {
   type ReviewerQueueRow,
 } from "../../lib/cargo-queue";
 import { rememberReviewerScope, rememberReviewerScroll } from "../../lib/cargo-queue-session";
+import { MemberIdentity, memberIdentityFrom } from "../MemberIdentity";
 
 export function ReviewerQueueList({
   guildId,
@@ -55,7 +56,21 @@ export function ReviewerQueueList({
               }}
             >
               <div className="cargo-queue-main">
-                <strong className="cargo-queue-owner">{row.ownerName || "Player"}</strong>
+                {row.ownerUserId ? (
+                  <MemberIdentity
+                    guildId={guildId}
+                    interactive={false}
+                    person={memberIdentityFrom({
+                      userId: row.ownerUserId,
+                      name: row.ownerName || "Player",
+                      username: row.ownerUsername,
+                      avatar: row.ownerAvatar,
+                      guildAvatar: row.ownerGuildAvatar,
+                    })}
+                  />
+                ) : (
+                  <strong className="cargo-queue-owner">{row.ownerName || "Player"}</strong>
+                )}
                 <span className="cargo-queue-voyage">#{row.number}</span>
                 <p className="cargo-queue-route">
                   {row.vesselName}

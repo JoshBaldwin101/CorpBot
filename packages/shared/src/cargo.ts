@@ -944,6 +944,9 @@ export const cargoPlayerRunSchema = z.object({
       createdAt: z.string().optional(),
       createdBy: z.string().optional(),
       createdByName: z.string().optional(),
+      createdByUsername: z.string().nullable().optional(),
+      createdByAvatar: z.string().nullable().optional(),
+      createdByGuildAvatar: z.string().nullable().optional(),
       photoIds: z.array(z.string()).optional(),
     })
     .nullable(),
@@ -974,8 +977,11 @@ export const cargoPlayerRunSchema = z.object({
   calculatorStatus: z.enum(["missing", "inaccessible", "corrupt", "scan_failed", "verified", "ready"]).optional(),
   calculatorVerification: z
     .object({
-      actorUserId: z.string(),
+      actorUserId: z.string().optional(),
       actorName: z.string().nullable().optional(),
+      actorUsername: z.string().nullable().optional(),
+      actorAvatar: z.string().nullable().optional(),
+      actorGuildAvatar: z.string().nullable().optional(),
       verifiedAt: z.string(),
       evidenceId: z.string(),
     })
@@ -986,6 +992,9 @@ export const cargoPlayerRunSchema = z.object({
 export const cargoReviewerRunSchema = cargoPlayerRunSchema.extend({
   ownerUserId: snowflakeSchema,
   ownerName: z.string(),
+  ownerUsername: z.string().nullable().optional(),
+  ownerAvatar: z.string().nullable().optional(),
+  ownerGuildAvatar: z.string().nullable().optional(),
   findings: z.array(cargoFindingSchema),
   attendanceSummary: z.string().nullable(),
   attendanceVerified: z.boolean().optional(),
@@ -998,6 +1007,9 @@ export const cargoReviewerRunSchema = cargoPlayerRunSchema.extend({
   payoutTxId: z.string().nullable().optional(),
   decisionActorUserId: z.string().nullable().optional(),
   decisionActorName: z.string().nullable().optional(),
+  decisionActorUsername: z.string().nullable().optional(),
+  decisionActorAvatar: z.string().nullable().optional(),
+  decisionActorGuildAvatar: z.string().nullable().optional(),
   decisionAt: z.string().nullable().optional(),
   notes: z
     .array(
@@ -1018,6 +1030,10 @@ export const cargoReviewerRunSchema = cargoPlayerRunSchema.extend({
         value: z.string().nullable(),
         source: z.string(),
         actorUserId: z.string().nullable(),
+        actorName: z.string().nullable().optional(),
+        actorUsername: z.string().nullable().optional(),
+        actorAvatar: z.string().nullable().optional(),
+        actorGuildAvatar: z.string().nullable().optional(),
         createdAt: z.string(),
         evidenceId: z.string().nullable().optional(),
       }),
@@ -1027,6 +1043,10 @@ export const cargoReviewerRunSchema = cargoPlayerRunSchema.extend({
     .array(
       z.object({
         actorUserId: z.string().nullable(),
+        actorName: z.string().nullable().optional(),
+        actorUsername: z.string().nullable().optional(),
+        actorAvatar: z.string().nullable().optional(),
+        actorGuildAvatar: z.string().nullable().optional(),
         action: z.string(),
         details: z.record(z.unknown()),
         createdAt: z.string(),
@@ -1057,6 +1077,10 @@ export const cargoReviewerQueueItemSchema = z.object({
   state: cargoRunStateSchema,
   outcome: cargoOutcomeSchema.nullable(),
   ownerName: z.string(),
+  ownerUserId: snowflakeSchema.optional(),
+  ownerUsername: z.string().nullable().optional(),
+  ownerAvatar: z.string().nullable().optional(),
+  ownerGuildAvatar: z.string().nullable().optional(),
   vesselName: z.string(),
   fromPort: z.string(),
   toPort: z.string(),

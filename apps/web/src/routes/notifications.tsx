@@ -3,6 +3,7 @@ import { NOTIFICATION_FILTERS } from "@corpbot/shared";
 import { Bell, Briefcase, Check, Clock, Info, Undo2, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
+import { MemberIdentity, memberIdentityFrom } from "../components/MemberIdentity";
 import { StateMessage } from "../components/ui";
 import { ApiError, apiGet, apiSend } from "../lib/api";
 import { isGuildId, isNotificationId } from "../lib/app-route";
@@ -276,6 +277,20 @@ function Detail({
 function DetailValue({ guildId, view, detail }: { guildId: string; view: NotificationView; detail: NotificationView["details"][number] }) {
   const href = detail.voyageId ? `/app/${guildId}/cargo/${detail.voyageId}` : corporationHref(guildId, detail.companyId);
   const display = receivedAmountDisplay(view, detail);
+  if (detail.type === "user") {
+    return (
+      <MemberIdentity
+        guildId={guildId}
+        person={memberIdentityFrom({
+          userId: detail.value,
+          name: display,
+          username: detail.username,
+          avatar: detail.avatar,
+          guildAvatar: detail.guildAvatar,
+        })}
+      />
+    );
+  }
   if (!href) return display;
   return (
     <Link className="detail-link" to={href}>

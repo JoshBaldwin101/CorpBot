@@ -14,6 +14,7 @@ export type DiscordMemberRecord = {
   globalName: string | null;
   nickname: string | null;
   avatar: string | null;
+  guildAvatar: string | null;
   bot: boolean;
   pending: boolean;
 };
@@ -25,6 +26,7 @@ export type MemberHit = {
   nickname: string | null;
   displayName: string;
   avatar: string | null;
+  guildAvatar?: string | null;
 };
 
 export type MemberDirectory = {
@@ -35,6 +37,7 @@ export type MemberDirectory = {
 type ApiMember = {
   user?: { id?: string; username?: string; global_name?: string | null; avatar?: string | null; bot?: boolean };
   nick?: string | null;
+  avatar?: string | null;
   pending?: boolean;
 };
 
@@ -73,6 +76,7 @@ export function toMemberHit(member: DiscordMemberRecord, style: MemberNameStyle)
     nickname: member.nickname,
     displayName: formatMemberDisplayName(member, style),
     avatar: discordAvatarHash(member.avatar),
+    guildAvatar: discordAvatarHash(member.guildAvatar),
   };
 }
 
@@ -198,6 +202,7 @@ function fromApiMember(data: ApiMember | null | undefined): DiscordMemberRecord 
     globalName: data?.user?.global_name?.trim() || null,
     nickname: data?.nick?.trim() || null,
     avatar: data?.user?.avatar ?? null,
+    guildAvatar: data?.avatar ?? null,
     bot: data?.user?.bot === true,
     pending: data?.pending === true,
   };

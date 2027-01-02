@@ -29,6 +29,20 @@ export type DiscordProfile = {
 export type GuildNickname = {
   userId: string;
   nickname: string | null;
+  guildAvatar?: string | null;
+};
+
+export type GuildAvatar = {
+  userId: string;
+  guildAvatar: string | null;
+};
+
+export type StoredMemberIdentity = {
+  userId: string;
+  name: string;
+  username: string | null;
+  avatar: string | null;
+  guildAvatar: string | null;
 };
 
 export function createUniverse(sqlite: SqliteDatabase) {
@@ -192,17 +206,31 @@ export function createUniverse(sqlite: SqliteDatabase) {
       `INSERT INTO discord_users (user_id, username, global_name, avatar, updated_at)
        VALUES (?, ?, ?, ?, ?)
        ON CONFLICT(user_id) DO UPDATE SET
+         username = CASE WHEN ? = 1 THEN excluded.username ELSE discord_users.username END,
+         global_name = CASE WHEN ? = 1 THEN excluded.global_name ELSE discord_users.global_name END,
          avatar = CASE WHEN ? = 1 THEN excluded.avatar ELSE discord_users.avatar END,
          updated_at = excluded.updated_at`,
     );
     const timestamp = nowIso();
     const write = sqlite.transaction((rows: DiscordProfile[]) => {
       for (const user of rows) {
-        if (!snowflakeSchema.safeParse(user.userId).success || typeof user.username !== "string") continue;
-        const username = user.username.trim().slice(0, 64) || "Member";
-        const globalName = user.globalName?.trim().slice(0, 64) || null;
-        const known = user.avatar !== undefined;
-        statement.run(user.userId, username, globalName, known ? (discordAvatarHash(user.avatar) ?? "") : null, timestamp, known ? 1 : 0);
+        if (!snowflakeSchema.safeParse(user.userId).success) continue;
+        const usernameKnown = typeof user.username === "string" && user.username.trim().length > 0;
+        const username = usernameKnown ? user.username.trim().slice(0, 64) : "Member";
+        const globalNameKnown = user.globalName !== undefined;
+        const globalName = globalNameKnown ? user.globalName?.trim().slice(0, 64) || null : null;
+        const avatarKnown = user.avatar !== undefined;
+        if (!usernameKnown && !globalNameKnown && !avatarKnown) continue;
+        statement.run(
+          user.userId,
+          username,
+          globalName,
+          avatarKnown ? (discordAvatarHash(user.avatar) ?? "") : null,
+          timestamp,
+          usernameKnown ? 1 : 0,
+          globalNameKnown ? 1 : 0,
+          avatarKnown ? 1 : 0,
+        );
       }
     });
     write(users);
@@ -228,6 +256,22 @@ export function createUniverse(sqlite: SqliteDatabase) {
       }
     });
     write(rows);
+    rememberGuildAvatars(
+      guildId,
+      rows.filter((row) => row.guildAvatar !== undefined).map((row) => ({ userId: row.userId, guildAvatar: row.guildAvatar ?? null })),
+    );
+  }
+
+  function rememberGuildAvatars(guildId: string, rows: GuildAvatar[]): void {
+    if (!snowflakeSchema.safeParse(guildId).success) return;
+    const statement = sqlite.prepare("UPDATE universe_members SET guild_avatar = ? WHERE guild_id = ? AND user_id = ?");
+    const write = sqlite.transaction((items: GuildAvatar[]) => {
+      for (const row of items) {
+        if (!snowflakeSchema.safeParse(row.userId).success) continue;
+        statement.run(discordAvatarHash(row.guildAvatar) ?? "", guildId, row.userId);
+      }
+    });
+    write(rows);
   }
 
   return {
@@ -239,6 +283,7 @@ export function createUniverse(sqlite: SqliteDatabase) {
     ensureMembershipUnlocked,
     rememberUsers,
     rememberNicknames,
+    rememberGuildAvatars,
     unknownAvatarIds,
     ensureUniverse(guildId: string, name?: string | null) {
       return withImmediate(sqlite, () => ensureUniverseUnlocked(guildId, name));
@@ -328,6 +373,90 @@ export function displayUser(sqlite: SqliteDatabase, userId: string, scope?: { gu
     : (sqlite.prepare("SELECT username, global_name, NULL AS nickname FROM discord_users WHERE user_id = ?").get(userId) as StoredName | undefined);
   return formatStoredName(row, style);
 }
+
+export function readMemberIdentity(sqlite: SqliteDatabase, userId: string, guildId: string): StoredMemberIdentity {
+  return createMemberIdentityLookup(sqlite, guildId).get(userId);
+}
+
+export function readMemberIdentities(sqlite: SqliteDatabase, guildId: string, userIds: string[]): Map<string, StoredMemberIdentity> {
+  const lookup = createMemberIdentityLookup(sqlite, guildId);
+  lookup.preload(userIds);
+  const identities = new Map<string, StoredMemberIdentity>();
+  for (const userId of userIds) identities.set(userId, lookup.get(userId));
+  return identities;
+}
+
+export type MemberIdentityLookup = {
+  get(userId: string): StoredMemberIdentity;
+  preload(userIds: Array<string | null | undefined>): void;
+};
+
+export function createMemberIdentityLookup(sqlite: SqliteDatabase, guildId: string): MemberIdentityLookup {
+  const cache = new Map<string, StoredMemberIdentity>();
+  let style: MemberNameStyle | null = null;
+
+  function memberStyle(): MemberNameStyle {
+    if (!style) style = storedMemberName(sqlite, guildId);
+    return style;
+  }
+
+  function fallback(userId: string): StoredMemberIdentity {
+    return { userId, name: "Member", username: null, avatar: null, guildAvatar: null };
+  }
+
+  function store(userId: string, row: IdentityRow | undefined): StoredMemberIdentity {
+    const username = row?.username?.trim() || "";
+    const identity: StoredMemberIdentity = {
+      userId,
+      name: formatStoredName(row, memberStyle()),
+      username: username && username !== userId ? username : null,
+      avatar: discordAvatarHash(row?.avatar),
+      guildAvatar: discordAvatarHash(row?.guild_avatar),
+    };
+    cache.set(userId, identity);
+    return identity;
+  }
+
+  function preload(userIds: Array<string | null | undefined>): void {
+    const missing = [...new Set(userIds.filter((userId): userId is string => Boolean(userId && snowflakeSchema.safeParse(userId).success && !cache.has(userId))))];
+    for (let index = 0; index < missing.length; index += 200) {
+      const chunk = missing.slice(index, index + 200);
+      const rows = sqlite
+        .prepare(
+          `SELECT u.user_id AS user_id, u.username AS username, u.global_name AS global_name, u.avatar AS avatar,
+                  m.nickname AS nickname, m.guild_avatar AS guild_avatar
+           FROM discord_users u
+           LEFT JOIN universe_members m ON m.user_id = u.user_id AND m.guild_id = ?
+           WHERE u.user_id IN (${chunk.map(() => "?").join(",")})`,
+        )
+        .all(guildId, ...chunk) as Array<IdentityRow & { user_id: string }>;
+      const found = new Set(rows.map((row) => row.user_id));
+      for (const row of rows) store(row.user_id, row);
+      for (const userId of chunk) {
+        if (!found.has(userId)) cache.set(userId, fallback(userId));
+      }
+    }
+  }
+
+  return {
+    preload,
+    get(userId: string) {
+      const cached = cache.get(userId);
+      if (cached) return cached;
+      if (!snowflakeSchema.safeParse(userId).success) return fallback(userId);
+      preload([userId]);
+      return cache.get(userId) ?? fallback(userId);
+    },
+  };
+}
+
+type IdentityRow = {
+  username: string | null;
+  global_name: string | null;
+  nickname: string | null;
+  avatar: string | null;
+  guild_avatar: string | null;
+};
 
 function storedMemberName(sqlite: SqliteDatabase, guildId: string): MemberNameStyle {
   const row = sqlite.prepare("SELECT member_name FROM guild_settings WHERE guild_id = ?").get(guildId) as { member_name: string } | undefined;

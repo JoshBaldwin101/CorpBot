@@ -34,7 +34,10 @@ export type CargoRouteDeps = {
   resolveCargoCapabilities?: (guildId: string, userId: string, reviewerRoleId: string | null, fresh: boolean) => Promise<Caps>;
   listChannels?: (guildId: string) => Promise<{ id: string; name: string; type: number; tags?: { id: string; name: string }[] }[]>;
   listRoles?: (guildId: string) => Promise<{ id: string; name: string }[]>;
-  listMembers?: (guildId: string, query?: string) => Promise<{ id: string; name: string }[]>;
+  listMembers?: (
+    guildId: string,
+    query?: string,
+  ) => Promise<{ id: string; name: string; username?: string | null; avatar?: string | null; guildAvatar?: string | null }[]>;
   readReady?: (guildId: string, userId: string) => Promise<{ voiceChannel: string | null; streaming: boolean | null }>;
   lookupMember?: MembershipLookup;
 };

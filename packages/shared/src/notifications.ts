@@ -18,6 +18,11 @@ export const notificationIdSchema = z.string().regex(/^n[0-9a-f]{24}$/);
 
 export const companyIdSchema = z.string().regex(/^c[0-9a-f]{24}$/);
 
+const avatarHashSchema = z
+  .string()
+  .regex(/^(a_)?[0-9a-f]{32}$/i)
+  .nullable();
+
 export const notificationDetailSchema = z.object({
   label: z.string(),
   type: z.enum(["text", "money", "user", "datetime"]),
@@ -26,6 +31,9 @@ export const notificationDetailSchema = z.object({
   companyId: companyIdSchema.nullable().optional(),
   channelId: snowflakeSchema.nullable().optional(),
   voyageId: cargoRunIdSchema.nullable().optional(),
+  username: z.string().nullable().optional(),
+  avatar: avatarHashSchema.optional(),
+  guildAvatar: avatarHashSchema.optional(),
 });
 
 export const notificationActionSchema = z.object({

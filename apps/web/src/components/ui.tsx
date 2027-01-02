@@ -1,5 +1,5 @@
 import type { GuildSummary, LedgerTransactionView, MoneyUnit } from "@corpbot/shared";
-import { discordGuildIconUrl, formatMoney, formatSignedMoney } from "@corpbot/shared";
+import { discordGuildIconUrl, formatMoney, formatSignedMoney, nextMemberAvatarSource } from "@corpbot/shared";
 import * as AlertDialog from "@radix-ui/react-alert-dialog";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { ArrowDownRight, ArrowUpRight, ChevronDown, ChevronLeft, MoreHorizontal, Settings } from "lucide-react";
@@ -12,6 +12,7 @@ import {
 } from "../lib/backdrop-dismiss";
 import { useNavigate } from "react-router";
 import { installedGuilds } from "../lib/guilds";
+import { avatarSourceAfterFailures, identityPopoverFocusable, memberIdentityPopoverBlocksDismiss } from "../lib/member-identity-overlay";
 
 function useMaxWidth(width: number): boolean {
   const [matches, setMatches] = useState(
@@ -78,13 +79,66 @@ export function Activity({
   );
 }
 
-export function Avatar({ src, label, className }: { src: string | null; label: string; className: string }) {
+export function Avatar({
+  src,
+  sources,
+  label,
+  className,
+}: {
+  src?: string | null;
+  sources?: readonly string[];
+  label: string;
+  className: string;
+}) {
   const letter = label.trim().slice(0, 1).toUpperCase() || "?";
-  const [brokenUrl, setBrokenUrl] = useState<string | null>(null);
-  const showImage = src !== null && brokenUrl !== src;
+  const chain = sources && sources.length > 0 ? sources : src ? [src] : [];
+  const chainKey = chain.join("|");
+  const imageRef = useRef<HTMLImageElement>(null);
+  const [failed, setFailed] = useState<ReadonlySet<string>>(() => new Set());
+  const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
+  useEffect(() => {
+    setFailed(new Set());
+    setLoadedSrc(null);
+  }, [chainKey]);
+  const current = avatarSourceAfterFailures(chain, failed);
+  const settled = !current || loadedSrc === current;
+  const markFailed = (failedSrc: string | null) => {
+    if (!failedSrc) return;
+    setLoadedSrc((previous) => (previous === failedSrc ? null : previous));
+    setFailed((previous) => {
+      if (previous.has(failedSrc)) return previous;
+      const next = new Set(previous);
+      next.add(failedSrc);
+      const advanced = nextMemberAvatarSource(chain, failedSrc);
+      if (advanced === null && next.size === 0) return previous;
+      return next;
+    });
+  };
+  useEffect(() => {
+    const node = imageRef.current;
+    if (!current || !node || !node.complete) return;
+    if (node.naturalWidth > 0) setLoadedSrc(current);
+    else markFailed(node.getAttribute("src"));
+  }, [current]);
   return (
-    <span className={className} aria-hidden="true">
-      {showImage ? <img src={src} alt="" onError={() => setBrokenUrl(src)} /> : letter}
+    <span className={className} aria-hidden="true" data-avatar-state={!current ? "initials" : settled ? "image" : "loading"}>
+      {current ? (
+        <img
+          key={current}
+          ref={imageRef}
+          src={current}
+          alt=""
+          data-pending={settled ? undefined : "true"}
+          onLoad={(event) => {
+            if (event.currentTarget.naturalWidth > 0) setLoadedSrc(current);
+            else markFailed(event.currentTarget.getAttribute("src"));
+          }}
+          onError={(event) => {
+            markFailed(event.currentTarget.getAttribute("src"));
+          }}
+        />
+      ) : null}
+      {settled && current ? null : letter}
     </span>
   );
 }
@@ -416,24 +470,41 @@ export function Modal({
     if (!open) return;
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const dialog = dialogRef.current;
-    const focusable = () =>
-      [...(dialog?.querySelectorAll<HTMLElement>("button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])") ?? [])].filter(
+    const focusable = () => {
+      const dialogNodes = [...(dialog?.querySelectorAll<HTMLElement>("button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])") ?? [])].filter(
         (node) => !node.hasAttribute("disabled"),
       );
+      return [...dialogNodes, ...identityPopoverFocusable()];
+    };
     focusable()[0]?.focus();
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !closeDisabledRef.current) onCloseRef.current();
+      if (event.key === "Escape" && !closeDisabledRef.current) {
+        if (memberIdentityPopoverBlocksDismiss()) return;
+        onCloseRef.current();
+      }
       if (event.key !== "Tab") return;
       const nodes = focusable();
       if (nodes.length === 0) return;
       const first = nodes[0];
       const last = nodes[nodes.length - 1];
-      if (event.shiftKey && document.activeElement === first) {
+      const active = document.activeElement;
+      if (event.shiftKey && active === first) {
         event.preventDefault();
         last?.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
+      } else if (!event.shiftKey && active === last) {
         event.preventDefault();
         first?.focus();
+      } else if (active instanceof HTMLElement && identityPopoverFocusable().includes(active)) {
+        const popoverNodes = identityPopoverFocusable();
+        const index = popoverNodes.indexOf(active);
+        if (!event.shiftKey && index === popoverNodes.length - 1) {
+          event.preventDefault();
+          first?.focus();
+        } else if (event.shiftKey && index === 0) {
+          event.preventDefault();
+          const dialogNodes = nodes.filter((node) => !popoverNodes.includes(node));
+          (dialogNodes.at(-1) ?? last)?.focus();
+        }
       }
     };
     const onPointerUp = (event: PointerEvent) => {

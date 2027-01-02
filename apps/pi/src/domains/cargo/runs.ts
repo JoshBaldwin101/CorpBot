@@ -37,7 +37,7 @@ import { withImmediate } from "../../db/tx.js";
 import { AppError } from "../../errors.js";
 import { newId, payloadHash } from "../../ids.js";
 import { readReceiptReplay, writeReceipt } from "../ledger.js";
-import { displayUser, type UniverseDomain } from "../universe.js";
+import { createMemberIdentityLookup, displayUser, type MemberIdentityLookup, type UniverseDomain } from "../universe.js";
 import { accessAllows, requireAccess } from "./access.js";
 import type { AttendanceDomain } from "./attendance.js";
 import {
@@ -330,14 +330,26 @@ export function createCargoRuns(
     return eligibleCalculator(sqlite, guildId, runId) !== null;
   }
 
-  function calculatorView(row: RunRow) {
+  function identityLookup(guildId: string): MemberIdentityLookup {
+    return createMemberIdentityLookup(sqlite, guildId);
+  }
+
+  function calculatorView(row: RunRow, includeActor: boolean, lookup?: MemberIdentityLookup) {
     const verification = currentCalculatorVerification(sqlite, row.guild_id, row.id);
+    const identity = includeActor && verification ? (lookup ?? identityLookup(row.guild_id)).get(verification.actorUserId) : null;
     return {
       calculatorStatus: calculatorEvidenceStatus(sqlite, row.guild_id, row.id),
       calculatorVerification: verification
         ? {
-            actorUserId: verification.actorUserId,
-            actorName: displayUser(sqlite, verification.actorUserId, { guildId: row.guild_id }),
+            ...(includeActor
+              ? {
+                  actorUserId: verification.actorUserId,
+                  actorName: identity?.name ?? null,
+                  actorUsername: identity?.username ?? null,
+                  actorAvatar: identity?.avatar ?? null,
+                  actorGuildAvatar: identity?.guildAvatar ?? null,
+                }
+              : {}),
             verifiedAt: verification.createdAt,
             evidenceId: verification.evidenceId,
           }
@@ -345,39 +357,53 @@ export function createCargoRuns(
     };
   }
 
-  function readingRows(guildId: string, runId: string) {
-    return (
-      sqlite
-        .prepare("SELECT field, value, source, actor_user_id, created_at, evidence_id FROM cargo_readings WHERE guild_id = ? AND run_id = ? ORDER BY created_at")
-        .all(guildId, runId) as {
-        field: string;
-        value: string | null;
-        source: string;
-        actor_user_id: string | null;
-        created_at: string;
-        evidence_id: string | null;
-      }[]
-    ).map((reading) => ({
-      field: reading.field,
-      value: reading.value,
-      source: reading.source,
-      actorUserId: reading.actor_user_id,
-      createdAt: reading.created_at,
-      evidenceId: reading.evidence_id,
-    }));
+  function readingRows(guildId: string, runId: string, lookup = identityLookup(guildId)) {
+    const rows = sqlite
+      .prepare("SELECT field, value, source, actor_user_id, created_at, evidence_id FROM cargo_readings WHERE guild_id = ? AND run_id = ? ORDER BY created_at")
+      .all(guildId, runId) as {
+      field: string;
+      value: string | null;
+      source: string;
+      actor_user_id: string | null;
+      created_at: string;
+      evidence_id: string | null;
+    }[];
+    lookup.preload(rows.map((reading) => reading.actor_user_id));
+    return rows.map((reading) => {
+      const identity = reading.actor_user_id ? lookup.get(reading.actor_user_id) : null;
+      return {
+        field: reading.field,
+        value: reading.value,
+        source: reading.source,
+        actorUserId: reading.actor_user_id,
+        actorName: identity?.name ?? null,
+        actorUsername: identity?.username ?? null,
+        actorAvatar: identity?.avatar ?? null,
+        actorGuildAvatar: identity?.guildAvatar ?? null,
+        createdAt: reading.created_at,
+        evidenceId: reading.evidence_id,
+      };
+    });
   }
 
-  function eventRows(guildId: string, runId: string) {
-    return (
-      sqlite
-        .prepare("SELECT actor_user_id, action, details_json, created_at FROM cargo_events WHERE guild_id = ? AND run_id = ? ORDER BY created_at")
-        .all(guildId, runId) as { actor_user_id: string | null; action: string; details_json: string; created_at: string }[]
-    ).map((event) => ({
-      actorUserId: event.actor_user_id,
-      action: event.action,
-      details: parseJson<Record<string, unknown>>(event.details_json, {}),
-      createdAt: event.created_at,
-    }));
+  function eventRows(guildId: string, runId: string, lookup = identityLookup(guildId)) {
+    const rows = sqlite
+      .prepare("SELECT actor_user_id, action, details_json, created_at FROM cargo_events WHERE guild_id = ? AND run_id = ? ORDER BY created_at")
+      .all(guildId, runId) as { actor_user_id: string | null; action: string; details_json: string; created_at: string }[];
+    lookup.preload(rows.map((event) => event.actor_user_id));
+    return rows.map((event) => {
+      const identity = event.actor_user_id ? lookup.get(event.actor_user_id) : null;
+      return {
+        actorUserId: event.actor_user_id,
+        actorName: identity?.name ?? null,
+        actorUsername: identity?.username ?? null,
+        actorAvatar: identity?.avatar ?? null,
+        actorGuildAvatar: identity?.guildAvatar ?? null,
+        action: event.action,
+        details: parseJson<Record<string, unknown>>(event.details_json, {}),
+        createdAt: event.created_at,
+      };
+    });
   }
 
   function requestMessages(guildId: string, runId: string) {
@@ -674,10 +700,13 @@ export function createCargoRuns(
     });
   }
 
-  function reviewerDecisionMeta(row: RunRow): {
+  function reviewerDecisionMeta(row: RunRow, lookup = identityLookup(row.guild_id)): {
     decisionReason: string | null;
     decisionActorUserId: string | null;
     decisionActorName: string | null;
+    decisionActorUsername: string | null;
+    decisionActorAvatar: string | null;
+    decisionActorGuildAvatar: string | null;
     decisionAt: string | null;
   } {
     const actions =
@@ -693,7 +722,15 @@ export function createCargoRuns(
                 ? ["reverse"]
                 : [];
     if (actions.length === 0) {
-      return { decisionReason: null, decisionActorUserId: null, decisionActorName: null, decisionAt: null };
+      return {
+        decisionReason: null,
+        decisionActorUserId: null,
+        decisionActorName: null,
+        decisionActorUsername: null,
+        decisionActorAvatar: null,
+        decisionActorGuildAvatar: null,
+        decisionAt: null,
+      };
     }
     const placeholders = actions.map(() => "?").join(", ");
     const event = sqlite
@@ -705,10 +742,14 @@ export function createCargoRuns(
       .get(row.guild_id, row.id, ...actions) as { actor_user_id: string | null; details_json: string; created_at: string } | undefined;
     const details = event ? parseJson<{ reason?: string }>(event.details_json, {}) : {};
     const actorUserId = event?.actor_user_id ?? null;
+    const identity = actorUserId ? lookup.get(actorUserId) : null;
     return {
       decisionReason: details.reason?.trim() || null,
       decisionActorUserId: actorUserId,
-      decisionActorName: actorUserId ? displayUser(sqlite, actorUserId, { guildId: row.guild_id }) : null,
+      decisionActorName: identity?.name ?? null,
+      decisionActorUsername: identity?.username ?? null,
+      decisionActorAvatar: identity?.avatar ?? null,
+      decisionActorGuildAvatar: identity?.guildAvatar ?? null,
       decisionAt: event?.created_at ?? row.closed_at,
     };
   }
@@ -760,19 +801,24 @@ export function createCargoRuns(
     return { issueCount: 0, issueLabel: null as string | null };
   }
 
-  function reviewerQueueView(row: RunRow) {
+  function reviewerQueueView(row: RunRow, lookup = identityLookup(row.guild_id)) {
     const request = openRequest(sqlite, row.guild_id, row.id);
     const requestStatus = request ? (request.status === "answered" ? "answered" : "open") : null;
     const findings = presentedFindings(row.guild_id, row.id);
     const overdue = isOverdue(row.started_at, now(), Boolean(row.submitted_at));
     const issue = queueIssue(row, findings, requestStatus, overdue);
     const voyageLines = lines(row.guild_id, row.id);
+    const owner = lookup.get(row.owner_user_id);
     return {
       id: row.id,
       number: row.number,
       state: row.state,
       outcome: row.outcome,
-      ownerName: displayUser(sqlite, row.owner_user_id, { guildId: row.guild_id }),
+      ownerName: owner.name,
+      ownerUserId: row.owner_user_id,
+      ownerUsername: owner.username,
+      ownerAvatar: owner.avatar,
+      ownerGuildAvatar: owner.guildAvatar,
       vesselName: snapshot(row).name,
       fromPort: row.from_port_name,
       toPort: row.to_port_name,
@@ -888,12 +934,13 @@ export function createCargoRuns(
       calculatorEvidenceId: eligibleCalculator(sqlite, row.guild_id, row.id)?.id ?? null,
       playerStatement: genuineCargoPlayerStatement(row.player_statement),
       decisionReason,
-      ...calculatorView(row),
+      ...calculatorView(row, false),
     };
   }
 
-  function reviewerView(row: RunRow) {
+  function reviewerView(row: RunRow, lookup = identityLookup(row.guild_id)) {
     const player = playerView(row);
+    const owner = lookup.get(row.owner_user_id);
     const evidence = sqlite
       .prepare("SELECT id, category, cargo_type, resized, removed, reviewer_only, created_at, reading_status, decoded_ok FROM cargo_evidence WHERE guild_id = ? AND run_id = ? AND removed = 0 ORDER BY created_at, id")
       .all(row.guild_id, row.id) as {
@@ -909,8 +956,12 @@ export function createCargoRuns(
     }[];
     return {
       ...player,
+      ...calculatorView(row, true, lookup),
       ownerUserId: row.owner_user_id,
-      ownerName: displayUser(sqlite, row.owner_user_id, { guildId: row.guild_id }),
+      ownerName: owner.name,
+      ownerUsername: owner.username,
+      ownerAvatar: owner.avatar,
+      ownerGuildAvatar: owner.guildAvatar,
       evidence: evidence.map((item) => ({
         id: item.id,
         category: item.category,
@@ -945,8 +996,8 @@ export function createCargoRuns(
         body: note.body,
         createdAt: note.created_at,
       })),
-      readings: readingRows(row.guild_id, row.id),
-      events: eventRows(row.guild_id, row.id),
+      readings: readingRows(row.guild_id, row.id, lookup),
+      events: eventRows(row.guild_id, row.id, lookup),
       requestMessages: requestMessages(row.guild_id, row.id),
       quoteHash: quoteHash(row),
       payout: row.payout,
@@ -955,12 +1006,12 @@ export function createCargoRuns(
       payoutTxId: row.payout_tx_id,
       queue: placement(row),
       limits: settings.ruleset(row.guild_id, row.ruleset_id).limits,
-      openRequest: reviewerOpenRequest(row),
-      ...reviewerDecisionMeta(row),
+      openRequest: reviewerOpenRequest(row, lookup),
+      ...reviewerDecisionMeta(row, lookup),
     };
   }
 
-  function reviewerOpenRequest(row: RunRow) {
+  function reviewerOpenRequest(row: RunRow, lookup = identityLookup(row.guild_id)) {
     const request = openRequest(sqlite, row.guild_id, row.id);
     if (!request) return null;
     const question =
@@ -972,23 +1023,32 @@ export function createCargoRuns(
         .prepare("SELECT id FROM cargo_evidence WHERE guild_id = ? AND run_id = ? AND evidence_request_id = ? AND removed = 0 ORDER BY created_at, id")
         .all(row.guild_id, row.id, request.id) as { id: string }[]
     ).map((item) => item.id);
+    const author = lookup.get(request.created_by);
     return {
       id: request.id,
       status: request.status === "answered" ? "answered" : "open",
       question,
       createdAt: request.created_at,
       createdBy: request.created_by,
-      createdByName: displayUser(sqlite, request.created_by, { guildId: row.guild_id }),
+      createdByName: author.name,
+      createdByUsername: author.username,
+      createdByAvatar: author.avatar,
+      createdByGuildAvatar: author.guildAvatar,
       photoIds,
     };
   }
 
-  function adminClosedView(row: RunRow) {
+  function adminClosedView(row: RunRow, lookup = identityLookup(row.guild_id)) {
     const player = playerView(row);
+    const owner = lookup.get(row.owner_user_id);
     return {
       ...player,
+      ...calculatorView(row, true, lookup),
       ownerUserId: row.owner_user_id,
-      ownerName: displayUser(sqlite, row.owner_user_id, { guildId: row.guild_id }),
+      ownerName: owner.name,
+      ownerUsername: owner.username,
+      ownerAvatar: owner.avatar,
+      ownerGuildAvatar: owner.guildAvatar,
       payout: row.payout,
       breakdown: breakdownView(row.breakdown_json),
       payoutTxId: row.payout_tx_id,
@@ -1004,8 +1064,8 @@ export function createCargoRuns(
         playerMessage: finding.player_message,
         reason: finding.reason,
       })),
-      readings: readingRows(row.guild_id, row.id),
-      events: eventRows(row.guild_id, row.id),
+      readings: readingRows(row.guild_id, row.id, lookup),
+      events: eventRows(row.guild_id, row.id, lookup),
       requestMessages: requestMessages(row.guild_id, row.id),
       queue: "none" as const,
     };
@@ -1098,11 +1158,11 @@ export function createCargoRuns(
     return rows;
   }
 
-  function historyView(row: RunRow, actor: Actor, reviewer: boolean) {
+  function historyView(row: RunRow, actor: Actor, reviewer: boolean, lookup = identityLookup(row.guild_id)) {
     if (row.owner_user_id === actor.userId && !reviewer) return playerView(row);
-    if (actor.capabilities !== "unavailable" && actor.capabilities !== "absent" && !reviewer) return adminClosedView(row);
-    if (row.owner_user_id === actor.userId) return reviewer ? reviewerQueueView(row) : playerView(row);
-    return reviewerQueueView(row);
+    if (actor.capabilities !== "unavailable" && actor.capabilities !== "absent" && !reviewer) return adminClosedView(row, lookup);
+    if (row.owner_user_id === actor.userId) return reviewer ? reviewerQueueView(row, lookup) : playerView(row);
+    return reviewerQueueView(row, lookup);
   }
 
   function counts(guildId: string, actor: Actor) {
@@ -1164,8 +1224,10 @@ export function createCargoRuns(
         const page = sqlite
           .prepare(`SELECT * FROM cargo_runs WHERE ${where} ORDER BY started_at DESC LIMIT ? OFFSET ?`)
           .all(...params, limit, offset) as RunRow[];
+        const lookup = identityLookup(guildId);
+        lookup.preload(page.map((row) => row.owner_user_id));
         return {
-          runs: page.map((row) => historyView(row, actor, reviewer)),
+          runs: page.map((row) => historyView(row, actor, reviewer, lookup)),
           total,
           paidTotal,
           counts: reviewer ? counts(guildId, actor) : { review: 0, flagged: 0, waiting: 0, live: 0, history: 0 },
@@ -1175,8 +1237,11 @@ export function createCargoRuns(
       const total = visible.length;
       const paidTotal = visible.filter((row) => row.state === "paid").reduce((sum, row) => sum + (row.payout ?? 0), 0);
       const limit = requestedLimit ?? visible.length;
+      const page = visible.slice(offset, offset + limit);
+      const lookup = identityLookup(guildId);
+      lookup.preload(page.map((row) => row.owner_user_id));
       return {
-        runs: visible.slice(offset, offset + limit).map((row) => historyView(row, actor, reviewer)),
+        runs: page.map((row) => historyView(row, actor, reviewer, lookup)),
         total,
         paidTotal,
         counts: reviewer ? counts(guildId, actor) : { review: 0, flagged: 0, waiting: 0, live: 0, history: 0 },
@@ -1185,8 +1250,11 @@ export function createCargoRuns(
     const visible = openQueueRows(guildId, actor).filter((row) => placement(row) === resolvedScope);
     const total = visible.length;
     const limit = requestedLimit ?? visible.length;
+    const page = visible.slice(offset, offset + limit);
+    const lookup = identityLookup(guildId);
+    lookup.preload(page.map((row) => row.owner_user_id));
     return {
-      runs: visible.slice(offset, offset + limit).map((row) => reviewerQueueView(row)),
+      runs: page.map((row) => reviewerQueueView(row, lookup)),
       total,
       counts: reviewer ? counts(guildId, actor) : { review: 0, flagged: 0, waiting: 0, live: 0, history: 0 },
     };
@@ -1780,15 +1848,19 @@ export function createCargoRuns(
       const resolvedScope = scope === "underway" ? "live" : scope;
       const reviewer = actor.capabilities !== "unavailable" && actor.capabilities !== "absent" && hasCargoReviewerAccess(actor.capabilities);
       if (resolvedScope === "history") {
-        return closedHistoryRows(guildId, options).map((row) => {
+        const rows = closedHistoryRows(guildId, options);
+        const lookup = identityLookup(guildId);
+        lookup.preload(rows.map((row) => row.owner_user_id));
+        return rows.map((row) => {
           if (row.owner_user_id === actor.userId) return playerView(row);
-          if (!reviewer) return adminClosedView(row);
-          return reviewerView(row);
+          if (!reviewer) return adminClosedView(row, lookup);
+          return reviewerView(row, lookup);
         });
       }
-      return openQueueRows(guildId, actor)
-        .filter((row) => placement(row) === resolvedScope)
-        .map((row) => reviewerView(row));
+      const rows = openQueueRows(guildId, actor).filter((row) => placement(row) === resolvedScope);
+      const lookup = identityLookup(guildId);
+      lookup.preload(rows.map((row) => row.owner_user_id));
+      return rows.map((row) => reviewerView(row, lookup));
     },
     listPage,
     attendanceReview(guildId: string, runId: string) {

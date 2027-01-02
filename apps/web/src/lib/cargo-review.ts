@@ -135,8 +135,7 @@ export function calculatorScanNote(run: CargoReviewerRun): string | null {
   if (status === "corrupt") return "The calculator screenshot could not be opened. A readable calculator is required for payment.";
   if (status === "scan_failed") return "Automatic reading failed. Inspect the screenshot and verify the readings, or request a new calculator screenshot.";
   if (status === "verified") {
-    const who = run.calculatorVerification?.actorName?.trim();
-    return who ? `Calculator readings verified by ${who}.` : "Calculator readings verified.";
+    return "Calculator readings verified.";
   }
   return null;
 }
@@ -203,6 +202,7 @@ export function paymentHeld(run: CargoReviewerRun): boolean {
   if (run.outcome && run.outcome !== "delivered") return true;
   if (run.openRequest) return true;
   if (run.findings.some(findingHoldsPayment)) return true;
+  if (run.state === "submitted" && calculatorUnreadable(run)) return true;
   if (calculatorNeedsManualVerification(run)) return true;
   if (run.queue === "flagged" || run.queue === "waiting") return true;
   return false;

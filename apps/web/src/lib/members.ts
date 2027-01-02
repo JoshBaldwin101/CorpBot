@@ -9,6 +9,7 @@ export type MemberHit = {
   nickname?: string | null;
   displayName?: string | null;
   avatar?: string | null;
+  guildAvatar?: string | null;
 };
 
 export type MemberSearchStatus = "idle" | "loading" | "ready" | "empty" | "error";

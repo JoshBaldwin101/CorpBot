@@ -13,6 +13,8 @@ const MOCKED_SPECS = [
   "**/cargo-reviewer-queue.spec.ts",
   "**/cargo-reviewer-ux.spec.ts",
   "**/member-search.spec.ts",
+  "**/member-identity.spec.ts",
+  "**/member-identity-qa.spec.ts",
   "**/modal-dismiss.spec.ts",
 ];
 
@@ -82,7 +84,7 @@ function selectedSuites(args = playwrightArgs()): { mocked: boolean; live: boole
   for (const filter of filters) {
     const normalized = filter.replaceAll("\\", "/");
     const liveFilter = /cargo-live|cargo-roles/.test(normalized);
-    const mockedFilter = /cargo-dashboard|cargo-reviewer|member-search|modal-dismiss/.test(normalized);
+    const mockedFilter = /cargo-dashboard|cargo-reviewer|member-search|member-identity|modal-dismiss/.test(normalized);
     if (liveFilter) live = true;
     else if (mockedFilter) mocked = true;
     else {

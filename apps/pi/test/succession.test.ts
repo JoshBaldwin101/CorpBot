@@ -317,6 +317,7 @@ describe("succession voting", () => {
     const former = gov.services.governance.view(GUILD_A, sold, USER_A);
     expect(former.restricted?.viewerShares).toBe(0);
     expect(former.restricted?.ballots).toBeNull();
+    expect(JSON.stringify(former.restricted)).not.toContain("voterUserId");
     expect(() => castVote(gov, sold, USER_A, USER_C, "stale-ui")).toThrow(/shareholders/);
     expect(ceo(gov.sqlite, sold)).toBe(USER_A);
     expect(leadership(gov, sold, USER_B)).toBe(0);

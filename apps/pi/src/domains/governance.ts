@@ -16,7 +16,7 @@ import { newId, nowIso, payloadHash } from "../ids.js";
 import type { GovernanceGate } from "../governance/gate.js";
 import { classifyAttestation, requireMember, type Attestation } from "../governance/attestation.js";
 import { postBalanced, readReceiptReplay, writeReceipt } from "./ledger.js";
-import { displayUser, walletId, type UniverseDomain } from "./universe.js";
+import { createMemberIdentityLookup, walletId, type UniverseDomain } from "./universe.js";
 import type { KindContext, KindHandler, NotificationPayload } from "../notifications/kinds.js";
 import { shareOfferOutcomePayload, shareOfferOutcomeTitle, type ShareOfferOutcome } from "../notifications/share-offer-outcome.js";
 import type { CreateNotification } from "../notifications/service.js";
@@ -83,8 +83,14 @@ export function createGovernance(
     return nowIso(clock());
   }
 
-  function labelUser(guildId: string, userId: string): string {
-    return displayUser(sqlite, userId, { guildId });
+  function identityUser(guildId: string, userId: string, lookup = createMemberIdentityLookup(sqlite, guildId)) {
+    const identity = lookup.get(userId);
+    return {
+      name: identity.name,
+      username: identity.username,
+      avatar: identity.avatar,
+      guildAvatar: identity.guildAvatar,
+    };
   }
 
   function assertGuild(guildId: string): void {
@@ -927,6 +933,13 @@ export function createGovernance(
         )
         .all(guildId, company.id) as { id: string; close_reason: string | null; winner_user_id: string | null }[];
       const mine = ballots.find((ballot) => ballot.voter_user_id === viewerUserId);
+      const lookup = createMemberIdentityLookup(sqlite, guildId);
+      lookup.preload([
+        ...totals.keys(),
+        ...(shareholder ? ballots.flatMap((ballot) => [ballot.voter_user_id, ballot.candidate_user_id]) : []),
+        offer?.recipient_user_id,
+        ...history.map((item) => item.winner_user_id),
+      ]);
       return {
         ...base,
         restricted: {
@@ -941,30 +954,49 @@ export function createGovernance(
           initiationThreshold: initiationThreshold(books.issued),
           viewerShares: shares,
           committed: mine?.weight ?? 0,
-          candidates: [...totals.entries()].map(([userId, weight]) => ({ userId, name: labelUser(guildId, userId), weight })),
+          candidates: [...totals.entries()].map(([userId, weight]) => ({ userId, ...identityUser(guildId, userId, lookup), weight })),
           ballots: shareholder
-            ? ballots.map((ballot) => ({
-                voterUserId: ballot.voter_user_id,
-                voterName: labelUser(guildId, ballot.voter_user_id),
-                candidateUserId: ballot.candidate_user_id,
-                candidateName: labelUser(guildId, ballot.candidate_user_id),
-                weight: ballot.weight,
-              }))
+            ? ballots.map((ballot) => {
+                const voter = identityUser(guildId, ballot.voter_user_id, lookup);
+                const candidate = identityUser(guildId, ballot.candidate_user_id, lookup);
+                return {
+                  voterUserId: ballot.voter_user_id,
+                  voterName: voter.name,
+                  voterUsername: voter.username,
+                  voterAvatar: voter.avatar,
+                  voterGuildAvatar: voter.guildAvatar,
+                  candidateUserId: ballot.candidate_user_id,
+                  candidateName: candidate.name,
+                  candidateUsername: candidate.username,
+                  candidateAvatar: candidate.avatar,
+                  candidateGuildAvatar: candidate.guildAvatar,
+                  weight: ballot.weight,
+                };
+              })
             : null,
           pendingOffer: offer
             ? {
                 id: offer.id,
                 recipientUserId: offer.recipient_user_id,
-                recipientName: labelUser(guildId, offer.recipient_user_id),
+                recipientName: identityUser(guildId, offer.recipient_user_id, lookup).name,
+                recipientUsername: identityUser(guildId, offer.recipient_user_id, lookup).username,
+                recipientAvatar: identityUser(guildId, offer.recipient_user_id, lookup).avatar,
+                recipientGuildAvatar: identityUser(guildId, offer.recipient_user_id, lookup).guildAvatar,
                 expiresAt: offer.expires_at,
               }
             : null,
-          history: history.map((item) => ({
-            roundId: item.id,
-            closeReason: item.close_reason,
-            winnerUserId: item.winner_user_id,
-            winnerName: item.winner_user_id ? labelUser(guildId, item.winner_user_id) : null,
-          })),
+          history: history.map((item) => {
+            const winner = item.winner_user_id ? identityUser(guildId, item.winner_user_id, lookup) : null;
+            return {
+              roundId: item.id,
+              closeReason: item.close_reason,
+              winnerUserId: item.winner_user_id,
+              winnerName: winner?.name ?? null,
+              winnerUsername: winner?.username ?? null,
+              winnerAvatar: winner?.avatar ?? null,
+              winnerGuildAvatar: winner?.guildAvatar ?? null,
+            };
+          }),
         },
       };
     });
@@ -987,19 +1019,31 @@ export function createGovernance(
       recipient_user_id: string;
       seller_user_id: string;
     }[];
+    const lookup = createMemberIdentityLookup(sqlite, guildId);
+    lookup.preload(rows.flatMap((row) => [row.recipient_user_id, row.seller_user_id]));
     return {
-      offers: rows.map((row) => ({
-        id: row.id,
-        shares: row.shares,
-        price: row.price,
-        status: row.status,
-        expiresAt: row.expires_at,
-        recipientUserId: row.recipient_user_id,
-        recipientName: labelUser(guildId, row.recipient_user_id),
-        sellerUserId: row.seller_user_id,
-        sellerName: labelUser(guildId, row.seller_user_id),
-        outbound: row.seller_user_id === userId,
-      })),
+      offers: rows.map((row) => {
+        const recipient = identityUser(guildId, row.recipient_user_id, lookup);
+        const seller = identityUser(guildId, row.seller_user_id, lookup);
+        return {
+          id: row.id,
+          shares: row.shares,
+          price: row.price,
+          status: row.status,
+          expiresAt: row.expires_at,
+          recipientUserId: row.recipient_user_id,
+          recipientName: recipient.name,
+          recipientUsername: recipient.username,
+          recipientAvatar: recipient.avatar,
+          recipientGuildAvatar: recipient.guildAvatar,
+          sellerUserId: row.seller_user_id,
+          sellerName: seller.name,
+          sellerUsername: seller.username,
+          sellerAvatar: seller.avatar,
+          sellerGuildAvatar: seller.guildAvatar,
+          outbound: row.seller_user_id === userId,
+        };
+      }),
     };
   }
 

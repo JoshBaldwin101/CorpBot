@@ -2,6 +2,8 @@ import * as AlertDialog from "@radix-ui/react-alert-dialog";
 import { Info } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router";
+import { MemberIdentity, memberIdentityFrom } from "../components/MemberIdentity.js";
+import { memberIdentityPopoverBlocksDismiss } from "../lib/member-identity-overlay.js";
 import { MemberPicker, useMemberPicker } from "../components/MemberPicker.js";
 import { ApiError, apiSend } from "../lib/api.js";
 import { displayPerson, staleGovernanceResponse, uncommittedShares, votePercent } from "../lib/governance.js";
@@ -26,10 +28,38 @@ export type GovernanceResponse = {
     initiationThreshold: number;
     viewerShares: number;
     committed: number;
-    candidates: { userId: string; name?: string; weight: number }[];
-    ballots: { voterUserId: string; voterName?: string; candidateUserId: string; candidateName?: string; weight: number }[] | null;
-    pendingOffer: { id: string; recipientUserId: string; recipientName?: string; expiresAt: string } | null;
-    history: { roundId: string; closeReason: string | null; winnerUserId: string | null; winnerName?: string | null }[];
+    candidates: { userId: string; name?: string; username?: string | null; avatar?: string | null; guildAvatar?: string | null; weight: number }[];
+    ballots: {
+      voterUserId: string;
+      voterName?: string;
+      voterUsername?: string | null;
+      voterAvatar?: string | null;
+      voterGuildAvatar?: string | null;
+      candidateUserId: string;
+      candidateName?: string;
+      candidateUsername?: string | null;
+      candidateAvatar?: string | null;
+      candidateGuildAvatar?: string | null;
+      weight: number;
+    }[] | null;
+    pendingOffer: {
+      id: string;
+      recipientUserId: string;
+      recipientName?: string;
+      recipientUsername?: string | null;
+      recipientAvatar?: string | null;
+      recipientGuildAvatar?: string | null;
+      expiresAt: string;
+    } | null;
+    history: {
+      roundId: string;
+      closeReason: string | null;
+      winnerUserId: string | null;
+      winnerName?: string | null;
+      winnerUsername?: string | null;
+      winnerAvatar?: string | null;
+      winnerGuildAvatar?: string | null;
+    }[];
   };
 };
 
@@ -41,8 +71,14 @@ export type ShareOffer = {
   expiresAt: string;
   recipientUserId: string;
   recipientName?: string;
+  recipientUsername?: string | null;
+  recipientAvatar?: string | null;
+  recipientGuildAvatar?: string | null;
   sellerUserId: string;
   sellerName?: string;
+  sellerUsername?: string | null;
+  sellerAvatar?: string | null;
+  sellerGuildAvatar?: string | null;
   outbound: boolean;
 };
 
@@ -130,7 +166,18 @@ export function GovernanceTab(props: {
           {restricted.deadlineAt ? <p>Voting deadline: {new Date(restricted.deadlineAt).toLocaleString()}.</p> : null}
           {restricted.phase === "offer" && restricted.pendingOffer ? (
             <p>
-              A CEO offer is pending for {displayPerson(restricted.pendingOffer.recipientName)} until{" "}
+              A CEO offer is pending for{" "}
+              <MemberIdentity
+                guildId={props.guildId}
+                person={memberIdentityFrom({
+                  userId: restricted.pendingOffer.recipientUserId,
+                  name: displayPerson(restricted.pendingOffer.recipientName),
+                  username: restricted.pendingOffer.recipientUsername,
+                  avatar: restricted.pendingOffer.recipientAvatar,
+                  guildAvatar: restricted.pendingOffer.recipientGuildAvatar,
+                })}
+              />{" "}
+              until{" "}
               {new Date(restricted.pendingOffer.expiresAt).toLocaleString()}. Voting is paused until it is resolved.
             </p>
           ) : null}
@@ -138,7 +185,17 @@ export function GovernanceTab(props: {
             ? restricted.candidates.map((item) => (
                 <div className="vote-row" key={item.userId}>
                   <span>
-                    {displayPerson(item.name)}: {shareCountLabel(item.weight)} ({votePercent(item.weight, restricted.outstanding)}%)
+                    <MemberIdentity
+                      guildId={props.guildId}
+                      person={memberIdentityFrom({
+                        userId: item.userId,
+                        name: displayPerson(item.name),
+                        username: item.username,
+                        avatar: item.avatar,
+                        guildAvatar: item.guildAvatar,
+                      })}
+                    />
+                    : {shareCountLabel(item.weight)} ({votePercent(item.weight, restricted.outstanding)}%)
                   </span>
                   <div className="vote-track">
                     <span className="vote-fill" style={{ width: `${votePercent(item.weight, restricted.outstanding)}%` }} />
@@ -153,7 +210,27 @@ export function GovernanceTab(props: {
               <ul className="gov-list">
                 {restricted.ballots.map((ballot) => (
                   <li key={ballot.voterUserId}>
-                    {displayPerson(ballot.voterName)} committed {shareCountLabel(ballot.weight)} to {displayPerson(ballot.candidateName)}
+                    <MemberIdentity
+                      guildId={props.guildId}
+                      person={memberIdentityFrom({
+                        userId: ballot.voterUserId,
+                        name: displayPerson(ballot.voterName),
+                        username: ballot.voterUsername,
+                        avatar: ballot.voterAvatar,
+                        guildAvatar: ballot.voterGuildAvatar,
+                      })}
+                    />{" "}
+                    committed {shareCountLabel(ballot.weight)} to{" "}
+                    <MemberIdentity
+                      guildId={props.guildId}
+                      person={memberIdentityFrom({
+                        userId: ballot.candidateUserId,
+                        name: displayPerson(ballot.candidateName),
+                        username: ballot.candidateUsername,
+                        avatar: ballot.candidateAvatar,
+                        guildAvatar: ballot.candidateGuildAvatar,
+                      })}
+                    />
                   </li>
                 ))}
               </ul>
@@ -166,7 +243,21 @@ export function GovernanceTab(props: {
                 {restricted.history.map((round) => (
                   <li key={round.roundId}>
                     {round.closeReason ?? "closed"}
-                    {round.winnerUserId ? ` · ${displayPerson(round.winnerName)}` : ""}
+                    {round.winnerUserId ? (
+                      <>
+                        {" · "}
+                        <MemberIdentity
+                          guildId={props.guildId}
+                          person={memberIdentityFrom({
+                            userId: round.winnerUserId,
+                            name: displayPerson(round.winnerName),
+                            username: round.winnerUsername,
+                            avatar: round.winnerAvatar,
+                            guildAvatar: round.winnerGuildAvatar,
+                          })}
+                        />
+                      </>
+                    ) : null}
                   </li>
                 ))}
               </ul>
@@ -189,6 +280,7 @@ export function GovernanceTab(props: {
               }}
             >
               <MemberPicker
+                guildId={props.guildId}
                 label="Candidate"
                 labelId="vote-candidate-label"
                 query={picker.query}
@@ -231,7 +323,21 @@ export function GovernanceTab(props: {
             {restricted.history.map((round) => (
               <li key={round.roundId}>
                 {round.closeReason ?? "closed"}
-                {round.winnerUserId ? ` · ${displayPerson(round.winnerName)}` : ""}
+                {round.winnerUserId ? (
+                  <>
+                    {" · "}
+                    <MemberIdentity
+                      guildId={props.guildId}
+                      person={memberIdentityFrom({
+                        userId: round.winnerUserId,
+                        name: displayPerson(round.winnerName),
+                        username: round.winnerUsername,
+                        avatar: round.winnerAvatar,
+                        guildAvatar: round.winnerGuildAvatar,
+                      })}
+                    />
+                  </>
+                ) : null}
               </li>
             ))}
           </ul>
@@ -386,7 +492,16 @@ export function ShareOffersPanel(props: {
               <li className="member-row" key={offer.id}>
                 <div className="member-main">
                   <div className="member-copy">
-                    <strong className="member-name">{displayPerson(offer.recipientName)}</strong>
+                    <MemberIdentity
+                      guildId={props.guildId}
+                      person={memberIdentityFrom({
+                        userId: offer.recipientUserId,
+                        name: displayPerson(offer.recipientName),
+                        username: offer.recipientUsername,
+                        avatar: offer.recipientAvatar,
+                        guildAvatar: offer.recipientGuildAvatar,
+                      })}
+                    />
                     <div className="member-sub">
                       <span>
                         {shareCountLabel(offer.shares)} · {offer.price === 0 ? "Gift" : props.money(offer.price)}
@@ -412,7 +527,16 @@ export function ShareOffersPanel(props: {
               <li className="member-row" key={offer.id}>
                 <div className="member-main">
                   <div className="member-copy">
-                    <strong className="member-name">{displayPerson(offer.sellerName)}</strong>
+                    <MemberIdentity
+                      guildId={props.guildId}
+                      person={memberIdentityFrom({
+                        userId: offer.sellerUserId,
+                        name: displayPerson(offer.sellerName),
+                        username: offer.sellerUsername,
+                        avatar: offer.sellerAvatar,
+                        guildAvatar: offer.sellerGuildAvatar,
+                      })}
+                    />
                     <div className="member-sub">
                       <span>
                         {shareCountLabel(offer.shares)} · {offer.price === 0 ? "Gift" : props.money(offer.price)}
@@ -451,6 +575,12 @@ export function ShareOffersPanel(props: {
                 if (!input) return;
                 event.preventDefault();
                 input.focus();
+              }}
+              onEscapeKeyDown={(event) => {
+                if (memberIdentityPopoverBlocksDismiss()) event.preventDefault();
+              }}
+              onFocusOutside={(event) => {
+                if ((event.target as HTMLElement | null)?.closest("[data-member-identity-popover]")) event.preventDefault();
               }}
             >
               {confirming && pendingOffer ? (
@@ -497,6 +627,7 @@ export function ShareOffersPanel(props: {
                     }}
                   >
                     <MemberPicker
+                      guildId={props.guildId}
                       label="Recipient"
                       labelId="offer-recipient-label"
                       query={picker.query}

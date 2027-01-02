@@ -29,6 +29,7 @@ import {
 } from "@corpbot/shared";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
+import { MemberIdentity, memberIdentityFrom } from "../components/MemberIdentity";
 import { SearchSelect } from "../components/cargo/SearchSelect";
 import { ReviewerQueueList } from "../components/cargo/ReviewerQueue";
 import { ReviewerVoyage } from "../components/cargo/ReviewerVoyage";
@@ -62,7 +63,7 @@ type RunList = {
 };
 const HISTORY_PAGE = 40;
 const QUEUE_REFRESH_MS = 8000;
-type Member = { id: string; name: string };
+type Member = { id: string; name: string; username?: string | null; avatar?: string | null; guildAvatar?: string | null };
 
 const CARGO_TYPES = [
   ["coal", "Coal"],
@@ -544,7 +545,24 @@ function RunRows({
                 {run.fromPort} → {run.toPort}
               </strong>
               <div className="muted">
-                {reviewer && "ownerName" in run ? `${run.ownerName} · ` : ""}
+                {reviewer && "ownerUserId" in run && run.ownerUserId ? (
+                  <>
+                    <MemberIdentity
+                      guildId={guildId}
+                      interactive={false}
+                      person={memberIdentityFrom({
+                        userId: run.ownerUserId,
+                        name: run.ownerName,
+                        username: run.ownerUsername,
+                        avatar: run.ownerAvatar,
+                        guildAvatar: run.ownerGuildAvatar,
+                      })}
+                    />
+                    {" · "}
+                  </>
+                ) : reviewer && "ownerName" in run ? (
+                  `${run.ownerName} · `
+                ) : null}
                 {run.vesselName} · {shortDate(run.startedAt)} · {cargoSummary(run)}
               </div>
             </div>
@@ -758,6 +776,7 @@ function StartDialog({ guildId, open, onClose }: { guildId: string; open: boolea
           </details>
         ) : null}
         <SearchSelect
+          guildId={guildId}
           label="Streaming the voyage"
           value={streamerUserId || me.data?.user.id || ""}
           options={[{ id: me.data?.user.id ?? "me", name: `Me · ${selfName}` }, ...(members.data?.members ?? []).filter((member) => member.id !== me.data?.user.id)]}
@@ -1466,6 +1485,7 @@ function PlayerMore({ guildId, run, onDone }: { guildId: string; run: CargoPlaye
     <details className="cargo-section">
       <summary>More</summary>
       <SearchSelect
+        guildId={guildId}
         label="Streamer"
         value={streamer}
         options={members.data?.members ?? []}
@@ -1578,7 +1598,7 @@ function ReplyBox({ guildId, run, onDone }: { guildId: string; run: CargoPlayerR
   );
 }
 
-function HistoryDetails({ run }: { run: CargoReviewerRun }) {
+function HistoryDetails({ guildId, run }: { guildId: string; run: CargoReviewerRun }) {
   const events = run.events ?? [];
   const readings = run.readings ?? [];
   if (events.length === 0 && readings.length === 0 && run.messages.length === 0) return null;
@@ -1593,7 +1613,21 @@ function HistoryDetails({ run }: { run: CargoReviewerRun }) {
             {typeof event.details.text === "string" ? ` · ${event.details.text}` : ""}
           </span>
           <span className="muted">
-            {event.actorUserId ?? "CorpBot"} · {shortDate(event.createdAt)}
+            {event.actorUserId ? (
+              <MemberIdentity
+                guildId={guildId}
+                person={memberIdentityFrom({
+                  userId: event.actorUserId,
+                  name: event.actorName ?? "Member",
+                  username: event.actorUsername,
+                  avatar: event.actorAvatar,
+                  guildAvatar: event.actorGuildAvatar,
+                })}
+              />
+            ) : (
+              "CorpBot"
+            )}{" "}
+            · {shortDate(event.createdAt)}
           </span>
         </div>
       ))}
@@ -1614,7 +1648,21 @@ function HistoryDetails({ run }: { run: CargoReviewerRun }) {
           </span>
           <span className="muted">
             {reading.source}
-            {reading.actorUserId ? ` · ${reading.actorUserId}` : ""}
+            {reading.actorUserId ? (
+              <>
+                {" · "}
+                <MemberIdentity
+                  guildId={guildId}
+                  person={memberIdentityFrom({
+                    userId: reading.actorUserId,
+                    name: reading.actorName ?? "Member",
+                    username: reading.actorUsername,
+                    avatar: reading.actorAvatar,
+                    guildAvatar: reading.actorGuildAvatar,
+                  })}
+                />
+              </>
+            ) : null}
           </span>
         </div>
         );
@@ -1653,7 +1701,7 @@ function AdminHistory({
           ))}
         </details>
       ) : null}
-      <HistoryDetails run={run} />
+      <HistoryDetails guildId={guildId} run={run} />
       {run.state === "paid" ? <ReversalBox guildId={guildId} run={run} money={money} onDone={onDone} /> : null}
     </div>
   );

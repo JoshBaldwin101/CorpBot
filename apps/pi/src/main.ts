@@ -48,13 +48,40 @@ const live: {
   cargoDailyTimer?: ReturnType<typeof setInterval>;
 } = { botReady: false, shuttingDown: false };
 const rest = new REST({ version: "10" }).setToken(config.discordBotToken);
-const memberDirectory = createRestMemberDirectory(rest);
+const restDirectory = createRestMemberDirectory(rest);
+const memberDirectory = rememberDirectory(restDirectory);
 const memberSearch = createMemberSearch({
   directory: memberDirectory,
   sqlite,
   memberNameStyle: (guildId) => services.universe.getSettings(guildId).memberName,
 });
 const lookupMember = lookupFromDirectory(memberDirectory);
+
+function rememberDirectory(directory: ReturnType<typeof createRestMemberDirectory>) {
+  const remember = (guildId: string, member: { userId: string; username: string; globalName: string | null; avatar: string | null; guildAvatar: string | null } | null) => {
+    if (!member) return;
+    try {
+      services.universe.rememberUsers([
+        { userId: member.userId, username: member.username, globalName: member.globalName, avatar: member.avatar },
+      ]);
+      services.universe.rememberGuildAvatars(guildId, [{ userId: member.userId, guildAvatar: member.guildAvatar }]);
+    } catch {
+      // Identity cache writes must not fail the lookup that already succeeded.
+    }
+  };
+  return {
+    async search(guildId: string, query: string, limit: number) {
+      const members = await directory.search(guildId, query, limit);
+      for (const member of members) remember(guildId, member);
+      return members;
+    },
+    async get(guildId: string, userId: string) {
+      const member = await directory.get(guildId, userId);
+      remember(guildId, member);
+      return member;
+    },
+  };
+}
 const app = buildServer({
   services,
   sqlite,
@@ -120,7 +147,13 @@ const app = buildServer({
   },
   listCargoMembers: async (guildId, query = "") => {
     const members = await memberSearch.search(guildId, query, CARGO_MEMBER_SEARCH_LIMIT);
-    return members.map((member) => ({ id: member.userId, name: member.displayName }));
+    return members.map((member) => ({
+      id: member.userId,
+      name: member.displayName,
+      username: member.username,
+      avatar: member.avatar,
+      guildAvatar: member.guildAvatar,
+    }));
   },
   readCargoReady: async (guildId, userId) => {
     if (!live.discord) return { voiceChannel: null, streaming: null };

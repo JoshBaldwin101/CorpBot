@@ -124,11 +124,13 @@ describe("share offers and succession", () => {
       basisProcessId: before.restricted?.basisProcessId ?? null,
       initiator: attest(app, USER_A, "initiator"),
     });
-    expect(app.services.governance.view(GUILD_A, company.companyId, USER_A).restricted?.candidates).toContainEqual({
-      userId: USER_A,
-      name: "ada",
-      weight: 0,
-    });
+    expect(app.services.governance.view(GUILD_A, company.companyId, USER_A).restricted?.candidates).toContainEqual(
+      expect.objectContaining({
+        userId: USER_A,
+        name: "ada",
+        weight: 0,
+      }),
+    );
     expect(
       app.services.governance.vote({
         guildId: GUILD_A,

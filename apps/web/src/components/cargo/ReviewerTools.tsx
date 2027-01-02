@@ -12,6 +12,7 @@ import {
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { ChevronDown } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { MemberIdentity, memberIdentityFrom } from "../MemberIdentity";
 import { ApiError, apiGet, apiSend, useGet } from "../../lib/api";
 import { cargoRequestId } from "../../lib/cargo-action";
 import { attendanceCompactSummary, attendanceFindingExcused, attendanceIntervalLabel, attendanceStatusLines, type AttendanceSummaryView } from "../../lib/cargo-attendance-view";
@@ -407,7 +408,21 @@ function RequestViewDialog({
       </p>
       <p>{run.openRequest?.question ?? "No open request."}</p>
       {run.openRequest?.createdAt ? <p className="muted">Requested {formatHistoryWhen(run.openRequest.createdAt)}</p> : null}
-      {run.openRequest?.createdByName ? <p className="muted">Reviewer · {run.openRequest.createdByName}</p> : null}
+      {run.openRequest?.createdBy ? (
+        <p className="muted cargo-review-request-author">
+          Reviewer ·{" "}
+          <MemberIdentity
+            guildId={guildId}
+            person={memberIdentityFrom({
+              userId: run.openRequest.createdBy,
+              name: run.openRequest.createdByName ?? "Reviewer",
+              username: run.openRequest.createdByUsername,
+              avatar: run.openRequest.createdByAvatar,
+              guildAvatar: run.openRequest.createdByGuildAvatar,
+            })}
+          />
+        </p>
+      ) : null}
       <p>{run.openRequest?.status === "answered" ? "Evidence received" : `Waiting for ${run.ownerName}`}</p>
       {(run.requestMessages ?? []).map((message) => (
         <div className="cargo-kv" key={`${message.createdAt}-${message.body}`}>
@@ -1003,7 +1018,16 @@ function ReverseDialog({
           </div>
           <div className="cargo-kv">
             <span>Recipient</span>
-            <span>{run.ownerName}</span>
+            <MemberIdentity
+              guildId={guildId}
+              person={memberIdentityFrom({
+                userId: run.ownerUserId,
+                name: run.ownerName,
+                username: run.ownerUsername,
+                avatar: run.ownerAvatar,
+                guildAvatar: run.ownerGuildAvatar,
+              })}
+            />
           </div>
           <div className="cargo-kv">
             <span>Current balance</span>
