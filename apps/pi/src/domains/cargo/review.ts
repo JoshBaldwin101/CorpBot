@@ -6,6 +6,7 @@ import { AppError } from "../../errors.js";
 import { newId, payloadHash } from "../../ids.js";
 import { accountBalance, postBalanced } from "../ledger.js";
 import { walletId, type UniverseDomain } from "../universe.js";
+import { renderCargoAnnouncement } from "../../cargo/announcement.js";
 import { enqueueCargoPost } from "../../cargo/outbox.js";
 import { cargoForumContent } from "../../cargo/voyage-marker.js";
 import { requireAccess } from "./access.js";
@@ -606,6 +607,7 @@ export function createCargoReview(
           dedupeKey: `cargo-reversed:${runId}`,
         });
         runs.event(guildId, runId, actor.userId, "reverse", "player", { text: "Payment reversed", reason });
+        enqueueAnnouncementEdit(guildId, runId);
         return runs.ack(guildId, "reverse", runs.load(guildId, runId), actor.userId, requestId, { amount, transactionId: posted.transactionId }, { expectedVersion, shownBalance, reason });
       });
     },
@@ -669,6 +671,28 @@ export function createCargoReview(
       enqueueForumOutcome(guildId, runId, row.number, state);
       return runs.ack(guildId, action, closed, actor.userId, requestId, {}, { expectedVersion, reason });
     });
+  }
+
+  function enqueueAnnouncementEdit(guildId: string, runId: string): void {
+    const channelId = sqlite.prepare("SELECT announcement_channel_id FROM cargo_settings WHERE guild_id = ?").get(guildId) as
+      | { announcement_channel_id: string | null }
+      | undefined;
+    if (!channelId?.announcement_channel_id) return;
+    const row = runs.load(guildId, runId);
+    const rendered = renderCargoAnnouncement(sqlite, guildId, runId);
+    enqueueCargoPost(
+      sqlite,
+      guildId,
+      runId,
+      "announce_edit",
+      {
+        channelId: channelId.announcement_channel_id,
+        content: rendered?.fingerprint ?? `#${row.number} ${row.from_port_name} to ${row.to_port_name}`,
+        runId,
+        editVersion: row.edit_version,
+      },
+      `announce_edit:${runId}:${row.edit_version}`,
+    );
   }
 
   function enqueueForumOutcome(guildId: string, runId: string, number: number, state: string): void {

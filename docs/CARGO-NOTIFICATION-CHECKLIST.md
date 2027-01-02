@@ -14,7 +14,7 @@ Read this checklist before starting any cargo notification, announcement, forum,
 2. Read this file in full.
 3. Read `docs/CARGO-REMEDIATION-CHECKLIST.md` for historical remediation status. Do not rewrite its completed rows.
 4. Read `CORPBOT_NOTIFICATIONS_SPEC.md` and `AGENTS.md`.
-5. Implement only the next pending batch unless the user explicitly expands scope.
+5. Implement only the next pending batch unless the user explicitly expands scope. The cargo affiliation and treasury-contribution workstream sits between Batches 3 and 4 and needs its own planning pass before implementation.
 6. Distinguish existing behavior from planned behavior. Do not ship UI, disclosures, or privacy claims for a later batch.
 7. After the batch, update this file: batch status, defects closed or remaining, validation commands and results, and any new ambiguity.
 8. Do not mark live Discord QA verified from mocks, unit tests, or a local fake adapter.
@@ -26,8 +26,9 @@ Read this checklist before starting any cargo notification, announcement, forum,
 | Item | Status | Notes |
 | --- | --- | --- |
 | Batch 1 policy and documentation | done | Policy recorded. No runtime change. Public privacy page unchanged. |
-| Batch 2 delivery reliability | done | Runtime recovery, idempotency, overdue atomicity, and admin retry are in place. Pause and resume replies carry a durable event marker. Live Discord remains unverified. |
-| Batch 3 announcement lifecycle | pending | |
+| Batch 2 delivery reliability | done | Runtime recovery, idempotency, overdue atomicity, and admin retry are in place. Live Discord remains unverified. |
+| Batch 3 announcement lifecycle | done | One announcement embed is edited through the voyage lifecycle. Pause and resume no longer post channel replies. Live Discord remains unverified. The embed presentation was refined after the first Batch 3 pass. |
+| Cargo affiliation and treasury contributions | pending | Separate workstream scheduled between Batches 3 and 4. Planning pass required before implementation. |
 | Batch 4 forum threads, embeds and receipts | pending | |
 | Batch 5 reviewer Dashboard notifications | pending | |
 | Batch 6 player notifications and attendance warnings | pending | |
@@ -36,7 +37,7 @@ Read this checklist before starting any cargo notification, announcement, forum,
 | F18 privacy wording | pending | Josh still needs to approve. Existing F18 text and later photograph-publication draft both wait. |
 | Live Discord QA | unverified | Unauthorized. Mocks are not proof. |
 
-Batch 1 changed documentation only. Batch 2 changed runtime delivery behavior. Nothing in these batches was committed, pushed, merged, deployed, or registered.
+Batch 1 changed documentation only. Batches 2 and 3 changed runtime delivery behavior. Nothing in these batches was committed, pushed, merged, deployed, or registered.
 
 ## Product intent
 
@@ -59,12 +60,21 @@ This is what the code does now. Later batches replace only the parts named in pl
 
 ### Announcements
 
-- Start creates one announcement when `announcementChannelId` is set: `#N From to To · vessel · playerName · underway`, with a Manage run button.
-- Pause and resume edit that message and also post a channel reply.
-- Finish edits the message to `finished` and posts no reply.
-- Submit, loss, cancel, payment, denial, and reversal do not update the announcement.
-- Immediate never-left cancel updates neither announcement nor forum.
-- After Batch 2, a missing announcement is recovered by finding the Manage run button or posting one replacement that restores Manage run.
+- Start creates one announcement embed when `announcementChannelId` is set. Author is the player's cached Discord avatar and server display name. Title is `Departure → Destination` using full port names. Description is `Vessel · Propulsion`, then the current status. Footer is `Voyage #N`.
+- After Batch 3, that same message is edited through pause, resume, finish, submission, loss report, cancel request, immediate cancel, payment, denial, loss recorded, cancellation close, and reversal.
+- Pause and resume edit the original announcement and do not post a channel reply.
+- Status wording is `Underway`, `Paused`, `Finished`, `Awaiting review`, `Loss reported`, `Cancellation requested`, `Paid`, `Payment denied`, `Loss recorded`, `Cancelled`, or `Payment reversed`.
+- Embed color uses CorpBot signature accents: green `#a8f07a` for Underway and Paid; grey `#a6acaf` for Paused, Finished, Awaiting review, and Cancellation requested; red-orange `#ff8665` for Loss reported, Payment denied, Loss recorded, Cancelled, and Payment reversed.
+- The button is Manage run while the voyage is active, paused, or finished, and View run after submission or close. Recovery matches the `cg:open:{runId}` button id, not the visible label.
+- Public announcement copy omits payment amounts, denial or reversal reasons, reviewer information, private evidence, Dashboard URLs, event keys, and voyage ids.
+- Avatar uses cached guild avatar, then global avatar, then Discord's default avatar.
+- Immediate never-left cancel closes the announcement to Cancelled and still creates no forum thread.
+- Delivery renders the live voyage at send time. A delayed or retried job cannot restore an older status.
+- Previously published plain-text announcements stay associated by stored id and are edited into the embed on the next lifecycle update.
+- Missing announcements recover by the voyage button id or by posting one replacement with the current embed.
+- Historical voyages keep their stored `announcement_message_id`.
+- Announcement channels require Embed Links in addition to View Channel, Send Messages, and Read Message History.
+- The description can later add an affiliated company name beneath the vessel line. That affiliation work is not implemented yet.
 
 ### Forum
 
@@ -80,7 +90,7 @@ This is what the code does now. Later batches replace only the parts named in pl
 - After Batch 2, archived unlocked threads are unarchived before reply. Locked archived threads fail and retry.
 - After Batch 2, forum posts include the stable marker `CorpBot cargo · {runId}`. Recovery searches that marker, then the run id, before creating a second thread.
 - After Batch 2, a deleted stored thread is recovered by that marker or recreated once if no matching bot thread remains.
-- Historical voyages keep their stored `announcement_message_id` and `forum_thread_id`.
+- Historical voyages keep their stored `forum_thread_id`.
 - Public posts currently omit photos, player avatar, and embeds.
 - Dashboard voyage pages do not offer Open Discord thread.
 
@@ -201,17 +211,17 @@ Each cell distinguishes existing behavior from planned behavior.
 
 ### Voyage started
 
-- Existing: public announcement if configured. No Dash, DM, forum, or mention. Player sees live Dashboard and Discord panel.
+- Existing: public announcement if configured. After Batch 3, that message stays current. No Dash, DM, forum, or mention. Player sees live Dashboard and Discord panel.
 - Planned: same announcement conversation. No player DM. No forum thread. No reviewer alert.
 
 ### Voyage paused and resumed
 
-- Existing: announcement edit plus channel reply. No Dash, DM, forum, or mention.
-- Planned: edit the original announcement only. No extra channel reply. No player DM.
+- Existing: after Batch 3, announcement edit only. No channel reply. No Dash, DM, forum, or mention.
+- Planned: same. No player DM.
 
 ### Voyage finished
 
-- Existing: announcement edit to finished. No forum thread yet.
+- Existing: after Batch 3, announcement edit to finished. No forum thread yet.
 - Planned: announcement stays current as finished. Still no forum thread until a reviewable submission.
 
 ### Missing voice or stream attendance
@@ -231,17 +241,17 @@ Each cell distinguishes existing behavior from planned behavior.
 
 ### Delivery submitted
 
-- Existing: forum post if configured, titled from the truncated body, text says submitted. No player or reviewer notice. Announcement unchanged.
+- Existing: forum post if configured, titled from the truncated body, text says submitted. After Batch 3, the announcement edits to submitted. No player or reviewer notice.
 - Planned: create or recover one forum thread with approved title and embed. Edit the announcement. Reviewer Dashboard alerts. No player DM. Photographs only in Batch 7 with acknowledgement.
 
 ### Loss reported
 
-- Existing: same forum enqueue as submit, still says submitted. No reviewer notice. Photos not required.
+- Existing: same forum enqueue as submit, still says submitted. After Batch 3, the announcement edits to loss reported. No reviewer notice. Photos not required.
 - Planned: forum text and embed say loss reported. Reviewer Dashboard alerts. Loss remains possible without photograph acknowledgement. No player DM at report time.
 
 ### Cancellation requested
 
-- Existing: never-left cancel closes immediately with no Discord update. After-departure cancel request enqueues a forum post that says submitted. No reviewer notice.
+- Existing: after Batch 3, never-left cancel closes the announcement to cancelled and creates no forum thread. After-departure cancel request enqueues a forum post that still says submitted, and the announcement edits to cancel requested. No reviewer notice.
 - Planned: immediate cancel closes the announcement and creates no forum thread. After-departure cancel request creates or recovers the forum thread, says cancel requested, edits the announcement, and alerts reviewers. Cancel remains possible without photograph acknowledgement.
 
 ### Evidence requested and subsequently provided
@@ -251,22 +261,22 @@ Each cell distinguishes existing behavior from planned behavior.
 
 ### Payment approved
 
-- Existing: owner Dash + DM without amount. Forum reply `Cargo run #N paid.` Announcement unchanged.
+- Existing: owner Dash + DM without amount. Forum reply `Cargo run #N paid.` After Batch 3, the announcement edits to paid and omits the amount.
 - Planned: player receipt includes the amount. Public thread receipt includes the amount. Edit starter outcome and announcement.
 
 ### Payment denied
 
-- Existing: owner Dash + DM with player-facing reason. Forum reply `denied` without reason.
+- Existing: owner Dash + DM with player-facing reason. Forum reply `denied` without reason. After Batch 3, the announcement edits to denied and omits the reason.
 - Planned: keep the player-facing reason on the private notice. Public thread says denied and omits the detailed reason. Edit starter and announcement.
 
 ### Payment reversed
 
-- Existing: owner Dash + DM with amount taken back and reason. No forum or announcement update.
+- Existing: owner Dash + DM with amount taken back and reason. After Batch 3, the announcement edits to reversed and omits the amount and reason. Forum is still unchanged.
 - Planned: keep the player notice. Public thread says reversed and the amount taken back, without the detailed reason. Edit starter and announcement.
 
 ### Loss recorded and cancellation resolved
 
-- Existing: owner Dash + DM with reason. Forum reply `loss recorded` or `cancelled`. Immediate never-left cancel sends no player notice.
+- Existing: owner Dash + DM with reason. Forum reply `loss recorded` or `cancelled`. After Batch 3, the announcement edits to the same factual outcome. Immediate never-left cancel sends no player notice.
 - Planned: keep player notices. Public thread shows the outcome only. Edit starter and announcement. Immediate cancel still needs no reviewer.
 
 ## Reviewer recipient resolution
@@ -372,7 +382,7 @@ Do not ship until Batch 7 and F18 approval.
 
 ## Outstanding defects
 
-These remain in runtime code after Batch 1.
+These remain in runtime code after Batch 3 unless marked closed.
 
 | ID | Defect | Planned batch |
 | --- | --- | --- |
@@ -389,10 +399,10 @@ These remain in runtime code after Batch 1.
 | N11 | Crash after Discord create and before id persist can duplicate posts. | closed in Batch 2 by marker search and event keys |
 | N12 | Failed outbox jobs are invisible to Administrators. | closed in Batch 2 |
 | N13 | Archived threads are not unarchived before edit or reply. | reply unarchive closed in Batch 2; starter edit remains Batch 4 |
-| N14 | Reverse updates neither forum nor announcement. | 3 and 4 |
-| N15 | Submit, loss, cancel, and decisions do not update the announcement. | 3 |
-| N16 | Immediate never-left cancel leaves the announcement open. | 3 |
-| N17 | Pause and resume post extra channel replies. | 3 |
+| N14 | Reverse updates neither forum nor announcement. | announcement closed in Batch 3; forum remains Batch 4 |
+| N15 | Submit, loss, cancel, and decisions do not update the announcement. | closed in Batch 3 |
+| N16 | Immediate never-left cancel leaves the announcement open. | closed in Batch 3 |
+| N17 | Pause and resume post extra channel replies. | closed in Batch 3 |
 | N18 | Reviewers receive no Dashboard alert for reviewable events. | 5 |
 | N19 | Payment notices omit the amount. | 6 |
 | N20 | No prolonged confirmed-absence warning. | 6 |
@@ -407,7 +417,7 @@ These remain in runtime code after Batch 1.
 - `PUBLIC_WEB_ORIGIN` is used for authorized Dashboard links. It is not the public forum reconciliation key.
 - `cargo:access` defaults to off and holds ordinary cargo posts and cargo DMs.
 - Photograph deletion jobs, once Batch 7 exists, must not be held by access off.
-- Bot permissions: View Channel, Send Messages, Read Message History. Send Messages in Threads for replies. Attach Files only after Batch 7. Manage Threads if a locked thread must be unarchived.
+- Bot permissions: View Channel, Send Messages, Read Message History. Embed Links for announcement embeds. Send Messages in Threads for replies. Attach Files only after Batch 7. Manage Threads if a locked thread must be unarchived.
 - Forum create needs `SEND_MESSAGES`. `CREATE_PUBLIC_THREADS` is ignored.
 - Applied tags max 5. Require a tag only when the forum has `REQUIRE_TAG`.
 - Guild Members intent and member list access are needed to rebuild the reviewer roster. Per-submission guild scans are not allowed.
@@ -455,12 +465,20 @@ Acceptance: optional unused tags do not block create; `REQUIRE_TAG` with no tag 
 
 ### Batch 3 — Announcement lifecycle
 
-Status: pending.
+Status: done.
 
 - Edit one announcement through every approved state, including immediate cancel, pay, deny, and reverse.
 - Remove pause and resume channel replies.
 
 Acceptance: one stored announcement message covers the lifecycle. Immediate cancel closes it. Missing message recovers once.
+
+After the Batch 3 embed refinement, the announcement is a compact embed with player identity, route, vessel, propulsion, status color, voyage footer, and Manage run or View run.
+
+### Workstream — Cargo affiliation and treasury contributions
+
+Status: pending planning. Scheduled between Batches 3 and 4.
+
+A later product requirement adds cargo run affiliation and configurable company treasury contributions. A future announcement may include the affiliated company name beneath the vessel information. Implementation and detailed policy decisions wait for a dedicated planning pass. Do not start that work as part of Batch 3 or Batch 4.
 
 ### Batch 4 — Forum threads, embeds and receipts
 
@@ -523,8 +541,29 @@ Run only after explicit approval and after the batches under test are deployed. 
 Announcement after start:
 
 ```text
-#12 Oconomowoc to Milwaukee · Kestrel · Bea · underway
+[Avatar] Bea
+Oconomowoc → Milwaukee
+Kestrel · Steam
+
+Underway
+
+Voyage #12
 [Manage run]
+```
+
+The same announcement is edited in place. After submission or close, the button becomes View run.
+
+```text
+Paused                 grey     [Manage run]
+Finished               grey     [Manage run]
+Awaiting review        grey     [View run]
+Cancellation requested grey     [View run]
+Paid                   green    [View run]
+Loss reported          red      [View run]
+Payment denied         red      [View run]
+Loss recorded          red      [View run]
+Cancelled              red      [View run]
+Payment reversed       red      [View run]
 ```
 
 Forum title:
@@ -584,7 +623,7 @@ Required automated coverage by later batch:
 - Domain-path forum lifecycle, not hand-enqueued jobs.
 - Title, embed fields, internal footer id, no public Dashboard button.
 - Dashboard Open Discord thread.
-- Announcement single-message lifecycle.
+- Announcement single-message lifecycle, embed fields, status colors, Manage run or View run, and recovery independent of the button label.
 - Reviewer roster updates, no per-submit guild scan, former-reviewer denial, no wallet creation.
 - Player payment amount.
 - Absence grace, combined warning, silent rearm.
@@ -634,6 +673,8 @@ Unverified and unauthorized until explicitly approved. Run only after authorized
 | 2027-01-02 | 2 | `pnpm --filter @corpbot/pi exec vitest run test/cargo-batch2-delivery.test.ts` then full `pnpm typecheck`, `pnpm lint`, `pnpm test`, `pnpm build`, `pnpm --filter @corpbot/web test:e2e` | Passed. Shared 66, web 223, Pi 572, Playwright 76. Live Discord not exercised. |
 | 2027-01-02 | 2 review | Post-implementation review of Batches 1 and 2. Focused `cargo-batch2-delivery`, `delivery`, `cargo-outbox`, `cargo-discord`, `cargo-batch3-discord`, `cargo-rollback`. Then `pnpm typecheck`, `pnpm lint`, `pnpm test`, `pnpm build`, `pnpm --filter @corpbot/web test:e2e`. | Passed after review fixes. Shared 66, web 223, Pi 586, Playwright 76. One unrelated `governance.test.ts` attestation-expiry flake passed on re-run. Live Discord not exercised. |
 | 2027-01-02 | 2 close | Targeted checks: pause → resume → pause reply recovery, including crash before `discord_id` persist; migration 0026 against master `d67dbb49c38931c54bdb7ed211a6c1c436c4935f`. Focused `cargo-batch2-delivery` and `cargo-rollback`. Then `pnpm --filter @corpbot/pi typecheck` and `pnpm --filter @corpbot/pi exec vitest run`. | Passed. Pi typecheck clean. Pi 589. Live Discord not exercised. |
+| 2027-01-02 | 3 | Focused `announcement`, `cargo-batch3-announcement`, `cargo-batch2-delivery`, `cargo-discord`, `cargo-outbox`. Then `pnpm --filter @corpbot/pi typecheck` and `pnpm --filter @corpbot/pi exec vitest run`. Then `pnpm typecheck`, `pnpm lint`, `pnpm test`, `pnpm build`, `pnpm --filter @corpbot/web test:e2e`. | Passed. Shared 66, web 223, Pi 597, Playwright 76. Live Discord not exercised. |
+| 2027-01-02 | 3 embed | Focused `announcement`, `cargo-batch3-announcement`, `cargo-batch2-delivery`, `cargo-discord`, `cargo-batch3-discord`, `cargo-batch5-integration`. Then `pnpm --filter @corpbot/pi typecheck`, `pnpm lint`, and `pnpm --filter @corpbot/pi exec vitest run`. | Passed. Pi typecheck and lint clean. Pi 601. Live Discord not exercised. |
 
 ## Batch 2 implementation notes
 
@@ -670,7 +711,7 @@ Closed in the review:
 
 - Live Discord announcement, forum, permission, archive, and recovery checks remain unauthorized.
 - Forum titles, embeds, starter edits, and accurate loss/cancel wording remain Batch 4.
-- Pause and resume still post extra announcement replies until Batch 3.
+- Pause and resume extra announcement replies were removed in Batch 3.
 - Locked archived threads cannot be unarchived without Manage Threads; those jobs retry and can fail.
 - Settings validation is skipped in tests that do not provide Discord inspection.
 - Recovery search walks announcement history, archived forum pages, and reply history. A very large channel can make a recovery sweep slow on the Pi. Live Discord pagination and archived starter reads remain unverified.
@@ -683,11 +724,36 @@ Closed in the review:
 - Recovery search throws on timeout, Discord 5xx, or inconclusive pagination. The outbox then retries and does not create a replacement. A duplicate remains possible only when Discord already accepted the post, the id was not stored, and a later search completes and reports that the post is absent. The sender then treats that miss as confirmed absence and posts again. That miss can happen if the original announcement has no readable Manage run button, a historical forum starter has no voyage id or Batch 2 marker, or a reply's stored content does not match the search text.
 - F18 and the public privacy page are unchanged.
 
+## Batch 3 implementation notes
+
+- One stored announcement is edited through start, pause, resume, finish, submit, loss report, cancel request, immediate cancel, pay, deny, loss recorded, cancellation close, and reverse.
+- Pause and resume no longer enqueue `announce_reply`. A leftover pending reply job is marked sent without posting.
+- Announcement copy is a compact embed: player avatar and display name, full route, vessel and propulsion, current status, and `Voyage #N`. Amounts, denial reasons, Dashboard URLs, event keys, and voyage ids stay out of the announcement.
+- The button is Manage run while the player can still manage the voyage, then View run. Recovery matches `cg:open:{runId}` and does not depend on the visible label.
+- Delivery renders the live voyage at send time and re-reads after Discord accepts the edit. A delayed start, retry, or older edit cannot restore an earlier status.
+- Missing announcements still recover by the voyage button or one replacement. The replacement uses the current embed. Historical plain-text announcements are edited into the embed.
+- Announcement delivery requires Embed Links. Missing permission fails the job and leaves the voyage saved.
+- Historical `announcement_message_id` values stay in place until that message is confirmed missing.
+- Discord delivery failure still leaves the voyage and payment committed.
+- Forum titles, embeds, receipts, reviewer alerts, player amount notices, and photographs remain later batches.
+- Live Discord announcement checks remain unverified.
+
+## Remaining limitations after Batch 3
+
+- Live Discord announcement, forum, permission, archive, and recovery checks remain unauthorized.
+- Forum titles, embeds, starter edits, accurate loss/cancel wording, and reverse forum updates remain Batch 4.
+- Public announcements omit payment amounts. Forum receipts and player notices add amounts in Batches 4 and 6.
+- Locked archived threads cannot be unarchived without Manage Threads; those jobs retry and can fail.
+- Recovery search throws on timeout, Discord 5xx, or inconclusive pagination. The outbox then retries and does not create a replacement.
+- A recovered announcement still depends on a readable `cg:open` button. A historical announcement that lost that button may not be found. The visible Manage run or View run label is ignored.
+- Affiliated company names are not shown on announcements until the affiliation workstream is planned and implemented.
+- F18 and the public privacy page are unchanged.
+
 ## Remaining ambiguities
 
 - Batch 5 must choose the exact non-wallet path that satisfies the `notifications` foreign key. The approved constraint is that reviewer alerts must not create wallets or economic participation. `ensurePersonUnlocked` is forbidden for that path.
 - The public-photograph policy version identifier and the exact material-change rule are not yet numbered. Batch 7 must define the first version and what counts as a material publication-policy change.
-- Company display depends on adding company to the voyage snapshot. Current snapshots omit company.
+- Company display depends on adding company to the voyage snapshot. Current snapshots omit company. Cargo affiliation and treasury contributions are a separate workstream between Batches 3 and 4 and still need a planning pass.
 - M1–M7 in the remediation checklist were never enumerated there. This file's numbered live QA script is the replacement script and remains unauthorized.
 - Finding internal notes still live in the main database. That historical remediation limitation is unchanged.
 

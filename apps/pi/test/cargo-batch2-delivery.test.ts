@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { writeAccess } from "../src/domains/cargo/access.js";
 import { cargoForumSettingsBlocker, cargoAnnouncementBlocker, type CargoChannelInspection } from "../src/cargo/channel-inspect.js";
-import { createCargoDiscordSender, cargoForumBlocker, type CargoDiscordAdapter } from "../src/cargo/discord-posts.js";
+import { cargoDiscordPreview, createCargoDiscordSender, cargoForumBlocker, type CargoDiscordAdapter, type CargoDiscordMessage } from "../src/cargo/discord-posts.js";
 import { createCargoOutbox, enqueueCargoPost } from "../src/cargo/outbox.js";
-import { cargoEventContent, cargoVoyageMarker } from "../src/cargo/voyage-marker.js";
+import { cargoVoyageMarker } from "../src/cargo/voyage-marker.js";
 import { withImmediate } from "../src/db/tx.js";
 import { GUILD_A, GUILD_B, USER_A, USER_B, primeWork, tempApp } from "./helpers.js";
 import { ADMIN, createCargoHarness } from "./cargo-harness.js";
@@ -74,18 +74,19 @@ function memoryAdapter(options: { requireTag?: boolean; canPost?: boolean } = {}
   let threadCount = 0;
   let replyCount = 0;
   const adapter: CargoDiscordAdapter = {
-    async sendAnnouncement(_channel, content, runId) {
+    async sendAnnouncement(_channel, message: CargoDiscordMessage, runId) {
       announceCount += 1;
       const id = `msg-${announceCount}`;
+      const content = cargoDiscordPreview(message);
       announcements.set(id, { content, runId });
       calls.push(`announce:${id}:${content}:${runId ?? ""}`);
       return id;
     },
-    async editMessage(_channel, messageId, content) {
+    async editMessage(_channel, messageId, message: CargoDiscordMessage) {
       const current = announcements.get(messageId);
       if (!current) return false;
-      current.content = content;
-      calls.push(`edit:${messageId}:${content}`);
+      current.content = cargoDiscordPreview(message);
+      calls.push(`edit:${messageId}:${current.content}`);
       return true;
     },
     async reply(channel, messageId, content) {
@@ -154,11 +155,40 @@ describe("cargo batch 2 delivery reliability", () => {
       canReadHistory: true,
       canSendInThreads: true,
       canManageThreads: false,
+      canEmbed: true,
     };
     expect(cargoForumSettingsBlocker(forum, GUILD_A, [])).toBeNull();
     expect(cargoForumSettingsBlocker({ ...forum, requiresTag: true }, GUILD_A, [])).toMatch(/requires a tag/);
     expect(cargoForumSettingsBlocker({ ...forum, canPost: false }, GUILD_A, [])).toMatch(/Send Messages/);
     expect(cargoAnnouncementBlocker({ ...forum, type: 0, tags: [], requiresTag: false }, GUILD_A)).toBeNull();
+    expect(cargoAnnouncementBlocker({ ...forum, type: 0, tags: [], requiresTag: false, canEmbed: false }, GUILD_A)).toMatch(/Embed Links/);
+  });
+
+  it("rejects an announcement channel without Embed Links", async () => {
+    const harness = await createCargoHarness({
+      inspectCargoChannel: async (_guild, channelId) => ({
+        id: channelId,
+        guildId: GUILD_A,
+        name: "cargo-announcement",
+        type: 0,
+        tags: [],
+        requiresTag: false,
+        canView: true,
+        canPost: true,
+        canReadHistory: true,
+        canSendInThreads: true,
+        canManageThreads: true,
+        canEmbed: false,
+      }),
+    });
+    harnesses.push(harness);
+    const settings = await harness.call("admin", "GET", `/v1/guilds/${GUILD_A}/cargo/settings`);
+    const blocked = await harness.call("admin", "PATCH", `/v1/guilds/${GUILD_A}/cargo/settings`, {
+      expectedRevision: settings.body.revision,
+      announcementChannelId: "400000000000000001",
+    });
+    expect(blocked.status).toBe(422);
+    expect(JSON.stringify(blocked.body)).toMatch(/Embed Links/);
   });
 
   it("starts, submits and denies through domain operations and reuses one forum thread", async () => {
@@ -452,6 +482,7 @@ describe("cargo batch 2 delivery reliability", () => {
         canReadHistory: true,
         canSendInThreads: true,
         canManageThreads: true,
+        canEmbed: true,
       }),
     });
     harnesses.push(required);
@@ -481,6 +512,7 @@ describe("cargo batch 2 delivery reliability", () => {
         canReadHistory: true,
         canSendInThreads: true,
         canManageThreads: true,
+        canEmbed: true,
       }),
     });
     harnesses.push(switched);
@@ -538,7 +570,8 @@ describe("cargo batch 2 delivery reliability", () => {
     app.sqlite.prepare("UPDATE cargo_runs SET announcement_message_id = NULL WHERE id = ?").run(started.run.id);
     app.services.cargo.runs.pause(GUILD_A, started.run.id, owner, "pause-edit-recover", app.services.cargo.runs.load(GUILD_A, started.run.id).edit_version);
     await outbox.sweep();
-    expect(memory.announcements.get(stored.announcement_message_id)?.content).toMatch(/paused/);
+    expect(memory.announcements.get(stored.announcement_message_id)?.content).toMatch(/Paused/);
+    expect(memory.announcements.get(stored.announcement_message_id)?.runId).toBe(started.run.id);
     expect((app.sqlite.prepare("SELECT announcement_message_id FROM cargo_runs WHERE id = ?").get(started.run.id) as { announcement_message_id: string }).announcement_message_id).toBe(
       stored.announcement_message_id,
     );
@@ -568,16 +601,18 @@ describe("cargo batch 2 delivery reliability", () => {
     expect(job.last_error).toMatch(/Discord timeout/);
   });
 
-  it("does not mark an announcement reply sent when Discord rejects the reply", async () => {
+  it("does not mark an announcement edit sent when Discord rejects the edit", async () => {
     const { app, from, to } = setup();
-    const started = startVoyage(app, from.id, to.id, "reply-reject");
+    const started = startVoyage(app, from.id, to.id, "edit-reject");
     const memory = memoryAdapter();
     const outbox = createCargoOutbox(app.sqlite, createCargoDiscordSender(app.sqlite, app.services.cargo.settings, memory.adapter));
     await outbox.sweep();
-    memory.adapter.reply = async () => null;
-    app.services.cargo.runs.pause(GUILD_A, started.run.id, owner, "pause-reply-reject", app.services.cargo.runs.load(GUILD_A, started.run.id).edit_version);
+    memory.adapter.editMessage = async () => false;
+    memory.adapter.sendAnnouncement = async () => null;
+    memory.adapter.findAnnouncement = async () => null;
+    app.services.cargo.runs.pause(GUILD_A, started.run.id, owner, "pause-edit-reject", app.services.cargo.runs.load(GUILD_A, started.run.id).edit_version);
     await outbox.sweep();
-    const job = app.sqlite.prepare("SELECT status, last_error FROM cargo_outbox WHERE kind = 'announce_reply' AND run_id = ?").get(started.run.id) as {
+    const job = app.sqlite.prepare("SELECT status, last_error FROM cargo_outbox WHERE kind = 'announce_edit' AND run_id = ?").get(started.run.id) as {
       status: string;
       last_error: string;
     };
@@ -623,7 +658,7 @@ describe("cargo batch 2 delivery reliability", () => {
     expect(sends).toBe(2);
   });
 
-  it("posts a second pause reply after pause, resume, and pause", async () => {
+  it("edits the same announcement after pause, resume, and pause without channel replies", async () => {
     const { app, from, to } = setup();
     const started = startVoyage(app, from.id, to.id, "pause-repeat");
     const memory = memoryAdapter();
@@ -635,44 +670,10 @@ describe("cargo batch 2 delivery reliability", () => {
     await outbox.sweep();
     app.services.cargo.runs.pause(GUILD_A, started.run.id, owner, "pause-repeat-2", app.services.cargo.runs.load(GUILD_A, started.run.id).edit_version);
     await outbox.sweep();
-    const pauseReplies = [...memory.replies.values()].filter((reply) => reply.content.includes("paused."));
-    expect(pauseReplies).toHaveLength(2);
-    expect((app.sqlite.prepare("SELECT COUNT(*) AS n FROM cargo_outbox WHERE kind = 'announce_reply' AND run_id = ? AND status = 'sent'").get(started.run.id) as { n: number }).n).toBe(3);
-  });
-
-  it("does not suppress a later pause reply after a crash before the first pause reply id is stored", async () => {
-    const { app, from, to } = setup();
-    const started = startVoyage(app, from.id, to.id, "pause-crash-repeat");
-    const memory = memoryAdapter();
-    const outbox = createCargoOutbox(app.sqlite, createCargoDiscordSender(app.sqlite, app.services.cargo.settings, memory.adapter));
-    await outbox.sweep();
-    const announcementId = (app.sqlite.prepare("SELECT announcement_message_id FROM cargo_runs WHERE id = ?").get(started.run.id) as { announcement_message_id: string })
-      .announcement_message_id;
-    app.services.cargo.runs.pause(GUILD_A, started.run.id, owner, "pause-crash-1", app.services.cargo.runs.load(GUILD_A, started.run.id).edit_version);
-    const firstPause = app.sqlite
-      .prepare("SELECT id, payload_json, event_key FROM cargo_outbox WHERE kind = 'announce_reply' AND run_id = ? AND status = 'pending'")
-      .get(started.run.id) as { id: string; payload_json: string; event_key: string };
-    const firstPayload = JSON.parse(firstPause.payload_json) as { content: string };
-    await memory.adapter.reply("400000000000000001", announcementId, cargoEventContent(firstPayload.content, firstPause.event_key));
-    app.sqlite
-      .prepare("UPDATE cargo_outbox SET lease_until = ? WHERE id = ?")
-      .run(new Date(Date.now() + 60_000).toISOString(), firstPause.id);
-    app.services.cargo.runs.resume(GUILD_A, started.run.id, owner, "resume-crash-1", app.services.cargo.runs.load(GUILD_A, started.run.id).edit_version);
-    app.services.cargo.runs.pause(GUILD_A, started.run.id, owner, "pause-crash-2", app.services.cargo.runs.load(GUILD_A, started.run.id).edit_version);
-    await outbox.sweep();
-    const secondPause = app.sqlite
-      .prepare("SELECT status, discord_id FROM cargo_outbox WHERE kind = 'announce_reply' AND run_id = ? AND event_key != ? ORDER BY created_at DESC")
-      .get(started.run.id, firstPause.event_key) as { status: string; discord_id: string | null };
-    expect(secondPause.status).toBe("sent");
-    expect(secondPause.discord_id).toBeTruthy();
-    const pauseReplies = [...memory.replies.values()].filter((reply) => reply.content.includes("paused."));
-    expect(pauseReplies).toHaveLength(2);
-    expect((app.sqlite.prepare("SELECT status FROM cargo_outbox WHERE id = ?").get(firstPause.id) as { status: string }).status).toBe("pending");
-    app.sqlite.prepare("UPDATE cargo_outbox SET lease_until = NULL WHERE id = ?").run(firstPause.id);
-    await outbox.sweep();
-    const recovered = app.sqlite.prepare("SELECT status, discord_id FROM cargo_outbox WHERE id = ?").get(firstPause.id) as { status: string; discord_id: string };
-    expect(recovered.status).toBe("sent");
-    expect(recovered.discord_id).not.toBe(secondPause.discord_id);
-    expect([...memory.replies.values()].filter((reply) => reply.content.includes("paused."))).toHaveLength(2);
+    expect(memory.replies.size).toBe(0);
+    expect((app.sqlite.prepare("SELECT COUNT(*) AS n FROM cargo_outbox WHERE kind = 'announce_reply' AND run_id = ?").get(started.run.id) as { n: number }).n).toBe(0);
+    const stored = app.sqlite.prepare("SELECT announcement_message_id FROM cargo_runs WHERE id = ?").get(started.run.id) as { announcement_message_id: string };
+    expect(memory.announcements.get(stored.announcement_message_id)?.content).toMatch(/Paused/);
+    expect(memory.calls.filter((item) => item.startsWith("announce:")).length).toBe(1);
   });
 });

@@ -8,7 +8,7 @@ import sharp from "sharp";
 import { requiredPhotoCategories, type CargoType } from "@corpbot/shared";
 import { replyToCargoComponent, replyToCargoSlash } from "../src/bot/cargo.js";
 import { cargoHash } from "../src/domains/cargo/hash.js";
-import { createCargoDiscordSender, type CargoDiscordAdapter } from "../src/cargo/discord-posts.js";
+import { cargoDiscordPreview, createCargoDiscordSender, type CargoDiscordAdapter } from "../src/cargo/discord-posts.js";
 import { createCargoOutbox } from "../src/cargo/outbox.js";
 import { createCommandSync } from "../src/cargo/command-sync.js";
 import { checkCargo } from "../src/cargo/check.js";
@@ -154,12 +154,12 @@ export async function createCargoAppHarness(options: { openai?: boolean; reading
   ]);
 
   const adapter: CargoDiscordAdapter = {
-    async sendAnnouncement(_channelId, content) {
-      discordPosts.push({ guildId: GUILD_A, kind: "announce", content });
+    async sendAnnouncement(_channelId, message) {
+      discordPosts.push({ guildId: GUILD_A, kind: "announce", content: cargoDiscordPreview(message) });
       return `msg-${discordPosts.length}`;
     },
-    async editMessage(_channelId, messageId, content) {
-      discordPosts.push({ guildId: GUILD_A, kind: "announce_edit", content });
+    async editMessage(_channelId, messageId, message) {
+      discordPosts.push({ guildId: GUILD_A, kind: "announce_edit", content: cargoDiscordPreview(message) });
       return Boolean(messageId);
     },
     async reply(_channelId, _messageId, content) {

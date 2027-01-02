@@ -1,14 +1,34 @@
-import { ChannelType, type Client, type ForumChannel, type GuildTextBasedChannel, type Message, type ThreadChannel } from "discord.js";
+import { ChannelType, type APIEmbed, type Client, type ForumChannel, type GuildTextBasedChannel, type Message, type ThreadChannel } from "discord.js";
 import type { SqliteDatabase } from "../db/connection.js";
 import type { CargoSettingsDomain } from "../domains/cargo/settings.js";
+import { renderCargoAnnouncement, type CargoAnnouncementButton } from "./announcement.js";
 import { cargoForumSettingsBlocker, inspectCargoChannel } from "./channel-inspect.js";
-import { cargoEventContent, cargoVoyageMarker } from "./voyage-marker.js";
+import { cargoVoyageMarker } from "./voyage-marker.js";
 
 export type CargoForumCreateResult = { threadId: string; starterMessageId: string };
 
+export type CargoDiscordPost = {
+  content: string;
+  embeds?: APIEmbed[];
+  buttonLabel?: CargoAnnouncementButton | null;
+};
+
+export type CargoDiscordMessage = string | CargoDiscordPost;
+
+export function cargoDiscordPost(message: CargoDiscordMessage): CargoDiscordPost {
+  return typeof message === "string" ? { content: message } : message;
+}
+
+export function cargoDiscordPreview(message: CargoDiscordMessage): string {
+  const post = cargoDiscordPost(message);
+  const embed = post.embeds?.[0];
+  if (!embed) return post.content;
+  return [embed.author?.name, embed.title, embed.description, embed.footer?.text, post.buttonLabel ?? ""].filter(Boolean).join("\n");
+}
+
 export type CargoDiscordAdapter = {
-  sendAnnouncement(channelId: string, content: string, runId: string | null): Promise<string | null>;
-  editMessage(channelId: string, messageId: string, content: string): Promise<boolean>;
+  sendAnnouncement(channelId: string, message: CargoDiscordMessage, runId: string | null): Promise<string | null>;
+  editMessage(channelId: string, messageId: string, message: CargoDiscordMessage, runId?: string | null): Promise<boolean>;
   reply(channelId: string, messageId: string, content: string): Promise<string | null>;
   createForumThread(channelId: string, name: string, content: string, tagIds: string[]): Promise<string | CargoForumCreateResult | null>;
   replyThread(threadId: string, content: string): Promise<string | null>;
@@ -46,11 +66,36 @@ async function prepareThread(thread: { archived: boolean | null; locked: boolean
   return true;
 }
 
+function voyageButtonComponents(runId: string, label: string) {
+  return [{ type: 1, components: [{ type: 2, style: 2, custom_id: `cg:open:${runId}`, label }] }];
+}
+
+function announcementButtonId(message: Message): string | null {
+  for (const row of message.components) {
+    if (!("components" in row)) continue;
+    for (const component of row.components) {
+      if ("customId" in component && typeof component.customId === "string" && component.customId.startsWith("cg:open:")) {
+        return component.customId;
+      }
+    }
+  }
+  return null;
+}
+
 function announcementMatches(message: Message, botId: string | undefined, runId: string): boolean {
-  return (
-    message.author.id === botId &&
-    message.components.some((row) => "components" in row && row.components.some((component) => "customId" in component && component.customId === `cg:open:${runId}`))
-  );
+  if (message.author.id !== botId) return false;
+  if (announcementButtonId(message) === `cg:open:${runId}`) return true;
+  return false;
+}
+
+function announcementBody(message: CargoDiscordMessage, runId: string | null) {
+  const post = cargoDiscordPost(message);
+  return {
+    content: post.content,
+    embeds: post.embeds ?? [],
+    allowedMentions: { parse: [] as const },
+    components: runId ? voyageButtonComponents(runId, post.buttonLabel ?? "Manage run") : [],
+  };
 }
 
 function starterMatches(starter: Message, botId: string | undefined, runId: string): boolean {
@@ -87,7 +132,7 @@ async function findUnclaimedPost(
 
 export function createDiscordCargoAdapter(client: Client): CargoDiscordAdapter {
   return {
-    async sendAnnouncement(channelId, content, runId) {
+    async sendAnnouncement(channelId, message, runId) {
       const channel = await client.channels.fetch(channelId).catch((error: unknown) => {
         if (isMissingDiscord(error)) return null;
         throw error;
@@ -95,27 +140,35 @@ export function createDiscordCargoAdapter(client: Client): CargoDiscordAdapter {
       if (!channel || !channel.isTextBased() || channel.isDMBased()) return null;
       const inspection = channel.guildId ? await inspectCargoChannel(client, channel.guildId, channelId) : null;
       if (!inspection || !inspection.canView || !inspection.canPost || !inspection.canReadHistory) return null;
-      const sent = await channel.send({
-        content,
-        allowedMentions: { parse: [] },
-        components: runId
-          ? [{ type: 1, components: [{ type: 2, style: 2, custom_id: `cg:open:${runId}`, label: "Manage run" }] }]
-          : [],
-      });
+      const post = cargoDiscordPost(message);
+      if (post.embeds?.length && !inspection.canEmbed) return null;
+      const sent = await channel.send(announcementBody(message, runId));
       return sent.id;
     },
-    async editMessage(channelId, messageId, content) {
+    async editMessage(channelId, messageId, message, runId) {
       const channel = await client.channels.fetch(channelId).catch((error: unknown) => {
         if (isMissingDiscord(error)) return null;
         throw error;
       });
       if (!channel || !channel.isTextBased() || channel.isDMBased()) return false;
-      const message = await channel.messages.fetch(messageId).catch((error: unknown) => {
+      const post = cargoDiscordPost(message);
+      if (post.embeds?.length) {
+        const inspection = channel.guildId ? await inspectCargoChannel(client, channel.guildId, channelId) : null;
+        if (!inspection || !inspection.canView || !inspection.canPost || !inspection.canReadHistory || !inspection.canEmbed) {
+          throw new Error("CorpBot needs View Channel, Send Messages, Embed Links, and Read Message History in that announcement channel.");
+        }
+      }
+      const stored = await channel.messages.fetch(messageId).catch((error: unknown) => {
         if (isMissingDiscord(error)) return null;
         throw error;
       });
-      if (!message) return false;
-      await message.edit({ content, allowedMentions: { parse: [] } });
+      if (!stored) return false;
+      await stored.edit({
+        content: post.content,
+        embeds: post.embeds ?? [],
+        allowedMentions: { parse: [] },
+        ...(runId ? { components: voyageButtonComponents(runId, post.buttonLabel ?? "Manage run") } : {}),
+      });
       return true;
     },
     async reply(channelId, messageId, content) {
@@ -277,43 +330,74 @@ function claimedDiscordIds(sqlite: SqliteDatabase, guildId: string): Set<string>
   return new Set(rows.map((row) => row.discord_id));
 }
 
-function originalAnnouncementContent(sqlite: SqliteDatabase, guildId: string, runId: string, fallback: string): string {
-  const row = sqlite
-    .prepare("SELECT payload_json FROM cargo_outbox WHERE guild_id = ? AND run_id = ? AND kind = 'announce' ORDER BY created_at LIMIT 1")
-    .get(guildId, runId) as { payload_json: string } | undefined;
-  if (!row) return fallback;
-  try {
-    const payload = JSON.parse(row.payload_json) as { content?: unknown };
-    return typeof payload.content === "string" && payload.content ? payload.content : fallback;
-  } catch {
-    return fallback;
-  }
-}
-
 export function createCargoDiscordSender(
   sqlite: SqliteDatabase,
   settings: CargoSettingsDomain,
   adapter: CargoDiscordAdapter | null,
 ) {
-  async function recoverAnnouncement(guildId: string, channelId: string, runId: string, content: string): Promise<string | null> {
+  function liveAnnouncement(
+    guildId: string,
+    runId: string | null,
+    fallback: string,
+  ): { post: CargoDiscordMessage; fingerprint: string; editVersion: number } {
+    if (!runId) return { post: fallback, fingerprint: fallback, editVersion: 0 };
+    const rendered = renderCargoAnnouncement(sqlite, guildId, runId);
+    if (!rendered) return { post: fallback, fingerprint: fallback, editVersion: 0 };
+    return {
+      post: { content: rendered.content, embeds: [rendered.embed], buttonLabel: rendered.buttonLabel },
+      fingerprint: rendered.fingerprint,
+      editVersion: rendered.editVersion,
+    };
+  }
+
+  async function recoverAnnouncement(guildId: string, channelId: string, runId: string, post: CargoDiscordMessage): Promise<string | null> {
     if (!adapter) return null;
     const found = adapter.findAnnouncement ? await adapter.findAnnouncement(channelId, runId) : null;
     if (found) {
       storeAnnouncement(sqlite, guildId, runId, found);
       return found;
     }
-    const created = await adapter.sendAnnouncement(channelId, content, runId);
+    const created = await adapter.sendAnnouncement(channelId, post, runId);
     if (created) storeAnnouncement(sqlite, guildId, runId, created);
     return created;
   }
 
-  async function recoverChannelReply(guildId: string, channelId: string, messageId: string, content: string): Promise<string | null> {
+  async function syncAnnouncement(guildId: string, channelId: string, runId: string | null, fallback: string): Promise<string | null> {
     if (!adapter) return null;
-    if (adapter.findChannelPost) {
-      const found = await adapter.findChannelPost(channelId, content, claimedDiscordIds(sqlite, guildId));
-      if (found) return found;
+    let lastId: string | null = null;
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      const snap = liveAnnouncement(guildId, runId, fallback);
+      const run = runId
+        ? (sqlite
+            .prepare("SELECT announcement_message_id, forum_thread_id, forum_starter_message_id, number FROM cargo_runs WHERE guild_id = ? AND id = ?")
+            .get(guildId, runId) as RunDelivery | undefined)
+        : undefined;
+      let messageId = run?.announcement_message_id ?? null;
+      if (messageId && adapter.messageExists && !(await adapter.messageExists(channelId, messageId))) messageId = null;
+      if (!messageId && runId) {
+        messageId = await recoverAnnouncement(guildId, channelId, runId, snap.post);
+      }
+      if (!messageId) {
+        const created = await adapter.sendAnnouncement(channelId, snap.post, runId);
+        if (created && runId) storeAnnouncement(sqlite, guildId, runId, created);
+        messageId = created;
+      } else {
+        const edited = await adapter.editMessage(channelId, messageId, snap.post, runId);
+        if (!edited) {
+          if (runId) sqlite.prepare("UPDATE cargo_runs SET announcement_message_id = NULL WHERE guild_id = ? AND id = ?").run(guildId, runId);
+          messageId = runId ? await recoverAnnouncement(guildId, channelId, runId, snap.post) : null;
+          if (messageId) {
+            const recoveredEdit = await adapter.editMessage(channelId, messageId, snap.post, runId);
+            if (!recoveredEdit) return null;
+          }
+        }
+      }
+      if (!messageId) return null;
+      lastId = messageId;
+      const after = liveAnnouncement(guildId, runId, fallback);
+      if (after.fingerprint === snap.fingerprint && after.editVersion === snap.editVersion) return lastId;
     }
-    return adapter.reply(channelId, messageId, content);
+    throw new Error("Cargo announcement changed during delivery.");
   }
 
   async function recoverThreadReply(guildId: string, threadId: string, content: string): Promise<string | null> {
@@ -329,7 +413,6 @@ export function createCargoDiscordSender(
     if (!adapter) return null;
     const channelId = typeof payload.channelId === "string" ? payload.channelId : null;
     const content = typeof payload.content === "string" ? payload.content : "";
-    const eventKey = typeof payload.eventKey === "string" ? payload.eventKey : "";
     const runId = typeof payload.runId === "string" ? payload.runId : null;
     if (!channelId) return null;
     const run = runId
@@ -338,40 +421,12 @@ export function createCargoDiscordSender(
           .get(guildId, runId) as RunDelivery | undefined)
       : undefined;
 
-    if (kind === "announce") {
-      if (run?.announcement_message_id) {
-        const exists = adapter.messageExists ? await adapter.messageExists(channelId, run.announcement_message_id) : true;
-        if (exists) return run.announcement_message_id;
-      }
-      if (runId) {
-        const recovered = await recoverAnnouncement(guildId, channelId, runId, content);
-        if (recovered) storeAnnouncement(sqlite, guildId, runId, recovered);
-        return recovered;
-      }
-      return adapter.sendAnnouncement(channelId, content, runId);
-    }
-
-    if (kind === "announce_edit") {
-      if (run?.announcement_message_id) {
-        const edited = await adapter.editMessage(channelId, run.announcement_message_id, content);
-        if (edited) return run.announcement_message_id;
-      }
-      if (!runId) return null;
-      const recovered = await recoverAnnouncement(guildId, channelId, runId, content);
-      if (!recovered) return null;
-      storeAnnouncement(sqlite, guildId, runId, recovered);
-      return (await adapter.editMessage(channelId, recovered, content)) ? recovered : null;
+    if (kind === "announce" || kind === "announce_edit") {
+      return syncAnnouncement(guildId, channelId, runId, content);
     }
 
     if (kind === "announce_reply") {
-      let messageId = run?.announcement_message_id ?? null;
-      if (messageId && adapter.messageExists && !(await adapter.messageExists(channelId, messageId))) messageId = null;
-      if (!messageId && runId) {
-        messageId = await recoverAnnouncement(guildId, channelId, runId, originalAnnouncementContent(sqlite, guildId, runId, content));
-        if (messageId) storeAnnouncement(sqlite, guildId, runId, messageId);
-      }
-      if (!messageId) return null;
-      return recoverChannelReply(guildId, channelId, messageId, eventKey ? cargoEventContent(content, eventKey) : content);
+      return "skipped-announce-reply";
     }
 
     if (kind === "forum") {

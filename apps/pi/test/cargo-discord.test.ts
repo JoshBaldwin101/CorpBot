@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { writeAccess } from "../src/domains/cargo/access.js";
 import { cargoCommandWanted, createCommandSync } from "../src/cargo/command-sync.js";
-import { createCargoDiscordSender, type CargoDiscordAdapter } from "../src/cargo/discord-posts.js";
+import { cargoDiscordPreview, createCargoDiscordSender, type CargoDiscordAdapter } from "../src/cargo/discord-posts.js";
 import { createCargoOutbox, enqueueCargoPost } from "../src/cargo/outbox.js";
 import { replyToCargoComponent, replyToCargoSlash } from "../src/bot/cargo.js";
 import { withImmediate } from "../src/db/tx.js";
@@ -46,12 +46,12 @@ describe("cargo discord", () => {
     });
     const calls: string[] = [];
     const adapter: CargoDiscordAdapter = {
-      async sendAnnouncement(_channel, content) {
-        calls.push(`announce:${content}`);
+      async sendAnnouncement(_channel, message) {
+        calls.push(`announce:${cargoDiscordPreview(message)}`);
         return "msg-1";
       },
-      async editMessage(_channel, messageId, content) {
-        calls.push(`edit:${messageId}:${content}`);
+      async editMessage(_channel, messageId, message) {
+        calls.push(`edit:${messageId}:${cargoDiscordPreview(message)}`);
         return true;
       },
       async reply(_channel, messageId, content) {
@@ -87,7 +87,7 @@ describe("cargo discord", () => {
     await outbox.sweep();
     expect(calls.some((item) => item.startsWith("announce:"))).toBe(true);
     expect(calls.some((item) => item.startsWith("edit:msg-1:"))).toBe(true);
-    expect(calls.some((item) => item.startsWith("reply:msg-1:"))).toBe(true);
+    expect(calls.some((item) => item.startsWith("reply:"))).toBe(false);
     expect(calls.filter((item) => item.startsWith("forum:")).length).toBe(1);
     expect(calls.some((item) => item.startsWith("thread:thread-1:"))).toBe(true);
     const stored = app.sqlite.prepare("SELECT announcement_message_id, forum_thread_id FROM cargo_runs WHERE id = ?").get(started.run.id) as {
