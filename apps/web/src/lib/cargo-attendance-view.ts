@@ -39,7 +39,7 @@ export function attendanceStatusLines(data: AttendanceSummaryView | undefined, v
     lines.push(observationLine("Stream", totals.streamPresentMs, totals.streamAbsentMs, totals.streamUnknownMs, totals.activeMs, totals.streamObserved));
   }
   if (data?.summary?.verificationRequired && !verified) {
-    lines.push("Voice or stream was not observed. Manual verification is required.");
+    lines.push("Attendance data is unavailable or unknown. Manual verification is required.");
   }
   if (verified) {
     lines.push(verifiedHow?.trim() ? `Attendance verified · ${verifiedHow.trim()}` : "Attendance verified.");

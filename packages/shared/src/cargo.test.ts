@@ -3,6 +3,8 @@ import {
   allowedFindingAction,
   assertNoBigInt,
   attendanceComplete,
+  attendanceVerificationRequired,
+  attendanceAbsenceRestriction,
   attendanceRow,
   calculateCargoPayout,
   calendarMonthAfter,
@@ -299,6 +301,82 @@ describe("attendance, photos and checks", () => {
     });
     expect(unknown.complete).toBe(false);
     expect(unknown.text).toContain("unknown");
+  });
+
+  it("requires verification for unknown coverage and not for known absence", () => {
+    const absent = {
+      activeMs: 180_000,
+      voicePresentMs: 0,
+      voiceAbsentMs: 180_000,
+      voiceUnknownMs: 0,
+      streamPresentMs: 0,
+      streamAbsentMs: 180_000,
+      streamUnknownMs: 0,
+    };
+    expect(attendanceVerificationRequired(absent)).toBe(false);
+    expect(attendanceAbsenceRestriction(absent)).toBe(true);
+
+    const unknown = {
+      activeMs: 180_000,
+      voicePresentMs: 0,
+      voiceAbsentMs: 0,
+      voiceUnknownMs: 180_000,
+      streamPresentMs: 0,
+      streamAbsentMs: 0,
+      streamUnknownMs: 180_000,
+    };
+    expect(attendanceVerificationRequired(unknown)).toBe(true);
+    expect(attendanceAbsenceRestriction(unknown)).toBe(false);
+
+    const mixed = {
+      activeMs: 180_000,
+      voicePresentMs: 0,
+      voiceAbsentMs: 180_000,
+      voiceUnknownMs: 0,
+      streamPresentMs: 0,
+      streamAbsentMs: 0,
+      streamUnknownMs: 180_000,
+    };
+    expect(attendanceVerificationRequired(mixed)).toBe(true);
+    expect(attendanceAbsenceRestriction(mixed)).toBe(true);
+
+    const present = {
+      activeMs: 180_000,
+      voicePresentMs: 180_000,
+      voiceAbsentMs: 0,
+      voiceUnknownMs: 0,
+      streamPresentMs: 180_000,
+      streamAbsentMs: 0,
+      streamUnknownMs: 0,
+    };
+    expect(attendanceVerificationRequired(present)).toBe(false);
+    expect(attendanceAbsenceRestriction(present)).toBe(false);
+
+    const partialUnknownAfterPresence = {
+      activeMs: 180_000,
+      voicePresentMs: 120_000,
+      voiceAbsentMs: 0,
+      voiceUnknownMs: 60_000,
+      streamPresentMs: 150_000,
+      streamAbsentMs: 0,
+      streamUnknownMs: 30_000,
+    };
+    expect(attendanceVerificationRequired(partialUnknownAfterPresence)).toBe(false);
+    expect(attendanceAbsenceRestriction(partialUnknownAfterPresence)).toBe(false);
+    expect(attendanceVerificationRequired(null)).toBe(true);
+    expect(
+      attendanceVerificationRequired({
+        activeMs: 0,
+        voicePresentMs: 0,
+        voiceAbsentMs: 0,
+        voiceUnknownMs: 0,
+        streamPresentMs: 0,
+        streamAbsentMs: 0,
+        streamUnknownMs: 0,
+        voiceObserved: true,
+        streamObserved: true,
+      }),
+    ).toBe(false);
   });
 
   it("requires the union of photo categories for mixed cargo", () => {

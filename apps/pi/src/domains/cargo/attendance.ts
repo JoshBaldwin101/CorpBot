@@ -1,4 +1,4 @@
-import { attendanceRow } from "@corpbot/shared";
+import { attendanceRow, attendanceVerificationRequired } from "@corpbot/shared";
 import type { SqliteDatabase } from "../../db/connection.js";
 import { newId, nowIso } from "../../ids.js";
 
@@ -164,7 +164,7 @@ export function createAttendance(privateDb: SqliteDatabase) {
         streamAbsentMs: value.streamAbsentMs,
         streamUnknownMs: value.streamUnknownMs,
       }),
-      verificationRequired: !value.voiceObserved || !value.streamObserved,
+      verificationRequired: attendanceVerificationRequired(value),
     };
   }
 

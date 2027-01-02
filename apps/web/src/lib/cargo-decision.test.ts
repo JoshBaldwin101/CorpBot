@@ -110,6 +110,24 @@ describe("reviewer primary action", () => {
     });
     expect(reviewerPrimaryAction(attendance)?.kind).toBe("verify-attendance");
 
+    const excusedAbsence = run({
+      attendanceSummary: "Voice absent 3m · 100% · Stream absent 3m · 100%",
+      attendanceVerified: false,
+      attendanceVerificationRequired: false,
+      findings: [{ id: "fd0123456789abcdef01234571", ruleId: "attendance", class: "discretionary", status: "excepted", source: "automatic", playerMessage: null, internalNote: null, reason: "Permitted" }],
+    });
+    expect(reviewerPrimaryAction(excusedAbsence)?.kind).toBe("approve");
+    expect(reviewerCanApprove(excusedAbsence)).toBe(true);
+
+    const mixedUnknown = run({
+      queue: "flagged",
+      attendanceVerified: false,
+      attendanceVerificationRequired: true,
+      findings: [{ id: "fd0123456789abcdef01234571", ruleId: "attendance", class: "discretionary", status: "excepted", source: "automatic", playerMessage: null, internalNote: null, reason: "Permitted" }],
+    });
+    expect(reviewerPrimaryAction(mixedUnknown)?.kind).toBe("verify-attendance");
+    expect(reviewerCanApprove(mixedUnknown)).toBe(false);
+
     const waiting = run({
       queue: "waiting",
       openRequest: { id: "rq1", status: "open", question: "Need arrival photo" },
