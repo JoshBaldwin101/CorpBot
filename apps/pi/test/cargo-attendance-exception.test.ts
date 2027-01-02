@@ -91,6 +91,52 @@ function voyageSnapshot(harness: Awaited<ReturnType<typeof createCargoHarness>>,
     .get(runId);
 }
 
+const VOYAGE3_TOTALS = {
+  summary: "Voice absent 3m · 100% · Stream absent 3m · 100%",
+  activeMs: 160_309,
+  voicePresentMs: 0,
+  voiceAbsentMs: 160_254,
+  voiceUnknownMs: 55,
+  streamPresentMs: 0,
+  streamAbsentMs: 160_254,
+  streamUnknownMs: 55,
+  voiceObserved: false,
+  streamObserved: false,
+};
+
+function plantCoverage(
+  harness: Awaited<ReturnType<typeof createCargoHarness>>,
+  runId: string,
+  totals: typeof VOYAGE3_TOTALS,
+) {
+  const row = harness.app.services.cargo.runs.load(GUILD_A, runId);
+  const startMs = Date.parse(row.started_at);
+  const attendance = harness.app.services.cargo.attendance;
+  attendance.purgeRun(GUILD_A, runId);
+  const openChannel = (kind: "voice" | "stream", unknownMs: number, absentMs: number, presentMs: number) => {
+    let at = startMs;
+    if (unknownMs > 0) {
+      attendance.openInterval({ guildId: GUILD_A, runId, userId: USER_B, kind, status: "unknown", at: new Date(at).toISOString() });
+      at += unknownMs;
+      attendance.closeOpenForKind(GUILD_A, runId, USER_B, kind, new Date(at).toISOString());
+    }
+    if (absentMs > 0) {
+      attendance.openInterval({ guildId: GUILD_A, runId, userId: USER_B, kind, status: "absent", at: new Date(at).toISOString() });
+      at += absentMs;
+      attendance.closeOpenForKind(GUILD_A, runId, USER_B, kind, new Date(at).toISOString());
+    }
+    if (presentMs > 0) {
+      attendance.openInterval({ guildId: GUILD_A, runId, userId: USER_B, kind, status: "present", at: new Date(at).toISOString() });
+      at += presentMs;
+      attendance.closeOpenForKind(GUILD_A, runId, USER_B, kind, new Date(at).toISOString());
+    }
+  };
+  openChannel("voice", totals.voiceUnknownMs, totals.voiceAbsentMs, totals.voicePresentMs);
+  openChannel("stream", totals.streamUnknownMs, totals.streamAbsentMs, totals.streamPresentMs);
+  harness.app.sqlite.prepare("UPDATE cargo_runs SET attendance_json = ? WHERE id = ?").run(JSON.stringify(totals), runId);
+  harness.app.sqlite.prepare("DELETE FROM cargo_findings WHERE run_id = ? AND rule_id = 'attendance'").run(runId);
+}
+
 function rewriteAbsentAttendance(harness: Awaited<ReturnType<typeof createCargoHarness>>, runId: string) {
   const row = harness.app.services.cargo.runs.load(GUILD_A, runId);
   harness.app.services.cargo.attendance.purgeRun(GUILD_A, runId);
@@ -422,5 +468,125 @@ describe("cargo attendance exception eligibility", () => {
       expectedVersion: view.version,
       quoteHash: view.quoteHash,
     })).status).toBe(403);
+  });
+
+  it("treats Voyage #3 negligible unknown coverage as ineligible for verification and keeps the absence decision", async () => {
+    const harness = await setup();
+    const runId = await submitted(harness, "unknown", "unknown");
+    plantCoverage(harness, runId, VOYAGE3_TOTALS);
+    const live = harness.app.services.cargo.attendance.totals(GUILD_A, runId, new Date(Date.parse(harness.app.services.cargo.runs.load(GUILD_A, runId).started_at) + VOYAGE3_TOTALS.activeMs).toISOString());
+    expect(live).toMatchObject({
+      activeMs: 160_309,
+      voicePresentMs: 0,
+      voiceAbsentMs: 160_254,
+      voiceUnknownMs: 55,
+      streamPresentMs: 0,
+      streamAbsentMs: 160_254,
+      streamUnknownMs: 55,
+    });
+    const beforeFindings = findingSnapshot(harness, runId);
+    const beforeVoyage = voyageSnapshot(harness, runId);
+    const stored = JSON.parse(harness.app.services.cargo.runs.load(GUILD_A, runId).attendance_json ?? "{}") as typeof VOYAGE3_TOTALS;
+    expect(stored).toMatchObject(VOYAGE3_TOTALS);
+
+    const viewed = (await harness.call("reviewer", "GET", `/v1/guilds/${GUILD_A}/cargo/runs/${runId}`)).body.run as ReturnType<typeof reviewerRun>;
+    expect(viewed.attendanceVerificationRequired).toBe(false);
+    expect(viewed.attendanceVerified).toBe(false);
+    expect(viewed.findings.some((finding) => finding.ruleId === "attendance" && finding.status === "open")).toBe(true);
+    expect(viewed.queue).toBe("flagged");
+    expect(findingSnapshot(harness, runId)).toEqual(beforeFindings);
+    expect(voyageSnapshot(harness, runId)).toEqual(beforeVoyage);
+    const listed = await harness.call("reviewer", "GET", `/v1/guilds/${GUILD_A}/cargo/runs?scope=flagged`);
+    expect(((listed.body.runs as { id: string }[]) ?? []).some((row) => row.id === runId)).toBe(true);
+
+    const loaded = harness.app.services.cargo.runs.load(GUILD_A, runId);
+    expect(
+      (
+        await harness.call("reviewer", "POST", `/v1/guilds/${GUILD_A}/cargo/runs/${runId}/approve`, {
+          requestId: crypto.randomUUID(),
+          expectedVersion: loaded.version,
+          quoteHash: harness.app.services.cargo.runs.quoteHash(loaded),
+        })
+      ).status,
+    ).toBe(409);
+
+    harness.app.services.cargo.attendance.purgeRun(GUILD_A, runId);
+    const storedView = (await harness.call("reviewer", "GET", `/v1/guilds/${GUILD_A}/cargo/runs/${runId}`)).body.run as ReturnType<typeof reviewerRun>;
+    expect(storedView.attendanceVerificationRequired).toBe(false);
+    expect(JSON.parse(harness.app.services.cargo.runs.load(GUILD_A, runId).attendance_json ?? "{}")).toMatchObject(VOYAGE3_TOTALS);
+  });
+
+  it("pays Voyage #3 after the existing attendance exception without rewriting stored totals", async () => {
+    const harness = await setup();
+    const runId = await submitted(harness, "unknown", "unknown");
+    plantCoverage(harness, runId, VOYAGE3_TOTALS);
+    const stamp = new Date().toISOString();
+    harness.app.sqlite
+      .prepare(
+        `INSERT INTO cargo_findings (
+          guild_id, id, run_id, rule_id, class, source, status, internal_note, player_message, resolver_user_id, reason, values_hash, created_at, updated_at
+        ) VALUES (?, 'fd0123456789abcdef0123abd0', ?, 'attendance', 'discretionary', 'reviewer', 'excepted', NULL, NULL, ?, 'Previously allowed', NULL, ?, ?)`,
+      )
+      .run(GUILD_A, runId, REVIEWER, stamp, stamp);
+    harness.app.sqlite.prepare("UPDATE cargo_runs SET attendance_verified_at = NULL, attendance_verified_by = NULL WHERE id = ?").run(runId);
+    const beforeFindings = findingSnapshot(harness, runId);
+    const viewed = (await harness.call("reviewer", "GET", `/v1/guilds/${GUILD_A}/cargo/runs/${runId}`)).body.run as ReturnType<typeof reviewerRun>;
+    expect(findingSnapshot(harness, runId)).toEqual(beforeFindings);
+    expect(viewed.attendanceVerificationRequired).toBe(false);
+    expect(viewed.attendanceVerified).toBe(false);
+    expect(viewed.queue).toBe("review");
+    expect(JSON.parse(harness.app.services.cargo.runs.load(GUILD_A, runId).attendance_json ?? "{}")).toMatchObject(VOYAGE3_TOTALS);
+    const listed = await harness.call("reviewer", "GET", `/v1/guilds/${GUILD_A}/cargo/runs?scope=review`);
+    expect(((listed.body.runs as { id: string }[]) ?? []).some((row) => row.id === runId)).toBe(true);
+
+    const loaded = harness.app.services.cargo.runs.load(GUILD_A, runId);
+    expect(
+      (
+        await harness.call("reviewer", "POST", `/v1/guilds/${GUILD_A}/cargo/runs/${runId}/approve`, {
+          requestId: crypto.randomUUID(),
+          expectedVersion: loaded.version,
+          quoteHash: harness.app.services.cargo.runs.quoteHash(loaded),
+        })
+      ).status,
+    ).toBe(200);
+    expect(JSON.parse(harness.app.services.cargo.runs.load(GUILD_A, runId).attendance_json ?? "{}")).toMatchObject({
+      voiceUnknownMs: 55,
+      streamUnknownMs: 55,
+    });
+  });
+
+  it("keeps verification for entirely unknown attendance and mixed genuine unknown coverage", async () => {
+    const harness = await setup();
+    const unknownId = await submitted(harness, "unknown", "unknown");
+    plantCoverage(harness, unknownId, {
+      ...VOYAGE3_TOTALS,
+      voiceAbsentMs: 0,
+      voiceUnknownMs: 160_309,
+      streamAbsentMs: 0,
+      streamUnknownMs: 160_309,
+    });
+    const unknownView = (await harness.call("reviewer", "GET", `/v1/guilds/${GUILD_A}/cargo/runs/${unknownId}`)).body.run as ReturnType<typeof reviewerRun>;
+    expect(unknownView.attendanceVerificationRequired).toBe(true);
+    expect(unknownView.queue).toBe("flagged");
+
+    const mixedId = await submitted(harness, "unknown", "unknown");
+    plantCoverage(harness, mixedId, {
+      ...VOYAGE3_TOTALS,
+      streamAbsentMs: 0,
+      streamUnknownMs: 160_309,
+    });
+    const mixedView = (await harness.call("reviewer", "GET", `/v1/guilds/${GUILD_A}/cargo/runs/${mixedId}`)).body.run as ReturnType<typeof reviewerRun>;
+    expect(mixedView.attendanceVerificationRequired).toBe(true);
+    expect(mixedView.queue).toBe("flagged");
+    const loaded = harness.app.services.cargo.runs.load(GUILD_A, mixedId);
+    expect(
+      (
+        await harness.call("reviewer", "POST", `/v1/guilds/${GUILD_A}/cargo/runs/${mixedId}/approve`, {
+          requestId: crypto.randomUUID(),
+          expectedVersion: loaded.version,
+          quoteHash: harness.app.services.cargo.runs.quoteHash(loaded),
+        })
+      ).status,
+    ).toBe(409);
   });
 });

@@ -379,6 +379,72 @@ describe("attendance, photos and checks", () => {
     ).toBe(false);
   });
 
+  it("ignores negligible unknown coverage beside known absence for verification only", () => {
+    const voyage3 = {
+      activeMs: 160_309,
+      voicePresentMs: 0,
+      voiceAbsentMs: 160_254,
+      voiceUnknownMs: 55,
+      streamPresentMs: 0,
+      streamAbsentMs: 160_254,
+      streamUnknownMs: 55,
+      voiceObserved: false,
+      streamObserved: false,
+    };
+    expect(attendanceVerificationRequired(voyage3)).toBe(false);
+    expect(attendanceAbsenceRestriction(voyage3)).toBe(true);
+    expect(voyage3.voiceUnknownMs).toBe(55);
+    expect(voyage3.streamUnknownMs).toBe(55);
+
+    const underBothThresholds = {
+      ...voyage3,
+      voiceUnknownMs: 499,
+      streamUnknownMs: 499,
+      voiceAbsentMs: 159_810,
+      streamAbsentMs: 159_810,
+    };
+    expect(attendanceVerificationRequired(underBothThresholds)).toBe(false);
+
+    const atMillisecondCap = {
+      ...voyage3,
+      voiceUnknownMs: 500,
+      streamUnknownMs: 55,
+    };
+    expect(attendanceVerificationRequired(atMillisecondCap)).toBe(true);
+
+    const shortVoyage = {
+      activeMs: 80_000,
+      voicePresentMs: 0,
+      voiceAbsentMs: 79_601,
+      voiceUnknownMs: 399,
+      streamPresentMs: 0,
+      streamAbsentMs: 79_601,
+      streamUnknownMs: 399,
+    };
+    expect(attendanceVerificationRequired(shortVoyage)).toBe(false);
+    expect(attendanceVerificationRequired({ ...shortVoyage, voiceUnknownMs: 400, streamUnknownMs: 400 })).toBe(true);
+
+    const unknownOnly = {
+      activeMs: 160_309,
+      voicePresentMs: 0,
+      voiceAbsentMs: 0,
+      voiceUnknownMs: 55,
+      streamPresentMs: 0,
+      streamAbsentMs: 0,
+      streamUnknownMs: 55,
+    };
+    expect(attendanceVerificationRequired(unknownOnly)).toBe(true);
+    expect(attendanceAbsenceRestriction(unknownOnly)).toBe(false);
+
+    const mixedGenuineUnknown = {
+      ...voyage3,
+      streamAbsentMs: 0,
+      streamUnknownMs: 160_309,
+    };
+    expect(attendanceVerificationRequired(mixedGenuineUnknown)).toBe(true);
+    expect(attendanceAbsenceRestriction(mixedGenuineUnknown)).toBe(true);
+  });
+
   it("requires the union of photo categories for mixed cargo", () => {
     expect(requiredPhotoCategories(["coal", "car"])).toEqual([
       "before_loading",
