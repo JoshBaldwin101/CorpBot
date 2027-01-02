@@ -357,5 +357,48 @@ for (const width of [1440, 390]) {
       await expect(page.getByRole("button", { name: "Approve & Pay" })).toHaveCount(0);
       await expect(page.getByRole("button", { name: "Reverse payment" })).toHaveCount(0);
     });
+
+    test("pays an excused known absence without requiring attendance verification", async ({ page }) => {
+      const excused = {
+        ...reviewerBase("v0123456789abcdef01234586", 1107, "submitted"),
+        attendanceSummary: "Voice absent 3m · 100% · Stream absent 3m · 100%",
+        attendanceVerified: false,
+        attendanceVerificationRequired: false,
+        findings: [
+          {
+            id: "fd0123456789abcdef01234586",
+            ruleId: "attendance",
+            class: "discretionary",
+            status: "excepted",
+            source: "automatic",
+            playerMessage: null,
+            internalNote: null,
+            reason: "Absence permitted for this voyage",
+          },
+        ],
+      };
+      cargoReviewerRunSchema.parse(excused);
+      await mockSession(page, () => excused);
+      await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+      await page.goto(`/app/${GUILD}/cargo/${excused.id}`);
+      await expect(page.getByRole("button", { name: "Approve & Pay" })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Verify attendance" })).toHaveCount(0);
+      await page.getByText("Resolved findings").click();
+      await expect(page.getByText("Exception allowed")).toBeVisible();
+
+      const mixed = {
+        ...excused,
+        id: "v0123456789abcdef01234587",
+        number: 1108,
+        queue: "flagged",
+        attendanceVerificationRequired: true,
+        attendanceSummary: "Voice absent 3m · 100% · Stream unknown 3m · 100%",
+      };
+      cargoReviewerRunSchema.parse(mixed);
+      await mockSession(page, () => mixed);
+      await page.goto(`/app/${GUILD}/cargo/${mixed.id}`);
+      await expect(page.getByRole("button", { name: "Verify attendance" })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Approve & Pay" })).toHaveCount(0);
+    });
   });
 }

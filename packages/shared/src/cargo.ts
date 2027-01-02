@@ -644,6 +644,95 @@ export function attendanceComplete(activeMs: number, absentMs: number, unknownMs
   return absentMs < 60_000 && unknownMs < 60_000 && absentMs < onePercent && unknownMs < onePercent;
 }
 
+export type AttendanceCoverage = {
+  activeMs: number;
+  voicePresentMs: number;
+  voiceAbsentMs: number;
+  voiceUnknownMs: number;
+  streamPresentMs: number;
+  streamAbsentMs: number;
+  streamUnknownMs: number;
+  voiceObserved?: boolean;
+  streamObserved?: boolean;
+};
+
+function presentMs(present: number | undefined, activeMs: number, absentMs: number, unknownMs: number): number {
+  if (typeof present === "number" && Number.isFinite(present)) return Math.max(0, present);
+  return Math.max(0, activeMs - absentMs - unknownMs);
+}
+
+export function attendanceCoverageFromStored(
+  stored: (Partial<AttendanceCoverage> & { voiceObserved?: boolean; streamObserved?: boolean }) | null | undefined,
+): AttendanceCoverage | null {
+  if (!stored) return null;
+  const activeMs = Math.max(0, stored.activeMs ?? 0);
+  const voiceAbsentMs = Math.max(0, stored.voiceAbsentMs ?? 0);
+  const voiceUnknownMs = Math.max(0, stored.voiceUnknownMs ?? 0);
+  const streamAbsentMs = Math.max(0, stored.streamAbsentMs ?? 0);
+  const streamUnknownMs = Math.max(0, stored.streamUnknownMs ?? 0);
+  if (
+    activeMs === 0 &&
+    voiceAbsentMs === 0 &&
+    voiceUnknownMs === 0 &&
+    streamAbsentMs === 0 &&
+    streamUnknownMs === 0 &&
+    stored.voicePresentMs == null &&
+    stored.streamPresentMs == null
+  ) {
+    return null;
+  }
+  return {
+    activeMs,
+    voicePresentMs: presentMs(stored.voicePresentMs, activeMs, voiceAbsentMs, voiceUnknownMs),
+    voiceAbsentMs,
+    voiceUnknownMs,
+    streamPresentMs: presentMs(stored.streamPresentMs, activeMs, streamAbsentMs, streamUnknownMs),
+    streamAbsentMs,
+    streamUnknownMs,
+    voiceObserved: stored.voiceObserved,
+    streamObserved: stored.streamObserved,
+  };
+}
+
+function channelNeedsAttendanceVerification(
+  presentMsValue: number,
+  absentMs: number,
+  unknownMs: number,
+  observedPresent: boolean | undefined,
+): boolean {
+  if (presentMsValue > 0 || observedPresent === true) return false;
+  if (unknownMs > 0) return true;
+  if (absentMs > 0) return false;
+  return true;
+}
+
+/** Unknown or unavailable observation still needs independent verification. Known absence does not. */
+export function attendanceVerificationRequired(coverage: AttendanceCoverage | null): boolean {
+  if (!coverage) return true;
+  return (
+    channelNeedsAttendanceVerification(coverage.voicePresentMs, coverage.voiceAbsentMs, coverage.voiceUnknownMs, coverage.voiceObserved) ||
+    channelNeedsAttendanceVerification(coverage.streamPresentMs, coverage.streamAbsentMs, coverage.streamUnknownMs, coverage.streamObserved)
+  );
+}
+
+/**
+ * Known absence that previously blocked payment because a channel was never present.
+ * Partial absence after some confirmed presence stays on the existing discretionary path.
+ */
+export function attendanceAbsenceRestriction(coverage: AttendanceCoverage | null): boolean {
+  if (!coverage) return false;
+  if (coverage.activeMs <= 0) return false;
+  const absentMs = coverage.voiceAbsentMs + coverage.streamAbsentMs;
+  if (attendanceComplete(coverage.activeMs, absentMs, 0)) return false;
+  const voiceKnownAbsence = coverage.voicePresentMs <= 0 && coverage.voiceAbsentMs > 0;
+  const streamKnownAbsence = coverage.streamPresentMs <= 0 && coverage.streamAbsentMs > 0;
+  return voiceKnownAbsence || streamKnownAbsence;
+}
+
+export function attendanceAbsenceResolved(findings: readonly { ruleId: string; status: string }[]): boolean {
+  return findings.some((finding) => finding.ruleId === "attendance" && (finding.status === "excepted" || finding.status === "dismissed"));
+}
+
 function formatMinutes(ms: number): string {
   const minutes = Math.round(ms / 60_000);
   if (minutes < 1) return `${Math.round(ms / 1000)}s`;

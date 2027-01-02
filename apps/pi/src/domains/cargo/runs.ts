@@ -5,6 +5,10 @@ import {
   departureStatus,
   requiredPhotoCategories,
   attendanceRow,
+  attendanceCoverageFromStored,
+  attendanceVerificationRequired,
+  attendanceAbsenceRestriction,
+  attendanceAbsenceResolved,
   evaluateChecks,
   holdsPayment,
   genuineCargoPlayerStatement,
@@ -271,19 +275,29 @@ export function createCargoRuns(
     if (isClosedState(row.state)) throw new AppError("ALREADY_DECIDED", "That voyage was already decided.", 409, { state: row.state, amount: row.payout });
   }
 
-  function storedAttendance(row: RunRow): { row: { text: string }; verificationRequired: boolean } {
-    if (!row.attendance_json) return { row: { text: "Unknown" }, verificationRequired: true };
+  function storedAttendance(row: RunRow): {
+    row: { text: string };
+    totals: ReturnType<typeof attendanceCoverageFromStored>;
+    verificationRequired: boolean;
+    absenceRestriction: boolean;
+  } {
+    if (!row.attendance_json) {
+      return { row: { text: "Unknown" }, totals: null, verificationRequired: true, absenceRestriction: false };
+    }
     try {
       const stored = JSON.parse(row.attendance_json) as {
         summary?: string;
         activeMs?: number;
+        voicePresentMs?: number;
         voiceAbsentMs?: number;
         voiceUnknownMs?: number;
+        streamPresentMs?: number;
         streamAbsentMs?: number;
         streamUnknownMs?: number;
         voiceObserved?: boolean;
         streamObserved?: boolean;
       };
+      const totals = attendanceCoverageFromStored(stored);
       const text =
         stored.summary ??
         ((stored.activeMs ?? 0) === 0
@@ -297,10 +311,12 @@ export function createCargoRuns(
             }).text);
       return {
         row: { text },
-        verificationRequired: stored.voiceObserved === false || stored.streamObserved === false,
+        totals,
+        verificationRequired: attendanceVerificationRequired(totals),
+        absenceRestriction: attendanceAbsenceRestriction(totals),
       };
     } catch {
-      return { row: { text: "Unknown" }, verificationRequired: true };
+      return { row: { text: "Unknown" }, totals: null, verificationRequired: true, absenceRestriction: false };
     }
   }
 
@@ -462,6 +478,9 @@ export function createCargoRuns(
       ).filter((category) => category !== "distance_calculator" && category !== "proof_of_mass" && !present.has(category));
       if (missing.length > 0) openRules.add("missing_photo");
     }
+    if (current.state === "submitted" && current.outcome === "delivered" && attendanceHold(current).absenceRestriction) {
+      openRules.add("attendance");
+    }
     const blockingDeclarations = declarations.filter((ruleId) => CARGO_RULE_BY_ID.get(ruleId)?.class === "blocking");
     const unmappedDeclarations = declarations.filter((ruleId) => !CARGO_RULE_BY_ID.has(ruleId));
     const mappedDeclarationFindings = new Set(
@@ -491,6 +510,16 @@ export function createCargoRuns(
         );
       }
       if (ruleId === "custom_car") return cargoHash({ custom: current.custom_car, proof: Boolean(sqlite.prepare("SELECT 1 AS ok FROM cargo_evidence WHERE guild_id = ? AND run_id = ? AND category = 'proof_of_mass' AND removed = 0 AND reviewer_only = 0").get(guildId, runId)) });
+      if (ruleId === "attendance") {
+        const coverage = attendanceHold(current).totals;
+        return cargoHash({
+          activeMs: coverage?.activeMs ?? 0,
+          voiceAbsentMs: coverage?.voiceAbsentMs ?? 0,
+          streamAbsentMs: coverage?.streamAbsentMs ?? 0,
+          voicePresentMs: coverage?.voicePresentMs ?? 0,
+          streamPresentMs: coverage?.streamPresentMs ?? 0,
+        });
+      }
       if (ruleId === "declared_exception") return cargoHash({ blockingDeclarations, unmappedDeclarations, uncoveredDeclarations });
       if (ruleId === "nav_assist") return cargoHash({ aids: vessel.navigationAids, declared: declarations.includes("nav_assist") });
       if (ruleId === "auxiliary_engine") return cargoHash({ aux: vessel.auxiliaryEngine, declared: declarations.includes("auxiliary_engine") });
@@ -516,24 +545,109 @@ export function createCargoRuns(
     return unmappedDeclarations.length > 0 || uncoveredDeclarations.length > 0;
   }
 
+  function presentedAttendanceFindingId(guildId: string, runId: string): string {
+    return `fd${cargoHash({ guildId, runId, presented: "attendance" }).slice(0, 24)}`;
+  }
+
+  function storedAttendanceFinding(guildId: string, runId: string) {
+    return listFindings(sqlite, guildId, runId).find(
+      (finding) => finding.rule_id === "attendance" && finding.status !== "superseded",
+    );
+  }
+
+  function presentedAttendanceFinding(row: RunRow) {
+    if (isClosedState(row.state) || row.state !== "submitted" || row.outcome !== "delivered") return null;
+    if (!attendanceHold(row).absenceRestriction) return null;
+    if (storedAttendanceFinding(row.guild_id, row.id)) return null;
+    const stamp = row.submitted_at ?? row.ended_at ?? row.started_at;
+    return {
+      guild_id: row.guild_id,
+      id: presentedAttendanceFindingId(row.guild_id, row.id),
+      run_id: row.id,
+      rule_id: "attendance",
+      class: "discretionary" as const,
+      source: "automatic" as const,
+      status: "open" as const,
+      internal_note: null,
+      player_message: null,
+      resolver_user_id: null,
+      reason: null,
+      values_hash: cargoHash({
+        activeMs: attendanceHold(row).totals?.activeMs ?? 0,
+        voiceAbsentMs: attendanceHold(row).totals?.voiceAbsentMs ?? 0,
+        streamAbsentMs: attendanceHold(row).totals?.streamAbsentMs ?? 0,
+        voicePresentMs: attendanceHold(row).totals?.voicePresentMs ?? 0,
+        streamPresentMs: attendanceHold(row).totals?.streamPresentMs ?? 0,
+      }),
+      created_at: stamp,
+      updated_at: stamp,
+    };
+  }
+
   function presentedFindings(guildId: string, runId: string) {
     const row = load(guildId, runId);
     const findings = listFindings(sqlite, guildId, runId);
-    if (isClosedState(row.state) || declaredExceptionRequired(guildId, runId)) return findings;
-    return findings.map((finding) =>
-      finding.rule_id === "declared_exception" && finding.source === "automatic" && finding.status === "open"
-        ? { ...finding, status: "superseded" as const }
-        : finding,
-    );
+    const presented =
+      isClosedState(row.state) || declaredExceptionRequired(guildId, runId)
+        ? findings
+        : findings.map((finding) =>
+            finding.rule_id === "declared_exception" && finding.source === "automatic" && finding.status === "open"
+              ? { ...finding, status: "superseded" as const }
+              : finding,
+          );
+    const attendanceFinding = presentedAttendanceFinding(row);
+    return attendanceFinding ? [...presented, attendanceFinding] : presented;
   }
 
   function findingsView(guildId: string, runId: string): FindingView[] {
     return presentedFindings(guildId, runId).map((row) => ({ ruleId: row.rule_id, class: row.class, status: row.status }));
   }
 
-  function attendanceHold(row: RunRow): { verificationRequired: boolean } {
+  function attendanceHold(row: RunRow): {
+    row: { text: string };
+    totals: {
+      activeMs: number;
+      voicePresentMs: number;
+      voiceAbsentMs: number;
+      voiceUnknownMs: number;
+      streamPresentMs: number;
+      streamAbsentMs: number;
+      streamUnknownMs: number;
+    } | null;
+    verificationRequired: boolean;
+    absenceRestriction: boolean;
+  } {
     const live = attendance.intervals(row.guild_id, row.id);
-    return live.length > 0 ? attendance.summary(row.guild_id, row.id, now()) : storedAttendance(row);
+    if (live.length > 0) {
+      const summary = attendance.summary(row.guild_id, row.id, now());
+      return {
+        row: summary.row,
+        totals: summary.totals,
+        verificationRequired: summary.verificationRequired,
+        absenceRestriction: attendanceAbsenceRestriction(summary.totals),
+      };
+    }
+    return storedAttendance(row);
+  }
+
+  function attendanceAbsenceHold(row: RunRow): boolean {
+    if (row.state !== "submitted" || row.outcome !== "delivered") return false;
+    if (!attendanceHold(row).absenceRestriction) return false;
+    return !attendanceAbsenceResolved(findingsView(row.guild_id, row.id));
+  }
+
+  function materializePresentedFinding(guildId: string, runId: string, findingId: string): string {
+    const stored = listFindings(sqlite, guildId, runId).find((finding) => finding.id === findingId);
+    if (stored) return findingId;
+    const presented = presentedAttendanceFinding(load(guildId, runId));
+    if (!presented || presented.id !== findingId) return findingId;
+    return raiseFinding(sqlite, {
+      guildId,
+      runId,
+      ruleId: "attendance",
+      source: "automatic",
+      valuesHash: presented.values_hash,
+    }).id;
   }
 
   function holding(row: RunRow): boolean {
@@ -548,6 +662,7 @@ export function createCargoRuns(
     });
     const attendanceSummary = attendanceHold(row);
     const calculatorHold = row.state === "submitted" && row.outcome === "delivered" && calculatorNeedsManualVerification(sqlite, row.guild_id, row.id);
+    if (attendanceAbsenceHold(row)) return true;
     return holdsPayment({
       findings: findingsView(row.guild_id, row.id),
       failedCheck: row.state === "submitted" && row.outcome === "delivered" && failed.length > 0,
@@ -636,6 +751,12 @@ export function createCargoRuns(
       return { issueCount: outstanding.length, issueLabel: `${outstanding.length} issues · ${firstLabel ?? "Needs review"}` };
     }
     if (requestStatus === "answered") return { issueCount: 0, issueLabel: "Evidence received" };
+    if (row.state === "submitted" && attendanceHold(row).verificationRequired && !row.attendance_verified_at) {
+      return { issueCount: 1, issueLabel: "Attendance verification required" };
+    }
+    if (attendanceAbsenceHold(row)) {
+      return { issueCount: 1, issueLabel: "Voice or stream absence" };
+    }
     return { issueCount: 0, issueLabel: null as string | null };
   }
 
@@ -1081,6 +1202,7 @@ export function createCargoRuns(
     reviewerView,
     reviewerQueueView,
     refreshDerived,
+    materializePresentedFinding,
     replay,
     ack,
     bump,
@@ -1127,6 +1249,16 @@ export function createCargoRuns(
           proof: Boolean(
             sqlite.prepare("SELECT 1 AS ok FROM cargo_evidence WHERE guild_id = ? AND run_id = ? AND category = 'proof_of_mass' AND removed = 0 AND reviewer_only = 0").get(guildId, runId),
           ),
+        });
+      }
+      if (ruleId === "attendance") {
+        const coverage = attendanceHold(current).totals;
+        return cargoHash({
+          activeMs: coverage?.activeMs ?? 0,
+          voiceAbsentMs: coverage?.voiceAbsentMs ?? 0,
+          streamAbsentMs: coverage?.streamAbsentMs ?? 0,
+          voicePresentMs: coverage?.voicePresentMs ?? 0,
+          streamPresentMs: coverage?.streamPresentMs ?? 0,
         });
       }
       if (ruleId === "declared_exception") return cargoHash({ blockingDeclarations, unmappedDeclarations, uncoveredDeclarations });
@@ -1659,12 +1791,16 @@ export function createCargoRuns(
         .map((row) => reviewerView(row));
     },
     listPage,
+    attendanceReview(guildId: string, runId: string) {
+      return attendanceHold(load(guildId, runId));
+    },
     getForViewer(guildId: string, runId: string, actor: Actor, reviewer: boolean) {
-      const row = load(guildId, runId);
-      if (row.owner_user_id === actor.userId) return { view: "player" as const, run: playerView(row) };
+      const loaded = load(guildId, runId);
+      if (loaded.owner_user_id === actor.userId) return { view: "player" as const, run: playerView(loaded) };
       if (reviewer || (actor.capabilities !== "unavailable" && actor.capabilities !== "absent" && hasCargoReviewerAccess(actor.capabilities))) {
-        return { view: "reviewer" as const, run: reviewerView(row) };
+        return { view: "reviewer" as const, run: reviewerView(loaded) };
       }
+      const row = loaded;
       const admin = actor.capabilities !== "unavailable" && actor.capabilities !== "absent" && (actor.capabilities.owner || actor.capabilities.administrator);
       if (admin && isClosedState(row.state)) return { view: "admin" as const, run: adminClosedView(row) };
       throw new AppError("FORBIDDEN", "A cargo reviewer has to do that.", 403);

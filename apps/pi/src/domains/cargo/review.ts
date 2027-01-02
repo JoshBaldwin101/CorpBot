@@ -97,14 +97,15 @@ export function createCargoReview(
         requireReviewer(actor, row);
         runs.requireMutable(row);
         runs.requireVersion(row, expectedVersion);
-        if (action === "dismiss") assertDismissAllowed(guildId, runId, findingId);
+        const resolvedFindingId = runs.materializePresentedFinding(guildId, runId, findingId);
+        if (action === "dismiss") assertDismissAllowed(guildId, runId, resolvedFindingId);
         const finding = resolveFinding(sqlite, {
           guildId,
-          findingId,
+          findingId: resolvedFindingId,
           actorUserId: actor.userId,
           action,
           reason,
-          valuesHash: action === "dismiss" ? runs.ruleInputHash(guildId, runId, listFindings(sqlite, guildId, runId).find((item) => item.id === findingId)?.rule_id ?? "") : null,
+          valuesHash: action === "dismiss" ? runs.ruleInputHash(guildId, runId, listFindings(sqlite, guildId, runId).find((item) => item.id === resolvedFindingId)?.rule_id ?? "") : null,
         });
         if (finding.run_id !== runId) throw new AppError("NOT_FOUND", "That finding is not in this server.", 404);
         runs.bump(guildId, runId, false);

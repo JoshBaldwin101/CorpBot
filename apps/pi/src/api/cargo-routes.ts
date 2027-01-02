@@ -430,9 +430,13 @@ export function registerCargoRoutes(app: FastifyInstance, deps: CargoRouteDeps):
     if (run.owner_user_id === who.userId) throw new AppError("FORBIDDEN", "You cannot review your own voyage.", 403);
     const intervals = deps.services.cargo.attendance.intervals(guildId, run.id);
     if (intervals.length === 0) {
-      const stored = run.attendance_json ? (JSON.parse(run.attendance_json) as { summary?: string }) : null;
+      const stored = deps.services.cargo.runs.attendanceReview(guildId, run.id);
       return {
-        summary: { row: { text: stored?.summary ?? "Unknown" }, verificationRequired: true },
+        summary: {
+          row: stored.row,
+          totals: stored.totals ?? undefined,
+          verificationRequired: stored.verificationRequired,
+        },
         intervals: [],
       };
     }

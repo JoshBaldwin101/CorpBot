@@ -91,6 +91,7 @@ describe("attendance presentation", () => {
     expect(lines.join(" ")).toContain("unavailable");
     expect(lines.join(" ")).not.toContain("Voice absent");
     expect(lines.join(" ")).toContain("Manual verification is required");
+    expect(lines.join(" ")).toContain("unavailable or unknown");
   });
 
   it("reports present, absent and unknown separately", () => {
