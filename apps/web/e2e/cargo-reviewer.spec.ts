@@ -125,7 +125,9 @@ const paidRun = { ...reviewerBase(RUN_PAID, 1046, "paid"), payoutTxId: "tx-2198"
 const unreadableRun = {
   ...reviewerBase(RUN_UNREADABLE, 1043, "submitted"),
   queue: "flagged",
-  evidence: fullEvidence.map((item) => (item.category === "distance_calculator" ? { ...item, readingStatus: "failed" } : item)),
+  evidence: fullEvidence.filter((item) => item.category !== "distance_calculator"),
+  calculatorEvidenceId: null,
+  calculatorStatus: "missing",
   findings: [
     {
       id: "fd0123456789abcdef01234569",
@@ -247,10 +249,14 @@ for (const width of [1440, 390]) {
       await shot(page, "reviewer-loss", width);
 
       await page.goto(`/app/${GUILD}/cargo/${RUN_UNREADABLE}`);
-      await expect(page.getByText("Calculator unavailable. A readable calculator is required for payment.")).toBeVisible();
-      await expect(page.getByText("Unreadable").first()).toBeVisible();
+      await expect(page.getByText("No calculator screenshot is attached. A readable calculator is required for payment.")).toBeVisible();
+      await expect(page.getByText("Missing").first()).toBeVisible();
       await expect(page.getByText("Payment on hold")).toBeVisible();
       await expect(page.getByRole("button", { name: "Request calculator" })).toBeVisible();
+      await page.getByRole("button", { name: "Request calculator" }).click();
+      await expect(page.getByRole("dialog", { name: "Request evidence" })).toBeVisible();
+      await expect(page.getByLabel(/Message to player/)).toHaveValue("Please upload a clear screenshot of your distance calculator showing the voyage readings.");
+      await page.getByRole("button", { name: "Cancel" }).click();
       await shot(page, "reviewer-unreadable", width);
 
       await page.goto(`/app/${GUILD}/cargo/${RUN_PAID}`);

@@ -282,10 +282,10 @@ export function registerCargoRoutes(app: FastifyInstance, deps: CargoRouteDeps):
     const who = await actor(session, guildId, true);
     requireAvailable(who);
     const body = deps.parseBody(
-      cargoActionBodySchema.extend({ statement: z.string().trim().min(1).max(200), declarations: z.array(z.string()).default([]) }),
+      cargoActionBodySchema.extend({ statement: z.string().trim().max(200).optional().default(""), declarations: z.array(z.string()).default([]) }),
       request.body,
     );
-    return deps.services.cargo.runs.submit(guildId, runParam(request.params), who, body.requestId, body.expectedEditVersion, body.statement, body.declarations ?? []);
+    return deps.services.cargo.runs.submit(guildId, runParam(request.params), who, body.requestId, body.expectedEditVersion, body.statement ?? "", body.declarations ?? []);
   });
 
   app.post("/v1/guilds/:guildId/cargo/runs/:runId/loss", async (request) => {
@@ -580,6 +580,45 @@ export function registerCargoRoutes(app: FastifyInstance, deps: CargoRouteDeps):
     if (replayed) return replayed;
     requireReviewer(who);
     return deps.services.cargo.review.distanceBonus(guildId, runParam(request.params), who, body.expectedVersion, body.remove, body.reason, body.requestId);
+  });
+
+  app.post("/v1/guilds/:guildId/cargo/runs/:runId/verify-calculator", async (request) => {
+    const session = deps.requireSession(request.headers["x-session-hash"]);
+    const guildId = deps.guildParam(request.params);
+    const who = await actor(session, guildId, true);
+    const body = deps.parseBody(
+      z.object({
+        requestId: cargoRequestIdSchema,
+        expectedVersion: z.number().int().positive(),
+        evidenceId: cargoEvidenceIdSchema,
+        travelledMetres: z.number().int().nonnegative().optional(),
+        directMetres: z.number().int().nonnegative().optional(),
+        maxSpeedHundredths: z.number().int().nonnegative().optional(),
+      }),
+      request.body,
+    );
+    const replayed = deps.services.cargo.runs.replay(guildId, "verify-calculator", runParam(request.params), who.userId, body.requestId, {
+      expectedVersion: body.expectedVersion,
+      evidenceId: body.evidenceId,
+      travelledMetres: body.travelledMetres,
+      directMetres: body.directMetres,
+      maxSpeedHundredths: body.maxSpeedHundredths,
+    });
+    if (replayed) return replayed;
+    requireReviewer(who);
+    return await deps.services.cargo.review.verifyCalculator(
+      guildId,
+      runParam(request.params),
+      who,
+      body.expectedVersion,
+      {
+        evidenceId: body.evidenceId,
+        travelledMetres: body.travelledMetres,
+        directMetres: body.directMetres,
+        maxSpeedHundredths: body.maxSpeedHundredths,
+      },
+      body.requestId,
+    );
   });
 
   app.post("/v1/guilds/:guildId/cargo/runs/:runId/verify-attendance", async (request) => {

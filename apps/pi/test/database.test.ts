@@ -44,6 +44,7 @@ describe("sqlite", () => {
       "0019_cargo_reading_reuse.sql",
       "0020_cargo_calculator_decode.sql",
       "0021_cargo_ruleset_immutable.sql",
+      "0022_cargo_calculator_verification.sql",
     ]);
     expect(second).toEqual([]);
     sqlite

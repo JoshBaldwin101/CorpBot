@@ -86,6 +86,14 @@ describe("finding resolution helpers", () => {
   it("associates calculator findings with the calculator photo and does not treat inspection photos as readings", () => {
     const voyage = run();
     expect(associatedFindingPhoto(voyage, finding({ ruleId: "calculator_missing" })).photoId).toBe("ev0123456789abcdef01234567");
+    expect(
+      associatedFindingPhoto(
+        run({
+          evidence: [{ id: "ev0123456789abcdef01234567", category: "distance_calculator", resized: true, removed: false, reviewerOnly: false, createdAt: "2026-12-28T16:00:00.000Z", readingStatus: "failed" }],
+        }),
+        finding({ ruleId: "calculator_missing" }),
+      ).note,
+    ).toContain("Automatic reading failed");
     const speed = associatedFindingPhoto(voyage, finding({ ruleId: "speed_high", class: "check" }));
     expect(speed.photoId).toBe("ev0123456789abcdef01234567");
     expect(speed.note).toContain("inspection");

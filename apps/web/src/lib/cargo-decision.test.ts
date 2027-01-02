@@ -89,10 +89,19 @@ describe("reviewer primary action", () => {
   it("requests a calculator, verifies attendance, and handles evidence requests", () => {
     const unreadable = run({
       queue: "flagged",
-      evidence: [{ id: "ev0123456789abcdef01234567", category: "distance_calculator", resized: true, removed: false, reviewerOnly: false, createdAt: "2026-12-28T16:00:00.000Z", readingStatus: "failed" }],
+      evidence: [],
+      calculatorEvidenceId: null,
+      calculatorStatus: "missing",
       findings: [{ id: "fd0123456789abcdef01234569", ruleId: "calculator_missing", class: "blocking", status: "open", source: "automatic", playerMessage: null, internalNote: null, reason: null }],
     });
     expect(reviewerPrimaryAction(unreadable)?.kind).toBe("request-calculator");
+
+    const failedScan = run({
+      queue: "flagged",
+      evidence: [{ id: "ev0123456789abcdef01234567", category: "distance_calculator", resized: true, removed: false, reviewerOnly: false, createdAt: "2026-12-28T16:00:00.000Z", readingStatus: "failed", decodedOk: true }],
+      calculatorStatus: "scan_failed",
+    });
+    expect(reviewerPrimaryAction(failedScan)?.kind).toBe("verify-calculator");
 
     const attendance = run({
       queue: "flagged",
@@ -145,7 +154,9 @@ describe("reviewer primary action", () => {
       queue: "flagged",
       attendanceVerified: false,
       attendanceVerificationRequired: true,
-      evidence: [{ id: "ev0123456789abcdef01234567", category: "distance_calculator", resized: true, removed: false, reviewerOnly: false, createdAt: "2026-12-28T16:00:00.000Z", readingStatus: "failed" }],
+      evidence: [],
+      calculatorEvidenceId: null,
+      calculatorStatus: "missing",
       findings: [{ id: "fd0123456789abcdef01234569", ruleId: "calculator_missing", class: "blocking", status: "open", source: "automatic", playerMessage: null, internalNote: null, reason: null }],
     });
     expect(reviewerPrimaryAction(calculatorAndAttendance)?.kind).toBe("request-calculator");

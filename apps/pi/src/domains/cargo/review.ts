@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { MAX_MONEY, hasCargoReviewerAccess, isClosedState, isOverdue } from "@corpbot/shared";
 import type { SqliteDatabase } from "../../db/connection.js";
 import { withImmediate } from "../../db/tx.js";
@@ -329,6 +330,104 @@ export function createCargoReview(
         return runs.reviewerView(runs.load(guildId, runId));
       });
     },
+    async verifyCalculator(
+      guildId: string,
+      runId: string,
+      actor: Actor,
+      expectedVersion: number,
+      input: {
+        evidenceId: string;
+        travelledMetres?: number;
+        directMetres?: number;
+        maxSpeedHundredths?: number;
+      },
+      requestId?: string,
+    ) {
+      const unchecked = sqlite
+        .prepare(
+          "SELECT 1 AS ok FROM cargo_evidence WHERE guild_id = ? AND run_id = ? AND category = 'distance_calculator' AND removed = 0 AND reviewer_only = 0 AND decoded_ok IS NULL",
+        )
+        .get(guildId, runId);
+      if (unchecked) await runs.validateCalculator?.(guildId, runId);
+      return withImmediate(sqlite, () => {
+        if (requestId) {
+          const replayed = runs.replay(guildId, "verify-calculator", runId, actor.userId, requestId, { expectedVersion, ...input });
+          if (replayed) return runs.reviewerView(runs.load(guildId, runId));
+        }
+        requireAccess(sqlite, guildId);
+        const row = runs.load(guildId, runId);
+        requireReviewer(actor, row);
+        runs.requireMutable(row);
+        runs.requireVersion(row, expectedVersion);
+        const eligible = runs.eligibleCalculator(guildId, runId);
+        if (!eligible) throw new AppError("INVALID", "A readable calculator screenshot is required before verification.", 422);
+        if (eligible.id !== input.evidenceId) throw new AppError("STALE", "This voyage changed. Reload and try again.", 409, { version: row.version });
+        const photo = sqlite
+          .prepare("SELECT path, decoded_ok, removed, category, reviewer_only FROM cargo_evidence WHERE guild_id = ? AND run_id = ? AND id = ?")
+          .get(guildId, runId, input.evidenceId) as
+          | { path: string; decoded_ok: number | null; removed: number; category: string; reviewer_only: number }
+          | undefined;
+        if (!photo || photo.removed === 1 || photo.reviewer_only === 1 || photo.category !== "distance_calculator") {
+          throw new AppError("INVALID", "That calculator screenshot is not available for verification.", 422);
+        }
+        if (!existsSync(photo.path)) throw new AppError("INVALID", "That calculator screenshot is not available for verification.", 422);
+        if (photo.decoded_ok !== 1) throw new AppError("INVALID", "That calculator screenshot cannot be verified.", 422);
+        const applied: { travelledMetres?: number; directMetres?: number; maxSpeedHundredths?: number } = {};
+        if (input.travelledMetres !== undefined && input.travelledMetres !== row.travelled_metres) {
+          sqlite.prepare("UPDATE cargo_runs SET travelled_metres = ? WHERE guild_id = ? AND id = ?").run(input.travelledMetres, guildId, runId);
+          applied.travelledMetres = input.travelledMetres;
+        }
+        if (input.directMetres !== undefined && input.directMetres !== row.direct_metres) {
+          sqlite.prepare("UPDATE cargo_runs SET direct_metres = ? WHERE guild_id = ? AND id = ?").run(input.directMetres, guildId, runId);
+          applied.directMetres = input.directMetres;
+        }
+        if (input.maxSpeedHundredths !== undefined && input.maxSpeedHundredths !== row.max_speed_hundredths) {
+          sqlite.prepare("UPDATE cargo_runs SET max_speed_hundredths = ? WHERE guild_id = ? AND id = ?").run(input.maxSpeedHundredths, guildId, runId);
+          applied.maxSpeedHundredths = input.maxSpeedHundredths;
+        }
+        const current = runs.load(guildId, runId);
+        if (current.travelled_metres === null || current.max_speed_hundredths === null) {
+          throw new AppError("INVALID", "Enter the calculator readings before verifying them.", 422);
+        }
+        const stamp = runs.now();
+        const mark = sqlite.prepare(
+          `INSERT INTO cargo_readings (guild_id, id, run_id, field, value, source, evidence_id, uncertain, actor_user_id, created_at)
+           VALUES (?, ?, ?, ?, ?, 'reviewer', ?, 0, ?, ?)`,
+        );
+        if (applied.travelledMetres !== undefined) mark.run(guildId, newId("rd"), runId, "travelledKm", String(applied.travelledMetres / 1000), input.evidenceId, actor.userId, stamp);
+        if (applied.directMetres !== undefined) mark.run(guildId, newId("rd"), runId, "directKm", String(applied.directMetres / 1000), input.evidenceId, actor.userId, stamp);
+        if (applied.maxSpeedHundredths !== undefined) mark.run(guildId, newId("rd"), runId, "maxSpeedKn", String(applied.maxSpeedHundredths / 100), input.evidenceId, actor.userId, stamp);
+        const verificationId = newId("cv");
+        sqlite
+          .prepare(
+            `INSERT INTO cargo_calculator_verifications (guild_id, id, run_id, evidence_id, source_hash, actor_user_id, readings_json, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          )
+          .run(
+            guildId,
+            verificationId,
+            runId,
+            eligible.id,
+            eligible.sourceHash,
+            actor.userId,
+            JSON.stringify({
+              travelledMetres: current.travelled_metres,
+              directMetres: current.direct_metres,
+              maxSpeedHundredths: current.max_speed_hundredths,
+            }),
+            stamp,
+          );
+        runs.bump(guildId, runId, Object.keys(applied).length > 0);
+        runs.refreshDerived(guildId, runId);
+        runs.event(guildId, runId, actor.userId, "verify-calculator", "reviewer", {
+          evidenceId: eligible.id,
+          verificationId,
+          ...applied,
+        });
+        if (requestId) runs.ack(guildId, "verify-calculator", runs.load(guildId, runId), actor.userId, requestId, {}, { expectedVersion, ...input });
+        return runs.reviewerView(runs.load(guildId, runId));
+      });
+    },
     note(guildId: string, runId: string, actor: Actor, expectedVersion: number, text: string, requestId?: string) {
       return withImmediate(sqlite, () => {
         if (requestId) {
@@ -353,7 +452,7 @@ export function createCargoReview(
       requireReviewer(actor, runs.load(guildId, runId));
       const validated = (await runs.validateCalculator?.(guildId, runId)) as { id: string; sourceHash: string } | null | undefined;
       const current = runs.load(guildId, runId);
-      if (current.state === "submitted" && current.outcome === "delivered" && !runs.calculatorReadable(guildId, runId)) {
+      if (current.state === "submitted" && current.outcome === "delivered" && (!runs.calculatorReadable(guildId, runId) || runs.calculatorNeedsManualVerification(guildId, runId))) {
         withImmediate(sqlite, () => {
           requireAccess(sqlite, guildId);
           runs.refreshDerived(guildId, runId);
@@ -374,6 +473,7 @@ export function createCargoReview(
           throw new AppError("NOT_PAYABLE", "That voyage cannot be paid.", 409);
         }
         runs.requireVersion(row, expectedVersion);
+        if (runs.calculatorNeedsManualVerification(guildId, runId)) throw new AppError("NOT_PAYABLE", "That voyage cannot be paid.", 409);
         if (runs.placement(row) !== "review") throw new AppError("NOT_PAYABLE", "That voyage cannot be paid.", 409);
         if (openRequest(sqlite, guildId, runId)) throw new AppError("NOT_PAYABLE", "That voyage cannot be paid.", 409);
         if (runs.quoteHash(row) !== quoteHash) throw new AppError("STALE", "This voyage changed. Reload and try again.", 409, { version: row.version });

@@ -527,11 +527,14 @@ export function holdsPayment(input: {
   outcome: CargoOutcome | null;
   attendanceVerificationRequired: boolean;
   attendanceVerified: boolean;
+  calculatorVerificationRequired?: boolean;
+  calculatorVerified?: boolean;
 }): boolean {
   if (input.findings.some(findingHoldsPayment)) return true;
   if (input.failedCheck) return true;
   if (input.outcome !== null && input.outcome !== "delivered") return true;
   if (input.attendanceVerificationRequired && !input.attendanceVerified) return true;
+  if (input.calculatorVerificationRequired && !input.calculatorVerified) return true;
   return false;
 }
 
@@ -777,6 +780,7 @@ export const cargoEvidenceItemSchema = z.object({
   createdAt: z.string(),
   readingStatus: z.enum(["none", "pending", "done", "failed", "cancelled"]).nullable(),
   cargoType: cargoTypeSchema.nullable().optional(),
+  decodedOk: z.boolean().nullable().optional(),
 });
 
 export const cargoFindingSchema = z.object({
@@ -848,6 +852,16 @@ export const cargoPlayerRunSchema = z.object({
   calculatorEvidenceId: z.string().nullable().optional(),
   playerStatement: z.string().nullable().optional(),
   decisionReason: z.string().nullable().optional(),
+  calculatorStatus: z.enum(["missing", "inaccessible", "corrupt", "scan_failed", "verified", "ready"]).optional(),
+  calculatorVerification: z
+    .object({
+      actorUserId: z.string(),
+      actorName: z.string().nullable().optional(),
+      verifiedAt: z.string(),
+      evidenceId: z.string(),
+    })
+    .nullable()
+    .optional(),
 });
 
 export const cargoReviewerRunSchema = cargoPlayerRunSchema.extend({

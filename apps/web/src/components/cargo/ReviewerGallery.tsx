@@ -4,6 +4,7 @@ import { categoryLabel } from "../../lib/cargo-evidence";
 import {
   arrivalMeasurement,
   calculatorPhoto,
+  calculatorScanNote,
   calculatorUnreadable,
   defaultReviewerPhotoId,
   measurementTone,
@@ -81,7 +82,7 @@ export function ReviewerGallery({
         ) : null}
       </div>
       {run.photosRemoved ? <p>Photos removed.</p> : null}
-      {calculatorUnreadable(run) ? <p className="loss cargo-review-scan-note">Calculator unavailable. A readable calculator is required for payment.</p> : null}
+      {calculatorScanNote(run) ? <p className={calculatorUnreadable(run) ? "loss cargo-review-scan-note" : "muted cargo-review-scan-note"}>{calculatorScanNote(run)}</p> : null}
       {selected ? (
         <button
           className="cargo-review-primary"
@@ -118,7 +119,7 @@ export function ReviewerGallery({
             slot.kind === "missing" ? (
               <div className="cargo-review-slot" role="listitem" key={`missing-${slot.category}`}>
                 <div className="cargo-review-missing" aria-label={`${slot.label} missing`}>
-                  {slot.unreadable ? "Unreadable" : "—"}
+                  {slot.unreadable ? "Missing" : "—"}
                 </div>
                 <span className="muted">{slot.label}</span>
               </div>

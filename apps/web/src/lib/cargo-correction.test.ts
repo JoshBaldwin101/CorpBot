@@ -39,6 +39,13 @@ describe("cargo reviewer corrections", () => {
     expect(result).toEqual({ error: "Travelled distance cannot be blank. Enter the current value, including 0 if that is correct." });
   });
 
+  it("rejects alphabetic and malformed pasted numeric values", () => {
+    const baseline = initialCorrectionState(pilot);
+    expect(buildCorrectionPayload({ run: pilot, form: { ...baseline, travelled: "37km" }, baseline })).toEqual({ error: "Travelled distance must be a number." });
+    expect(buildCorrectionPayload({ run: pilot, form: { ...baseline, speed: "14.1 knots" }, baseline })).toEqual({ error: "Maximum speed must be a number." });
+    expect(buildCorrectionPayload({ run: pilot, form: { ...baseline, delivered: { coal: "12.5" } }, baseline })).toEqual({ error: "coal delivered must be a whole number." });
+  });
+
   it("preserves an intentionally entered zero", () => {
     const baseline = initialCorrectionState(pilot);
     const form = { ...baseline, speed: "0" };

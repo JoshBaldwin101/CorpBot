@@ -6,6 +6,7 @@ import {
   formatCargoKnots,
   isClosedState,
   isFullLossOutcome,
+  parseCargoMeasurement,
   type CargoReviewerRun,
 } from "@corpbot/shared";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
@@ -24,8 +25,8 @@ import {
 import { reviewerPrimaryAction, reviewerSecondaryActions } from "../../lib/cargo-decision";
 import { formatHistoryWhen, reviewerHistoryItems, reviewerTechnicalHistory } from "../../lib/cargo-history";
 import { associatedReadingPhoto, readingSourceLabelForField, suggestedEvidenceRequest } from "../../lib/cargo-request";
-import { reviewerBreakdownRows, type ReviewerMoney } from "../../lib/cargo-review";
-import { UnitInput } from "../UnitInput";
+import { calculatorNeedsManualVerification, calculatorPhoto, reviewerBreakdownRows, type ReviewerMoney } from "../../lib/cargo-review";
+import { CargoNumberInput } from "./CargoNumberInput";
 import { Modal } from "../ui";
 import { CargoImage } from "./CargoImage";
 
@@ -38,6 +39,7 @@ export type ReviewerToolDialog =
   | "bonus"
   | "attendance"
   | "verify"
+  | "verify-calculator"
   | "flag"
   | "reverse"
   | "deny"
@@ -54,6 +56,7 @@ export function ReviewerTools({
   dialog,
   correctField,
   requestFinding,
+  requestIntent = "general",
   onDialog,
   onCorrectField,
   onReload,
@@ -65,6 +68,7 @@ export function ReviewerTools({
   dialog: ReviewerToolDialog;
   correctField: string | null;
   requestFinding: CargoReviewerRun["findings"][number] | null;
+  requestIntent?: "calculator" | "general";
   onDialog: (dialog: ReviewerToolDialog) => void;
   onCorrectField: (field: string | null) => void;
   onReload: () => void;
@@ -115,6 +119,9 @@ export function ReviewerTools({
             ) : null}
             {!closed && !run.openRequest ? <DropdownMenu.Item onSelect={() => onDialog("request")}>Request evidence</DropdownMenu.Item> : null}
             {!closed && !fullLoss ? <DropdownMenu.Item onSelect={() => onDialog("correct")}>Correct a reading</DropdownMenu.Item> : null}
+            {!closed && calculatorNeedsManualVerification(run) ? (
+              <DropdownMenu.Item onSelect={() => onDialog("verify-calculator")}>Verify calculator</DropdownMenu.Item>
+            ) : null}
             {!closed && run.state === "submitted" && !fullLoss ? (
               <DropdownMenu.Item onSelect={() => onDialog("bonus")}>{run.distanceBonusRemoved ? "Restore distance bonus" : "Remove distance bonus"}</DropdownMenu.Item>
             ) : null}
@@ -152,6 +159,14 @@ export function ReviewerTools({
         guildId={guildId}
         run={run}
         finding={requestFinding}
+        intent={requestIntent}
+        onClose={() => onDialog(null)}
+        onReload={onReload}
+      />
+      <VerifyCalculatorDialog
+        open={dialog === "verify-calculator"}
+        guildId={guildId}
+        run={run}
         onClose={() => onDialog(null)}
         onReload={onReload}
       />
@@ -288,6 +303,7 @@ function RequestDialog({
   guildId,
   run,
   finding,
+  intent,
   onClose,
   onReload,
 }: {
@@ -295,10 +311,11 @@ function RequestDialog({
   guildId: string;
   run: CargoReviewerRun;
   finding: CargoReviewerRun["findings"][number] | null;
+  intent: "calculator" | "general";
   onClose: () => void;
   onReload: () => void;
 }) {
-  const suggested = suggestedEvidenceRequest(run, finding);
+  const suggested = suggestedEvidenceRequest(run, finding, intent);
   const [question, setQuestion] = useState(suggested);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -308,9 +325,9 @@ function RequestDialog({
   findingRef.current = finding;
   useEffect(() => {
     if (!open) return;
-    setQuestion(suggestedEvidenceRequest(runRef.current, findingRef.current));
+    setQuestion(suggestedEvidenceRequest(runRef.current, findingRef.current, intent));
     setError(null);
-  }, [finding?.id, open, run.id]);
+  }, [finding?.id, intent, open, run.id]);
   const missing = suggestedEvidenceRequest(run, finding);
   return (
     <Modal open={open} title="Request evidence" onClose={onClose} closeDisabled={busy} backdropDismissDisabled={busy || Boolean(question.trim())}>
@@ -452,6 +469,110 @@ function RequestViewDialog({
   );
 }
 
+function VerifyCalculatorDialog({
+  open,
+  guildId,
+  run,
+  onClose,
+  onReload,
+}: {
+  open: boolean;
+  guildId: string;
+  run: CargoReviewerRun;
+  onClose: () => void;
+  onReload: () => void;
+}) {
+  const calculator = calculatorPhoto(run);
+  const baseline = useRef(initialCorrectionState(run));
+  const [form, setForm] = useState<CorrectionFormState>(baseline.current);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    const incoming = initialCorrectionState(run);
+    baseline.current = incoming;
+    setForm(incoming);
+    setError(null);
+  }, [open, run]);
+  const confirm = () => {
+    if (!calculator) {
+      setError("A calculator screenshot is required before verification.");
+      return;
+    }
+    const travelled = parseCargoMeasurement(form.travelled, "travelled", "Travelled distance");
+    const direct = parseCargoMeasurement(form.direct, "direct", "Direct distance");
+    const speed = parseCargoMeasurement(form.speed, "speed", "Maximum speed");
+    if (!travelled.ok) {
+      setError(travelled.error);
+      return;
+    }
+    if (!direct.ok) {
+      setError(direct.error);
+      return;
+    }
+    if (!speed.ok) {
+      setError(speed.error);
+      return;
+    }
+    if (travelled.value == null || speed.value == null) {
+      setError("Enter the calculator readings, including 0 if that is correct.");
+      return;
+    }
+    setBusy(true);
+    void apiSend(`/api/guilds/${guildId}/cargo/runs/${run.id}/verify-calculator`, "POST", {
+      requestId: cargoRequestId(),
+      expectedVersion: run.version,
+      evidenceId: calculator.id,
+      travelledMetres: Math.round(travelled.value * 1000),
+      ...(direct.value != null ? { directMetres: Math.round(direct.value * 1000) } : {}),
+      maxSpeedHundredths: Math.round(speed.value * 100),
+    })
+      .then(() => {
+        onClose();
+        onReload();
+      })
+      .catch((caught: unknown) => setError(caught instanceof Error ? `${caught.message} Your readings are still here.` : "Could not save. Your readings are still here."))
+      .finally(() => setBusy(false));
+  };
+  return (
+    <Modal open={open} title="Verify calculator" onClose={onClose} closeDisabled={busy} backdropDismissDisabled={busy}>
+      <p>
+        {run.ownerName} · Voyage #{run.number}
+      </p>
+      <p className="muted">Inspect the screenshot and confirm that these readings match it. You can correct a reading before confirming.</p>
+      {calculator ? (
+        <div className="cargo-review-correction-photo">
+          <p className="muted">Distance calculator</p>
+          <CargoImage guildId={guildId} runId={run.id} evidenceId={calculator.id} alt="Distance calculator" className="cargo-review-primary-image" />
+        </div>
+      ) : (
+        <p className="loss">No calculator screenshot is attached.</p>
+      )}
+      <label className="cargo-field">
+        <span>Travelled · {formatCargoKm(run.travelledMetres)}</span>
+        <CargoNumberInput field="travelled" unit="km" value={form.travelled} onValueChange={(travelled) => setForm((current) => ({ ...current, travelled }))} />
+      </label>
+      <label className="cargo-field">
+        <span>Direct · {formatCargoKm(run.directMetres)}</span>
+        <CargoNumberInput field="direct" unit="km" value={form.direct} onValueChange={(direct) => setForm((current) => ({ ...current, direct }))} />
+      </label>
+      <label className="cargo-field">
+        <span>Maximum speed · {formatCargoKnots(run.maxSpeedHundredths)}</span>
+        <CargoNumberInput field="speed" unit="kn" value={form.speed} onValueChange={(speed) => setForm((current) => ({ ...current, speed }))} />
+      </label>
+      {error ? <p className="loss">{error}</p> : null}
+      <div className="modal-actions cargo-review-dialog-actions">
+        <button className="pill ghost" type="button" onClick={onClose} disabled={busy}>
+          Cancel
+        </button>
+        <button className="cargo-review-primary-action outline" type="button" disabled={busy || !calculator} onClick={confirm}>
+          Confirm readings
+        </button>
+      </div>
+    </Modal>
+  );
+}
+
 function CorrectDialog({
   open,
   guildId,
@@ -501,25 +622,26 @@ function CorrectDialog({
       )}
       <label className="cargo-field">
         <span>Travelled · {formatCargoKm(run.travelledMetres)}</span>
-        <UnitInput unit="km" value={form.travelled} onChange={(event) => setForm((current) => ({ ...current, travelled: event.target.value }))} />
+        <CargoNumberInput field="travelled" unit="km" value={form.travelled} onValueChange={(travelled) => setForm((current) => ({ ...current, travelled }))} />
       </label>
       <label className="cargo-field">
         <span>Direct · {formatCargoKm(run.directMetres)}</span>
-        <UnitInput unit="km" value={form.direct} onChange={(event) => setForm((current) => ({ ...current, direct: event.target.value }))} />
+        <CargoNumberInput field="direct" unit="km" value={form.direct} onValueChange={(direct) => setForm((current) => ({ ...current, direct }))} />
       </label>
       <label className="cargo-field">
         <span>Maximum speed · {formatCargoKnots(run.maxSpeedHundredths)}</span>
-        <UnitInput unit="kn" value={form.speed} onChange={(event) => setForm((current) => ({ ...current, speed: event.target.value }))} />
+        <CargoNumberInput field="speed" unit="kn" value={form.speed} onValueChange={(speed) => setForm((current) => ({ ...current, speed }))} />
       </label>
       {run.lines.map((line) => (
         <label className="cargo-field" key={line.type}>
           <span>
             {cargoTypeLabel(line.type)} delivered · {line.delivered ?? "Unavailable"}
           </span>
-          <UnitInput
+          <CargoNumberInput
+            field="delivered"
             unit={cargoQuantityUnit(line.type)}
             value={form.delivered[line.type] ?? ""}
-            onChange={(event) => setForm((current) => ({ ...current, delivered: { ...current.delivered, [line.type]: event.target.value } }))}
+            onValueChange={(delivered) => setForm((current) => ({ ...current, delivered: { ...current.delivered, [line.type]: delivered } }))}
           />
         </label>
       ))}

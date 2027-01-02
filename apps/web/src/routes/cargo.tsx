@@ -33,7 +33,7 @@ import { SearchSelect } from "../components/cargo/SearchSelect";
 import { ReviewerQueueList } from "../components/cargo/ReviewerQueue";
 import { ReviewerVoyage } from "../components/cargo/ReviewerVoyage";
 import { VoyageRun } from "../components/cargo/VoyageRun";
-import { UnitInput } from "../components/UnitInput";
+import { CargoNumberInput } from "../components/cargo/CargoNumberInput";
 import { Brand, Modal } from "../components/ui";
 import { apiDelete, apiGet, apiSend, apiUpload, useGet } from "../lib/api";
 import { useDebouncedValue } from "../lib/debounce";
@@ -1243,19 +1243,23 @@ function FinishForm({
   const [assistAuxiliaryEngine, setAssistAuxiliaryEngine] = useState(Boolean(run.assistAuxiliaryEngine));
   const form = { travelled, speed, delivered, loaded, lostCargo, declarations };
   const saveDraft = () => {
-    const payload = buildDraftPayload({ run, form, pinnedEditVersion: pinnedEditVersion.current, baseline: baseline.current });
-    return apiSend<{ editVersion: number }>(`/api/guilds/${guildId}/cargo/runs/${run.id}/draft`, "PATCH", {
-      requestId: cargoRequestId(),
-      ...payload,
-      assistMostOfTrip: assistMostOfTrip,
-      assistPropulsion: assistMostOfTrip ? assistPropulsion : null,
-      assistAuxiliaryEngine: assistAuxiliaryEngine,
-    }).then((saved) => {
-      pinnedEditVersion.current = saved.editVersion;
-      setSavedEditVersion(saved.editVersion);
-      baseline.current = { ...form };
-      return saved;
-    });
+    try {
+      const payload = buildDraftPayload({ run, form, pinnedEditVersion: pinnedEditVersion.current, baseline: baseline.current });
+      return apiSend<{ editVersion: number }>(`/api/guilds/${guildId}/cargo/runs/${run.id}/draft`, "PATCH", {
+        requestId: cargoRequestId(),
+        ...payload,
+        assistMostOfTrip: assistMostOfTrip,
+        assistPropulsion: assistMostOfTrip ? assistPropulsion : null,
+        assistAuxiliaryEngine: assistAuxiliaryEngine,
+      }).then((saved) => {
+        pinnedEditVersion.current = saved.editVersion;
+        setSavedEditVersion(saved.editVersion);
+        baseline.current = { ...form };
+        return saved;
+      });
+    } catch (caught) {
+      return Promise.reject(caught);
+    }
   };
   const visibleEstimate = previewEstimate({
     lines: run.lines.map((line) => ({
@@ -1281,7 +1285,7 @@ function FinishForm({
           apiSend(`/api/guilds/${guildId}/cargo/runs/${run.id}/submit`, "POST", {
             requestId: cargoRequestId(),
             expectedEditVersion: nextSubmitEditVersion(savedEditVersion, saved.editVersion),
-            statement: "This voyage followed the cargo rules",
+            statement: "",
             declarations,
           }).then(() => onDone()),
         );
@@ -1295,11 +1299,11 @@ function FinishForm({
       {run.lines.map((line) => (
         <label className="cargo-field" key={line.type}>
           <span>{cargoLabel(line.type)} delivered</span>
-          <UnitInput
+          <CargoNumberInput
+            field="delivered"
             unit={cargoQuantityUnit(line.type)}
-            inputMode="decimal"
             value={delivered[line.type] ?? ""}
-            onChange={(event) => setDelivered((current) => ({ ...current, [line.type]: event.target.value }))}
+            onValueChange={(value) => setDelivered((current) => ({ ...current, [line.type]: value }))}
           />
         </label>
       ))}
@@ -1307,11 +1311,11 @@ function FinishForm({
         ? run.lines.map((line) => (
             <label className="cargo-field" key={`${line.type}-loaded`}>
               <span>{cargoLabel(line.type)} loaded</span>
-              <UnitInput
+              <CargoNumberInput
+                field="loaded"
                 unit={cargoQuantityUnit(line.type)}
-                inputMode="decimal"
                 value={loaded[line.type] ?? ""}
-                onChange={(event) => setLoaded((current) => ({ ...current, [line.type]: event.target.value }))}
+                onValueChange={(value) => setLoaded((current) => ({ ...current, [line.type]: value }))}
               />
             </label>
           ))
@@ -1345,13 +1349,12 @@ function FinishForm({
       ) : null}
       <label className="cargo-field">
         <span>Travelled km</span>
-        <input inputMode="decimal" value={travelled} onChange={(event) => setTravelled(event.target.value)} />
+        <CargoNumberInput field="travelled" value={travelled} onValueChange={setTravelled} />
       </label>
       <label className="cargo-field">
         <span>Maximum speed kn</span>
-        <input inputMode="decimal" value={speed} onChange={(event) => setSpeed(event.target.value)} />
+        <CargoNumberInput field="speed" value={speed} onValueChange={setSpeed} />
       </label>
-      <p>This voyage followed the cargo rules.</p>
       <details className="cargo-section">
         <summary>Something to declare</summary>
         {[...CARGO_RULE_BY_ID.values()]

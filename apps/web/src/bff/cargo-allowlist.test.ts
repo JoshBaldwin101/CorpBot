@@ -12,6 +12,7 @@ describe("cargo allowlist", () => {
     expect(isAllowed("GET", `/api/guilds/${guild}/cargo/members`)).toBe(true);
     expect(isAllowed("GET", `/api/guilds/${guild}/cargo/ready`)).toBe(true);
     expect(isAllowed("POST", `/api/guilds/${guild}/cargo/runs/${run}/evidence`)).toBe(true);
+    expect(isAllowed("POST", `/api/guilds/${guild}/cargo/runs/${run}/verify-calculator`)).toBe(true);
     expect(isAllowed("PATCH", `/api/guilds/${guild}/cargo/runs/${run}/evidence/${evidence}`)).toBe(true);
     expect(isAllowed("GET", `/api/guilds/${guild}/cargo/runs/${run}/evidence/${evidence}`)).toBe(true);
     expect(isAllowed("POST", `/api/guilds/${guild}/cargo/admin`)).toBe(false);

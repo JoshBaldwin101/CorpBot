@@ -1,4 +1,4 @@
-import { parseCargoNumber } from "./cargo-action";
+import { parseCargoMeasurement } from "@corpbot/shared";
 
 export type CorrectionLine = {
   type: string;
@@ -91,11 +91,11 @@ export function applyCorrectionRefresh(current: CorrectionFormState, incoming: C
   return dirty ? current : incoming;
 }
 
-function parseRequiredNumber(value: string, label: string): { ok: true; value: number } | { ok: false; error: string } {
-  const parsed = parseCargoNumber(value);
-  if (parsed === null) return { ok: false, error: `${label} cannot be blank. Enter the current value, including 0 if that is correct.` };
-  if (parsed === undefined || parsed < 0) return { ok: false, error: `${label} must be a number.` };
-  return { ok: true, value: parsed };
+function parseRequiredNumber(value: string, field: string, label: string): { ok: true; value: number } | { ok: false; error: string } {
+  const parsed = parseCargoMeasurement(value, field, label);
+  if (!parsed.ok) return parsed;
+  if (parsed.value === null) return { ok: false, error: `${label} cannot be blank. Enter the current value, including 0 if that is correct.` };
+  return { ok: true, value: parsed.value };
 }
 
 export function buildCorrectionPayload(input: {
@@ -105,17 +105,17 @@ export function buildCorrectionPayload(input: {
 }): { payload: CorrectionPayload } | { error: string } {
   const payload: CorrectionPayload = {};
   if (input.form.travelled !== input.baseline.travelled) {
-    const parsed = parseRequiredNumber(input.form.travelled, "Travelled distance");
+    const parsed = parseRequiredNumber(input.form.travelled, "travelled", "Travelled distance");
     if (!parsed.ok) return { error: parsed.error };
     payload.travelledMetres = Math.round(parsed.value * 1000);
   }
   if (input.form.direct !== input.baseline.direct) {
-    const parsed = parseRequiredNumber(input.form.direct, "Direct distance");
+    const parsed = parseRequiredNumber(input.form.direct, "direct", "Direct distance");
     if (!parsed.ok) return { error: parsed.error };
     payload.directMetres = Math.round(parsed.value * 1000);
   }
   if (input.form.speed !== input.baseline.speed) {
-    const parsed = parseRequiredNumber(input.form.speed, "Maximum speed");
+    const parsed = parseRequiredNumber(input.form.speed, "speed", "Maximum speed");
     if (!parsed.ok) return { error: parsed.error };
     payload.maxSpeedHundredths = Math.round(parsed.value * 100);
   }
@@ -126,9 +126,8 @@ export function buildCorrectionPayload(input: {
     const next = input.form.delivered[line.type] ?? "";
     const previous = input.baseline.delivered[line.type] ?? "";
     if (next === previous) continue;
-    const parsed = parseRequiredNumber(next, `${line.type} delivered`);
+    const parsed = parseRequiredNumber(next, "delivered", `${line.type} delivered`);
     if (!parsed.ok) return { error: parsed.error };
-    if (!Number.isInteger(parsed.value)) return { error: `${line.type} delivered must be a whole number.` };
     const lost = line.lost ?? 0;
     changedLines.push({ type: line.type, delivered: parsed.value, lost, loaded: parsed.value + lost });
   }
