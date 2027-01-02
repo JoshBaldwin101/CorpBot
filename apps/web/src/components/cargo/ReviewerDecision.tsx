@@ -44,7 +44,7 @@ export function ReviewerDecision({
   findingActive: boolean;
   requestedDialog?: "deny" | "record-loss" | "confirm-cancel" | "close" | null;
   onOpenFinding: (id: string) => void;
-  onOpenTool?: (dialog: "request" | "view-request" | "verify") => void;
+  onOpenTool?: (dialog: "request" | "view-request" | "verify" | "verify-calculator") => void;
   onRequestedDialog?: () => void;
   onReload: () => void;
 }) {
@@ -225,6 +225,7 @@ export function ReviewerDecision({
     if (action.kind === "confirm-cancel") openDialog("confirm-cancel");
     if (action.kind === "close") openDialog("close");
     if (action.kind === "request-calculator") onOpenTool?.("request");
+    if (action.kind === "verify-calculator") onOpenTool?.("verify-calculator");
     if (action.kind === "review-evidence" || action.kind === "view-request") onOpenTool?.("view-request");
     if (action.kind === "verify-attendance") onOpenTool?.("verify");
     if (action.kind === "check-payment") void reconcilePayment();

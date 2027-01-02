@@ -17,7 +17,7 @@ import {
   type ModalSubmitInteraction,
   type VoiceState,
 } from "discord.js";
-import { CARGO_RULE_BY_ID, canPlayerUploadEvidence, isClosedState, type CargoRunState, type CargoType } from "@corpbot/shared";
+import { CARGO_RULE_BY_ID, canPlayerUploadEvidence, isClosedState, parseCargoMeasurement, type CargoRunState, type CargoType } from "@corpbot/shared";
 import type { Services } from "../domains/services.js";
 import { AppError } from "../errors.js";
 import { cargoHash } from "../domains/cargo/hash.js";
@@ -486,17 +486,27 @@ export async function replyToCargoComponent(
     if (interaction.isModalSubmit() && id.startsWith("cg:values:")) {
       const [, , runId, cargoType, lostFlag] = id.split(":");
       const run = services.cargo.runs.load(interaction.guildId, runId ?? "");
-      const travelled = Number(interaction.fields.getTextInputValue("travelled"));
-      const speed = Number(interaction.fields.getTextInputValue("speed"));
-      const delivered = Number(interaction.fields.getTextInputValue("delivered"));
+      const travelled = parseCargoMeasurement(interaction.fields.getTextInputValue("travelled"), "travelled", "Travelled distance");
+      const speed = parseCargoMeasurement(interaction.fields.getTextInputValue("speed"), "speed", "Maximum speed");
+      const delivered = parseCargoMeasurement(interaction.fields.getTextInputValue("delivered"), "delivered", "Delivered cargo");
       const loadedRaw = lostFlag === "1" ? interaction.fields.getTextInputValue("loaded") : "";
-      const loaded = lostFlag === "1" ? Number(loadedRaw) : delivered;
+      const loaded = lostFlag === "1" ? parseCargoMeasurement(loadedRaw, "loaded", "Loaded cargo") : delivered;
+      if (!travelled.ok || !speed.ok || !delivered.ok || !loaded.ok) {
+        throw new AppError("INVALID", "Enter distances and speeds as numbers, and cargo quantities as whole numbers.", 422);
+      }
       services.cargo.runs.draft(interaction.guildId, run.id, actor(interaction), {
         requestId: `ix:${interaction.id}`,
         expectedEditVersion: run.edit_version,
-        travelledMetres: Number.isFinite(travelled) ? Math.round(travelled * 1000) : null,
-        maxSpeedHundredths: Number.isFinite(speed) ? Math.round(speed * 100) : null,
-        lines: [{ type: cargoType as CargoType, loaded, delivered, lost: lostFlag === "1" ? loaded - delivered : 0 }],
+        travelledMetres: travelled.value == null ? null : Math.round(travelled.value * 1000),
+        maxSpeedHundredths: speed.value == null ? null : Math.round(speed.value * 100),
+        lines: [
+          {
+            type: cargoType as CargoType,
+            loaded: loaded.value,
+            delivered: delivered.value,
+            lost: lostFlag === "1" && loaded.value != null && delivered.value != null ? loaded.value - delivered.value : 0,
+          },
+        ],
         lostCargo: lostFlag === "1",
       });
       await interaction.reply({ ...panel(services.cargo.runs.playerView(services.cargo.runs.load(interaction.guildId, run.id)), origin, interaction.guildId), flags: MessageFlags.Ephemeral });
@@ -701,7 +711,7 @@ export async function replyToCargoComponent(
         actor(interaction),
         `ix:${interaction.id}`,
         run.edit_version,
-        "This voyage followed the cargo rules",
+        "",
         JSON.parse(run.declarations_json || "[]") as string[],
       );
       await interaction.update({ content: `Voyage #${run.number} submitted.`, components: [] });
@@ -914,7 +924,7 @@ function panel(
     ),
   );
   return {
-    content: `#${run.number} ${run.fromPort} to ${run.toPort}${run.estimate !== null ? ` · ${run.estimate}` : ""} · ${voyageStateLabel(run.state)}${values}${question}${live}\nThis voyage followed the cargo rules.\n${origin}/app/${guildId}/cargo/${run.id}`,
+    content: `#${run.number} ${run.fromPort} to ${run.toPort}${run.estimate !== null ? ` · ${run.estimate}` : ""} · ${voyageStateLabel(run.state)}${values}${question}${live}\n${origin}/app/${guildId}/cargo/${run.id}`,
     components,
   };
 }

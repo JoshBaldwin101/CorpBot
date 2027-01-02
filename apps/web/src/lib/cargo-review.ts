@@ -8,6 +8,7 @@ import {
   isClosedState,
   isFullLossOutcome,
   lossOutcomeLabel,
+  genuineCargoPlayerStatement,
   photoCategoryLabel,
   voyageArrived,
   type CargoReviewerRun,
@@ -108,10 +109,37 @@ export function calculatorPhoto(run: CargoReviewerRun | undefined) {
   return [...run.evidence].reverse().find((item) => item.category === "distance_calculator" && !item.reviewerOnly);
 }
 
-export function calculatorUnreadable(run: CargoReviewerRun): boolean {
+export function calculatorStatus(run: CargoReviewerRun): NonNullable<CargoReviewerRun["calculatorStatus"]> {
+  if (run.calculatorStatus) return run.calculatorStatus;
   const calculator = calculatorPhoto(run);
-  if (calculator?.readingStatus === "failed") return true;
+  if (!calculator) return "missing";
+  if (calculator.decodedOk === false) return "corrupt";
+  if (run.calculatorVerification && run.calculatorVerification.evidenceId === calculator.id) return "verified";
+  if (calculator.readingStatus === "failed") return "scan_failed";
+  return "ready";
+}
+
+export function calculatorUnreadable(run: CargoReviewerRun): boolean {
+  const status = calculatorStatus(run);
+  if (status === "missing" || status === "inaccessible" || status === "corrupt") return true;
   return run.findings.some((finding) => finding.ruleId === "calculator_missing" && (finding.status === "open" || finding.status === "confirmed"));
+}
+
+export function calculatorNeedsManualVerification(run: CargoReviewerRun): boolean {
+  return calculatorStatus(run) === "scan_failed";
+}
+
+export function calculatorScanNote(run: CargoReviewerRun): string | null {
+  const status = calculatorStatus(run);
+  if (status === "missing") return "No calculator screenshot is attached. A readable calculator is required for payment.";
+  if (status === "inaccessible") return "The calculator screenshot cannot be opened. A readable calculator is required for payment.";
+  if (status === "corrupt") return "The calculator screenshot could not be opened. A readable calculator is required for payment.";
+  if (status === "scan_failed") return "Automatic reading failed. Inspect the screenshot and verify the readings, or request a new calculator screenshot.";
+  if (status === "verified") {
+    const who = run.calculatorVerification?.actorName?.trim();
+    return who ? `Calculator readings verified by ${who}.` : "Calculator readings verified.";
+  }
+  return null;
 }
 
 export function defaultReviewerPhotoId(run: CargoReviewerRun): string | null {
@@ -120,8 +148,9 @@ export function defaultReviewerPhotoId(run: CargoReviewerRun): string | null {
 
 export function readingSourceLabel(photo: CargoReviewerRun["evidence"][number] | undefined, run: CargoReviewerRun): string | null {
   if (!photo) return null;
+  if (photo.category === "distance_calculator" && run.calculatorVerification?.evidenceId === photo.id) return "Reviewer verified";
   if (photo.readingStatus === "done") return "Image scan";
-  if (photo.readingStatus === "failed") return "Unreadable";
+  if (photo.readingStatus === "failed") return "Scan failed";
   if (photo.readingStatus === "pending") return "Scanning";
   const related = relatedReadingFields(photo.category);
   const sources = (run.readings ?? []).filter((reading) => related.includes(reading.field)).map((reading) => reading.source);
@@ -175,6 +204,7 @@ export function paymentHeld(run: CargoReviewerRun): boolean {
   if (run.outcome && run.outcome !== "delivered") return true;
   if (run.openRequest) return true;
   if (run.findings.some(findingHoldsPayment)) return true;
+  if (calculatorNeedsManualVerification(run)) return true;
   if (run.queue === "flagged" || run.queue === "waiting") return true;
   return false;
 }
@@ -306,10 +336,10 @@ export function measurementTone(run: CargoReviewerRun, field: "travelled" | "spe
 
 export function reviewerLossCopy(run: CargoReviewerRun): { title: string; statement: string | null } | null {
   if (run.outcome === "cancel_request") {
-    return { title: "Cancellation requested", statement: run.playerStatement ?? null };
+    return { title: "Cancellation requested", statement: genuineCargoPlayerStatement(run.playerStatement) };
   }
   if (isFullLossOutcome(run.outcome) || run.state === "loss_recorded") {
-    return { title: lossOutcomeLabel(run.outcome), statement: run.playerStatement ?? null };
+    return { title: lossOutcomeLabel(run.outcome), statement: genuineCargoPlayerStatement(run.playerStatement) };
   }
   return null;
 }

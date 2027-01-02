@@ -34,6 +34,7 @@ const ACTION_TITLES: Record<string, string> = {
   reopen: "Finding reopened",
   finding: "Voyage flagged for review",
   "verify-attendance": "Attendance verified",
+  "verify-calculator": "Calculator readings verified",
   note: "Internal note added",
   distance_bonus_removed: "Distance bonus removed",
   distance_bonus_restored: "Distance bonus restored",

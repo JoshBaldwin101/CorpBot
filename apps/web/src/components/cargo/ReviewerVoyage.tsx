@@ -49,6 +49,7 @@ export function ReviewerVoyage({
   const [toolDialog, setToolDialog] = useState<ReviewerToolDialog>(null);
   const [correctField, setCorrectField] = useState<string | null>(null);
   const [requestFindingId, setRequestFindingId] = useState<string | null>(null);
+  const [requestIntent, setRequestIntent] = useState<"calculator" | "general">("general");
   const markCalculatorReady = useCallback(() => setCalculatorReady(true), []);
   const selectFinding = useCallback((id: string | null) => {
     setActiveFindingId(id);
@@ -116,6 +117,8 @@ export function ReviewerVoyage({
             onPreferredPhoto={setPreferredPhotoId}
             onRequestEvidence={(findingId) => {
               setRequestFindingId(findingId);
+              const finding = run.findings.find((item) => item.id === findingId);
+              setRequestIntent(finding?.ruleId === "calculator_missing" ? "calculator" : "general");
               setToolDialog(run.openRequest ? "view-request" : "request");
             }}
           />
@@ -129,7 +132,10 @@ export function ReviewerVoyage({
               toolDialog === "deny" || toolDialog === "record-loss" || toolDialog === "confirm-cancel" || toolDialog === "close" ? toolDialog : null
             }
             onOpenFinding={selectFinding}
-            onOpenTool={(dialog) => setToolDialog(dialog)}
+            onOpenTool={(dialog) => {
+              if (dialog === "request") setRequestIntent("calculator");
+              setToolDialog(dialog);
+            }}
             onRequestedDialog={() => setToolDialog(null)}
             onReload={onReload}
           />
@@ -141,7 +147,15 @@ export function ReviewerVoyage({
             dialog={toolDialog === "deny" || toolDialog === "record-loss" || toolDialog === "confirm-cancel" || toolDialog === "close" ? null : toolDialog}
             correctField={correctField}
             requestFinding={run.findings.find((finding) => finding.id === requestFindingId) ?? null}
-            onDialog={setToolDialog}
+            requestIntent={requestIntent}
+            onDialog={(dialog) => {
+              if (dialog === "request") setRequestIntent("general");
+              if (dialog == null) {
+                setRequestIntent("general");
+                setRequestFindingId(null);
+              }
+              setToolDialog(dialog);
+            }}
             onCorrectField={setCorrectField}
             onReload={onReload}
           />

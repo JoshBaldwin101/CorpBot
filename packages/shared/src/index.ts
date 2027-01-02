@@ -224,6 +224,18 @@ export {
   FULL_LOSS_OUTCOMES,
   ruleClassSchema,
 } from "./cargo.js";
+export {
+  cargoDecimalPlaces,
+  cargoNumberDraftAllowed,
+  cargoNumberKindForField,
+  nextCargoNumberDraft,
+  normalizeCargoNumberDraft,
+  parseCargoMeasurement,
+  parseCargoNumberInput,
+  sanitizeCargoNumberInput,
+} from "./cargo-number.js";
+export type { CargoNumberKind, ParsedCargoNumber } from "./cargo-number.js";
+export { CARGO_FOLLOWED_RULES_STATEMENT, genuineCargoPlayerStatement } from "./cargo-statement.js";
 export type {
   CargoAck,
   CargoBonuses,

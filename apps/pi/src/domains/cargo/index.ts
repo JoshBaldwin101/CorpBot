@@ -112,6 +112,9 @@ export function createCargo(
       .prepare("SELECT 1 AS ok FROM cargo_readings WHERE guild_id = ? AND run_id = ? AND field = ? AND source = 'reviewer' LIMIT 1")
       .get(guildId, runId, field);
     if (reviewer) return true;
+    if (runs.currentCalculatorVerification(guildId, runId) && (field === "travelledKm" || field === "directKm" || field === "maxSpeedKn" || field === "avgSpeedKn")) {
+      return true;
+    }
     return Boolean(
       sqlite.prepare("SELECT 1 AS ok FROM cargo_readings WHERE guild_id = ? AND run_id = ? AND field = ? AND source = 'player' LIMIT 1").get(guildId, runId, field),
     );

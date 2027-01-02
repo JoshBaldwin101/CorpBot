@@ -78,7 +78,9 @@ export function findingActionCopy(action: FindingAction) {
 }
 
 export function missingEvidenceLabels(run: CargoReviewerRun): string[] {
-  const present = new Set(run.evidence.filter((item) => !item.reviewerOnly).map((item) => item.category));
+  const missingPhoto = run.findings.find((finding) => finding.ruleId === "missing_photo");
+  if (missingPhoto && (missingPhoto.status === "excepted" || missingPhoto.status === "dismissed")) return [];
+  const present = new Set(run.evidence.filter((item) => !item.reviewerOnly && !item.removed).map((item) => item.category));
   return requiredCategories(run)
     .filter((category) => !present.has(category))
     .map((category) => photoCategoryLabel(category));
@@ -91,7 +93,8 @@ export function associatedFindingPhoto(
   const calculator = calculatorPhoto(run);
   if (finding.ruleId === "calculator_missing") {
     if (!calculator) return { photoId: null, note: "No calculator photo is attached." };
-    if (calculator.readingStatus === "failed") return { photoId: calculator.id, note: "The attached calculator photo could not be read." };
+    if (calculator.decodedOk === false) return { photoId: calculator.id, note: "The attached calculator screenshot could not be opened." };
+    if (calculator.readingStatus === "failed") return { photoId: calculator.id, note: "Automatic reading failed. Inspect the screenshot and verify the readings if they are visible." };
     return { photoId: calculator.id, note: "Calculator photo attached for this finding." };
   }
   if (finding.ruleId === "speed_high" || finding.ruleId === "distance_short" || finding.ruleId === "noclip_teleport" || finding.ruleId === "detour") {
@@ -143,10 +146,11 @@ export function findingContext(
   const lines: string[] = [];
   const association = associatedFindingPhoto(run, finding);
   if (finding.ruleId === "declared_exception") {
-    if (run.playerStatement?.trim()) lines.push(run.playerStatement.trim());
-    else lines.push("Player statement unavailable.");
+    const statement = run.playerStatement?.trim();
+    if (statement) lines.push(statement);
     const declared = (run.declarations ?? []).map((ruleId) => CARGO_RULE_BY_ID.get(ruleId)?.label ?? ruleId);
     if (declared.length > 0) lines.push(`Declared: ${declared.join(" · ")}`);
+    else if (!statement) lines.push("The player declared an exception that is not mapped to a specific rule.");
   } else if (finding.ruleId === "missing_photo") {
     const missing = missingEvidenceLabels(run);
     lines.push(missing.length > 0 ? missing.join(" · ") : "No required categories are currently empty.");
@@ -169,7 +173,7 @@ export function findingContext(
     const attendanceLines = attendanceContext(run, extras.attendance);
     lines.push(...attendanceLines);
   } else if (finding.ruleId === "calculator_missing") {
-    lines.push(association.note ?? "A readable calculator is required for payment.");
+    lines.push(association.note ?? "A readable calculator screenshot is required for payment.");
   } else if (finding.ruleId === "nav_assist" || finding.ruleId === "auxiliary_engine") {
     lines.push(
       finding.ruleId === "nav_assist"

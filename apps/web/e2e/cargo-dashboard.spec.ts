@@ -422,7 +422,8 @@ for (const width of [1440, 390]) {
 
       await page.goto(`/app/${GUILD}/cargo/${RUN}`);
       await expect(page.getByRole("button", { name: "Submit" })).toBeVisible();
-      await expect(page.getByText("This voyage followed the cargo rules.")).toBeVisible();
+      await expect(page.getByText("This voyage followed the cargo rules.")).toHaveCount(0);
+      await expect(page.getByText("Something to declare")).toBeVisible();
       await expect(page.getByText("Estimated payout")).toBeVisible();
       await expect(page.getByText("Resized copy.")).toHaveCount(0);
       await page.getByRole("button", { name: "View Distance calculator photo" }).click();

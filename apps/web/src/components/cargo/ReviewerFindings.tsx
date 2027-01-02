@@ -1,4 +1,4 @@
-import { isClosedState, type CargoReviewerRun } from "@corpbot/shared";
+import { CARGO_RULE_BY_ID, isClosedState, type CargoReviewerRun } from "@corpbot/shared";
 import { AlertTriangle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { ApiError, apiSend, apiUpload, useGet } from "../../lib/api";
@@ -109,6 +109,9 @@ export function ReviewerFindings({
           <p>{waiting.status === "answered" ? "Player replied" : `Waiting for ${run.ownerName}`}</p>
           <p className="muted">{waiting.question}</p>
         </div>
+      ) : null}
+      {(run.declarations ?? []).length > 0 ? (
+        <p className="muted">Declared: {(run.declarations ?? []).map((ruleId) => CARGO_RULE_BY_ID.get(ruleId)?.label ?? ruleId).join(" · ")}</p>
       ) : null}
       {outstanding.length > 0 ? (
         <>

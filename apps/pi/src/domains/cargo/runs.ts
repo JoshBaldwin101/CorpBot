@@ -7,6 +7,7 @@ import {
   attendanceRow,
   evaluateChecks,
   holdsPayment,
+  genuineCargoPlayerStatement,
   hasCargoReviewerAccess,
   isClosedState,
   isFullLossOutcome,
@@ -35,7 +36,12 @@ import { readReceiptReplay, writeReceipt } from "../ledger.js";
 import { displayUser, type UniverseDomain } from "../universe.js";
 import { accessAllows, requireAccess } from "./access.js";
 import type { AttendanceDomain } from "./attendance.js";
-import { eligibleCalculator } from "./calculator.js";
+import {
+  calculatorEvidenceStatus,
+  calculatorNeedsManualVerification,
+  currentCalculatorVerification,
+  eligibleCalculator,
+} from "./calculator.js";
 import { closeEvidenceRequests, openRequest, photosForRequest, replyToEvidenceRequest } from "./evidence-requests.js";
 import { closeFindings, listFindings, raiseFinding, recheckAutomaticFindings } from "./findings.js";
 import { ackKey, cargoHash } from "./hash.js";
@@ -308,6 +314,21 @@ export function createCargoRuns(
     return eligibleCalculator(sqlite, guildId, runId) !== null;
   }
 
+  function calculatorView(row: RunRow) {
+    const verification = currentCalculatorVerification(sqlite, row.guild_id, row.id);
+    return {
+      calculatorStatus: calculatorEvidenceStatus(sqlite, row.guild_id, row.id),
+      calculatorVerification: verification
+        ? {
+            actorUserId: verification.actorUserId,
+            actorName: displayUser(sqlite, verification.actorUserId, { guildId: row.guild_id }),
+            verifiedAt: verification.createdAt,
+            evidenceId: verification.evidenceId,
+          }
+        : null,
+    };
+  }
+
   function readingRows(guildId: string, runId: string) {
     return (
       sqlite
@@ -442,7 +463,14 @@ export function createCargoRuns(
       if (missing.length > 0) openRules.add("missing_photo");
     }
     const blockingDeclarations = declarations.filter((ruleId) => CARGO_RULE_BY_ID.get(ruleId)?.class === "blocking");
-    if (blockingDeclarations.length > 0) openRules.add("declared_exception");
+    const unmappedDeclarations = declarations.filter((ruleId) => !CARGO_RULE_BY_ID.has(ruleId));
+    const mappedDeclarationFindings = new Set(
+      listFindings(sqlite, guildId, runId)
+        .filter((finding) => finding.status !== "superseded")
+        .map((finding) => finding.rule_id),
+    );
+    const uncoveredDeclarations = blockingDeclarations.filter((ruleId) => !mappedDeclarationFindings.has(ruleId));
+    if (unmappedDeclarations.length > 0 || uncoveredDeclarations.length > 0) openRules.add("declared_exception");
     for (const ruleId of declarations) {
       const rule = CARGO_RULE_BY_ID.get(ruleId);
       if (rule?.class === "adjusting") openRules.add(ruleId);
@@ -463,7 +491,7 @@ export function createCargoRuns(
         );
       }
       if (ruleId === "custom_car") return cargoHash({ custom: current.custom_car, proof: Boolean(sqlite.prepare("SELECT 1 AS ok FROM cargo_evidence WHERE guild_id = ? AND run_id = ? AND category = 'proof_of_mass' AND removed = 0 AND reviewer_only = 0").get(guildId, runId)) });
-      if (ruleId === "declared_exception") return cargoHash(blockingDeclarations);
+      if (ruleId === "declared_exception") return cargoHash({ blockingDeclarations, unmappedDeclarations, uncoveredDeclarations });
       if (ruleId === "nav_assist") return cargoHash({ aids: vessel.navigationAids, declared: declarations.includes("nav_assist") });
       if (ruleId === "auxiliary_engine") return cargoHash({ aux: vessel.auxiliaryEngine, declared: declarations.includes("auxiliary_engine") });
       return cargoHash({ lines: voyageLines, travelled: current.travelled_metres, speed: current.max_speed_hundredths });
@@ -474,8 +502,33 @@ export function createCargoRuns(
     return load(guildId, runId);
   }
 
+  function declaredExceptionRequired(guildId: string, runId: string): boolean {
+    const current = load(guildId, runId);
+    const declarations = parseJson<string[]>(current.declarations_json, []);
+    const blockingDeclarations = declarations.filter((ruleId) => CARGO_RULE_BY_ID.get(ruleId)?.class === "blocking");
+    const unmappedDeclarations = declarations.filter((ruleId) => !CARGO_RULE_BY_ID.has(ruleId));
+    const mappedDeclarationFindings = new Set(
+      listFindings(sqlite, guildId, runId)
+        .filter((finding) => finding.status !== "superseded")
+        .map((finding) => finding.rule_id),
+    );
+    const uncoveredDeclarations = blockingDeclarations.filter((ruleId) => !mappedDeclarationFindings.has(ruleId));
+    return unmappedDeclarations.length > 0 || uncoveredDeclarations.length > 0;
+  }
+
+  function presentedFindings(guildId: string, runId: string) {
+    const row = load(guildId, runId);
+    const findings = listFindings(sqlite, guildId, runId);
+    if (isClosedState(row.state) || declaredExceptionRequired(guildId, runId)) return findings;
+    return findings.map((finding) =>
+      finding.rule_id === "declared_exception" && finding.source === "automatic" && finding.status === "open"
+        ? { ...finding, status: "superseded" as const }
+        : finding,
+    );
+  }
+
   function findingsView(guildId: string, runId: string): FindingView[] {
-    return listFindings(sqlite, guildId, runId).map((row) => ({ ruleId: row.rule_id, class: row.class, status: row.status }));
+    return presentedFindings(guildId, runId).map((row) => ({ ruleId: row.rule_id, class: row.class, status: row.status }));
   }
 
   function attendanceHold(row: RunRow): { verificationRequired: boolean } {
@@ -494,12 +547,15 @@ export function createCargoRuns(
       limits: rules.limits,
     });
     const attendanceSummary = attendanceHold(row);
+    const calculatorHold = row.state === "submitted" && row.outcome === "delivered" && calculatorNeedsManualVerification(sqlite, row.guild_id, row.id);
     return holdsPayment({
       findings: findingsView(row.guild_id, row.id),
       failedCheck: row.state === "submitted" && row.outcome === "delivered" && failed.length > 0,
       outcome: row.state === "submitted" ? row.outcome : null,
       attendanceVerificationRequired: attendanceSummary.verificationRequired,
       attendanceVerified: Boolean(row.attendance_verified_at),
+      calculatorVerificationRequired: calculatorHold,
+      calculatorVerified: !calculatorHold,
     });
   }
 
@@ -586,7 +642,7 @@ export function createCargoRuns(
   function reviewerQueueView(row: RunRow) {
     const request = openRequest(sqlite, row.guild_id, row.id);
     const requestStatus = request ? (request.status === "answered" ? "answered" : "open") : null;
-    const findings = listFindings(sqlite, row.guild_id, row.id);
+    const findings = presentedFindings(row.guild_id, row.id);
     const overdue = isOverdue(row.started_at, now(), Boolean(row.submitted_at));
     const issue = queueIssue(row, findings, requestStatus, overdue);
     const voyageLines = lines(row.guild_id, row.id);
@@ -631,7 +687,7 @@ export function createCargoRuns(
       : "";
     const evidence = sqlite
       .prepare(
-        "SELECT id, category, cargo_type, resized, removed, reviewer_only, created_at, reading_status FROM cargo_evidence WHERE guild_id = ? AND run_id = ? AND reviewer_only = 0 AND removed = 0 ORDER BY created_at, id",
+        "SELECT id, category, cargo_type, resized, removed, reviewer_only, created_at, reading_status, decoded_ok FROM cargo_evidence WHERE guild_id = ? AND run_id = ? AND reviewer_only = 0 AND removed = 0 ORDER BY created_at, id",
       )
       .all(row.guild_id, row.id) as {
       id: string;
@@ -642,6 +698,7 @@ export function createCargoRuns(
       reviewer_only: number;
       created_at: string;
       reading_status: string;
+      decoded_ok: number | null;
     }[];
     const messages = sqlite
       .prepare("SELECT created_at AS at, details_json FROM cargo_events WHERE guild_id = ? AND run_id = ? AND visibility = 'player' ORDER BY created_at")
@@ -685,6 +742,7 @@ export function createCargoRuns(
         reviewerOnly: false,
         createdAt: item.created_at,
         readingStatus: item.reading_status,
+        decodedOk: item.decoded_ok == null ? null : item.decoded_ok === 1,
       })),
       messages: messages.map((item) => ({ at: item.at, text: parseJson<{ text?: string }>(item.details_json, {}).text ?? "" })),
       openRequest: request ? { id: request.id, status: request.status === "answered" ? "answered" : "open", question } : null,
@@ -707,15 +765,16 @@ export function createCargoRuns(
       ).map((item) => item.field),
       liveAttendance: row.state === "active" || row.state === "paused" ? (hooks?.liveStatus?.(row.guild_id, row.id) ?? null) : null,
       calculatorEvidenceId: eligibleCalculator(sqlite, row.guild_id, row.id)?.id ?? null,
-      playerStatement: row.player_statement,
+      playerStatement: genuineCargoPlayerStatement(row.player_statement),
       decisionReason,
+      ...calculatorView(row),
     };
   }
 
   function reviewerView(row: RunRow) {
     const player = playerView(row);
     const evidence = sqlite
-      .prepare("SELECT id, category, cargo_type, resized, removed, reviewer_only, created_at, reading_status FROM cargo_evidence WHERE guild_id = ? AND run_id = ? AND removed = 0 ORDER BY created_at, id")
+      .prepare("SELECT id, category, cargo_type, resized, removed, reviewer_only, created_at, reading_status, decoded_ok FROM cargo_evidence WHERE guild_id = ? AND run_id = ? AND removed = 0 ORDER BY created_at, id")
       .all(row.guild_id, row.id) as {
       id: string;
       category: string;
@@ -725,6 +784,7 @@ export function createCargoRuns(
       reviewer_only: number;
       created_at: string;
       reading_status: string;
+      decoded_ok: number | null;
     }[];
     return {
       ...player,
@@ -739,8 +799,9 @@ export function createCargoRuns(
         reviewerOnly: item.reviewer_only === 1,
         createdAt: item.created_at,
         readingStatus: item.reading_status,
+        decodedOk: item.decoded_ok == null ? null : item.decoded_ok === 1,
       })),
-      findings: listFindings(sqlite, row.guild_id, row.id).map((finding) => ({
+      findings: presentedFindings(row.guild_id, row.id).map((finding) => ({
         id: finding.id,
         ruleId: finding.rule_id,
         class: finding.class,
@@ -848,6 +909,7 @@ export function createCargoRuns(
       attendance: attendanceSummaryText(row),
       amount: String(row.payout ?? ""),
       calculator: eligibleCalculator(sqlite, row.guild_id, row.id),
+      calculatorVerification: currentCalculatorVerification(sqlite, row.guild_id, row.id)?.id ?? null,
     });
   }
 
@@ -909,9 +971,10 @@ export function createCargoRuns(
   }
 
   function openQueueRows(guildId: string, actor: Actor): RunRow[] {
-    return sqlite
+    const rows = sqlite
       .prepare(`SELECT * FROM cargo_runs WHERE guild_id = ? AND owner_user_id != ? AND state NOT IN (${closedStateSql}) ORDER BY started_at DESC`)
       .all(guildId, actor.userId) as RunRow[];
+    return rows;
   }
 
   function historyView(row: RunRow, actor: Actor, reviewer: boolean) {
@@ -1027,6 +1090,8 @@ export function createCargoRuns(
     requireVersion,
     requireMutable,
     calculatorReadable,
+    calculatorNeedsManualVerification: (guildId: string, runId: string) => calculatorNeedsManualVerification(sqlite, guildId, runId),
+    currentCalculatorVerification: (guildId: string, runId: string) => currentCalculatorVerification(sqlite, guildId, runId),
     eligibleCalculator: (guildId: string, runId: string) => eligibleCalculator(sqlite, guildId, runId),
     validateCalculator: (guildId: string, runId: string) => hooks?.validateCalculator?.(guildId, runId) ?? Promise.resolve(null),
     ruleInputHash(guildId: string, runId: string, ruleId: string): string {
@@ -1035,6 +1100,13 @@ export function createCargoRuns(
       const vessel = snapshot(current);
       const declarations = parseJson<string[]>(current.declarations_json, []);
       const blockingDeclarations = declarations.filter((id) => CARGO_RULE_BY_ID.get(id)?.class === "blocking");
+      const unmappedDeclarations = declarations.filter((id) => !CARGO_RULE_BY_ID.has(id));
+      const mappedDeclarationFindings = new Set(
+        listFindings(sqlite, guildId, runId)
+          .filter((finding) => finding.status !== "superseded")
+          .map((finding) => finding.rule_id),
+      );
+      const uncoveredDeclarations = blockingDeclarations.filter((id) => !mappedDeclarationFindings.has(id));
       if (ruleId === "over_capacity") return cargoHash(voyageLines.map((line) => ({ type: line.type, loaded: line.loaded })));
       if (ruleId === "voyage_age") return cargoHash({ started: current.started_at, submitted: current.submitted_at });
       if (ruleId === "deemed_sunk") return cargoHash({ started: current.started_at, ended: current.ended_at, submitted: current.submitted_at });
@@ -1057,7 +1129,7 @@ export function createCargoRuns(
           ),
         });
       }
-      if (ruleId === "declared_exception") return cargoHash(blockingDeclarations);
+      if (ruleId === "declared_exception") return cargoHash({ blockingDeclarations, unmappedDeclarations, uncoveredDeclarations });
       if (ruleId === "nav_assist") return cargoHash({ aids: vessel.navigationAids, declared: declarations.includes("nav_assist") });
       if (ruleId === "auxiliary_engine") return cargoHash({ aux: vessel.auxiliaryEngine, declared: declarations.includes("auxiliary_engine") });
       return cargoHash({ lines: voyageLines, travelled: current.travelled_metres, speed: current.max_speed_hundredths });
@@ -1414,7 +1486,7 @@ export function createCargoRuns(
           .prepare(
             "UPDATE cargo_runs SET state = 'submitted', outcome = 'delivered', submitted_at = ?, player_statement = ?, declarations_json = ?, version = version + 1, edit_version = edit_version + 1 WHERE guild_id = ? AND id = ?",
           )
-          .run(stamp, statement, JSON.stringify(declarations), guildId, runId);
+          .run(stamp, genuineCargoPlayerStatement(statement), JSON.stringify(declarations), guildId, runId);
         for (const ruleId of declarations) {
           if (CARGO_RULE_BY_ID.has(ruleId)) raiseFinding(sqlite, { guildId, runId, ruleId, source: "player" });
         }

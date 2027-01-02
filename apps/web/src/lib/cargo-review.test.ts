@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { CargoReviewerRun } from "@corpbot/shared";
 import {
+  calculatorNeedsManualVerification,
   calculatorUnreadable,
   confirmedBlockingFindings,
   defaultReviewerPhotoId,
@@ -170,8 +171,14 @@ describe("reviewer presentation", () => {
     expect(rows[0]?.value).toBe("525.917 $MH");
   });
 
-  it("marks an unreadable calculator from the finding or failed scan", () => {
-    expect(calculatorUnreadable(run({ evidence: [{ id: "ev0123456789abcdef01234567", category: "distance_calculator", resized: true, removed: false, reviewerOnly: false, createdAt: "2026-12-28T16:00:00.000Z", readingStatus: "failed" }] }))).toBe(true);
+  it("treats a failed scan as needing manual verification rather than unreadable evidence", () => {
+    const failedScan = run({
+      evidence: [{ id: "ev0123456789abcdef01234567", category: "distance_calculator", resized: true, removed: false, reviewerOnly: false, createdAt: "2026-12-28T16:00:00.000Z", readingStatus: "failed", decodedOk: true }],
+      calculatorStatus: "scan_failed",
+    });
+    expect(calculatorUnreadable(failedScan)).toBe(false);
+    expect(calculatorNeedsManualVerification(failedScan)).toBe(true);
+    expect(calculatorUnreadable(run({ evidence: [], calculatorEvidenceId: null, calculatorStatus: "missing" }))).toBe(true);
   });
 
   it("labels a completed payment as paid", () => {

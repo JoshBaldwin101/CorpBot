@@ -1,12 +1,13 @@
 import {
   CARGO_RULE_BY_ID,
+  genuineCargoPlayerStatement,
   isClosedState,
   isFullLossOutcome,
   isOverdue,
   lossOutcomeLabel,
   type CargoReviewerRun,
 } from "@corpbot/shared";
-import { calculatorUnreadable, outstandingFindings, paymentBlocked, reviewerPaymentKind } from "./cargo-review";
+import { calculatorNeedsManualVerification, calculatorUnreadable, outstandingFindings, paymentBlocked, reviewerPaymentKind } from "./cargo-review";
 
 export type ReviewerPrimaryKind =
   | "approve"
@@ -15,6 +16,7 @@ export type ReviewerPrimaryKind =
   | "record-loss"
   | "confirm-cancel"
   | "request-calculator"
+  | "verify-calculator"
   | "review-evidence"
   | "view-request"
   | "verify-attendance"
@@ -51,6 +53,7 @@ const PRIMARY_COPY: Record<ReviewerPrimaryKind, { label: string; tone: ReviewerP
   "record-loss": { label: "Record loss", tone: "danger" },
   "confirm-cancel": { label: "Confirm cancellation", tone: "danger" },
   "request-calculator": { label: "Request calculator", tone: "outline" },
+  "verify-calculator": { label: "Verify calculator", tone: "outline" },
   "review-evidence": { label: "Review evidence", tone: "neutral" },
   "view-request": { label: "View request", tone: "neutral" },
   "verify-attendance": { label: "Verify attendance", tone: "outline" },
@@ -77,7 +80,7 @@ export function reviewerCanApprove(run: CargoReviewerRun): boolean {
   if (run.queue !== "review") return false;
   if (!run.quoteHash) return false;
   if (run.payout == null || run.payout < 1) return false;
-  if (calculatorUnreadable(run)) return false;
+  if (calculatorUnreadable(run) || calculatorNeedsManualVerification(run)) return false;
   if (run.openRequest) return false;
   if (outstandingFindings(run).length > 0) return false;
   if (reviewerConfirmedBlocking(run)) return false;
@@ -123,8 +126,9 @@ export function reviewerPrimaryAction(
   if (run.openRequest) return action("view-request");
   if (reviewerConfirmedBlocking(run) && reviewerCanDeny(run)) return action("deny");
   if (calculatorHold(run)) return action("request-calculator");
-  if (attendanceNeedsVerification(run)) return action("verify-attendance");
   if (outstandingFindings(run).length > 0) return action("review-issues");
+  if (calculatorVerifyHold(run)) return action("verify-calculator");
+  if (attendanceNeedsVerification(run)) return action("verify-attendance");
   if (reviewerCanApprove(run)) return action("approve");
   if (reviewerConfirmedSunk(run) && reviewerCanRecordLoss(run)) return action("record-loss");
   if (reviewerVoyageOverdue(run) && reviewerCanClose(run)) return action("close");
@@ -161,7 +165,7 @@ export function reviewerDecisionSummary(run: CargoReviewerRun, money: (amount: n
       paymentLabel: "Payment",
       paymentValue: run.payout != null ? money(run.payout) : null,
       recipient: run.ownerName,
-      playerStatement: run.playerStatement ?? null,
+      playerStatement: genuineCargoPlayerStatement(run.playerStatement),
       decisionReason: run.decisionReason ?? null,
       reviewerName: run.decisionActorName ?? run.decisionActorUserId ?? null,
       decidedAt: run.decisionAt ?? run.closedAt,
@@ -174,7 +178,7 @@ export function reviewerDecisionSummary(run: CargoReviewerRun, money: (amount: n
       paymentLabel: "Payment",
       paymentValue: run.payout != null ? money(run.payout) : "Reversed",
       recipient: run.ownerName,
-      playerStatement: run.playerStatement ?? null,
+      playerStatement: genuineCargoPlayerStatement(run.playerStatement),
       decisionReason: run.decisionReason ?? null,
       reviewerName: run.decisionActorName ?? run.decisionActorUserId ?? null,
       decidedAt: run.decisionAt ?? run.closedAt,
@@ -194,7 +198,7 @@ export function reviewerDecisionSummary(run: CargoReviewerRun, money: (amount: n
     paymentLabel: "Payment",
     paymentValue: "No payment issued",
     recipient: run.ownerName,
-    playerStatement: run.playerStatement ?? null,
+    playerStatement: genuineCargoPlayerStatement(run.playerStatement),
     decisionReason: run.decisionReason ?? null,
     reviewerName: run.decisionActorName ?? run.decisionActorUserId ?? null,
     decidedAt: run.decisionAt ?? run.closedAt,
@@ -210,7 +214,7 @@ export function reviewerLossPresentation(run: CargoReviewerRun): {
   if (!(isFullLossOutcome(run.outcome) || run.state === "loss_recorded")) return null;
   return {
     title: lossOutcomeLabel(run.outcome),
-    statement: run.playerStatement ?? null,
+    statement: genuineCargoPlayerStatement(run.playerStatement),
     submittedAt: run.submittedAt,
     consequence: "Recording this loss closes the voyage without payment.",
   };
@@ -226,7 +230,7 @@ export function reviewerCancelPresentation(run: CargoReviewerRun): {
   if (run.outcome !== "cancel_request" && run.state !== "cancelled") return null;
   return {
     title: run.state === "cancelled" ? "Cancelled" : "Cancellation requested",
-    statement: run.playerStatement ?? null,
+    statement: genuineCargoPlayerStatement(run.playerStatement),
     declarations: (run.declarations ?? []).map((ruleId) => CARGO_RULE_BY_ID.get(ruleId)?.label ?? ruleId),
     submittedAt: run.submittedAt,
     consequence: "Confirming cancellation closes the voyage without payment.",
@@ -257,6 +261,12 @@ function calculatorHold(run: CargoReviewerRun): boolean {
   if (run.state !== "submitted") return false;
   if (run.outcome && run.outcome !== "delivered") return false;
   return calculatorUnreadable(run);
+}
+
+function calculatorVerifyHold(run: CargoReviewerRun): boolean {
+  if (run.state !== "submitted") return false;
+  if (run.outcome && run.outcome !== "delivered") return false;
+  return calculatorNeedsManualVerification(run);
 }
 
 function action(kind: ReviewerPrimaryKind): ReviewerPrimaryAction {
