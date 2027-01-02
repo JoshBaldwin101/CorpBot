@@ -24,7 +24,22 @@ const hashes = {
 
 export type CargoHarness = Awaited<ReturnType<typeof createCargoHarness>>;
 
-export async function createCargoHarness(options: { clock?: () => Date } = {}) {
+export async function createCargoHarness(options: {
+  clock?: () => Date;
+  inspectCargoChannel?: (guildId: string, channelId: string) => Promise<{
+    id: string;
+    guildId: string;
+    name: string;
+    type: number;
+    tags: { id: string; name: string }[];
+    requiresTag: boolean;
+    canView: boolean;
+    canPost: boolean;
+    canReadHistory: boolean;
+    canSendInThreads: boolean;
+    canManageThreads: boolean;
+  } | null>;
+} = {}) {
   const app = tempApp(options.clock ? { clock: options.clock } : {});
   primeWork(app.services, GUILD_A, 10);
   withImmediate(app.sqlite, () => {
@@ -63,6 +78,21 @@ export async function createCargoHarness(options: { clock?: () => Date } = {}) {
       return roles.get(userId) ?? { owner: false, administrator: false, manageGuild: false, reviewer: false };
     },
     lookupMember: eligibleLookup({ [FORMER]: { status: "absent" } }),
+    inspectCargoChannel:
+      options.inspectCargoChannel ??
+      (async (_guild, channelId) => ({
+        id: channelId,
+        guildId: GUILD_A,
+        name: channelId === "400000000000000002" ? "mission-submissions" : "cargo-announcement",
+        type: channelId === "400000000000000002" ? 15 : 0,
+        tags: channelId === "400000000000000002" ? [{ id: "500000000000000001", name: "Cargo" }] : [],
+        requiresTag: false,
+        canView: true,
+        canPost: true,
+        canReadHistory: true,
+        canSendInThreads: true,
+        canManageThreads: true,
+      })),
     listCargoMembers: async (_guild, query = "") => {
       const roster = [
         { id: USER_B, name: "Bea" },

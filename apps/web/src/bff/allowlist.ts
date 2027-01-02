@@ -82,6 +82,8 @@ const routes: { method: string; pattern: RegExp }[] = [
   { method: "PATCH", pattern: new RegExp(`^/api/guilds/${GUILD}/cargo/ports/${PORT}$`) },
   { method: "POST", pattern: new RegExp(`^/api/guilds/${GUILD}/cargo/rulesets$`) },
   { method: "POST", pattern: new RegExp(`^/api/guilds/${GUILD}/cargo/settings/repair$`) },
+  { method: "GET", pattern: new RegExp(`^/api/guilds/${GUILD}/cargo/delivery$`) },
+  { method: "POST", pattern: new RegExp(`^/api/guilds/${GUILD}/cargo/delivery/k[0-9a-f]{24}/retry$`) },
   { method: "POST", pattern: new RegExp(`^/api/guilds/${GUILD}/cargo/consent$`) },
   { method: "DELETE", pattern: new RegExp(`^/api/guilds/${GUILD}/cargo/consent$`) },
 ];

@@ -7,6 +7,7 @@ import { newId, payloadHash } from "../../ids.js";
 import { accountBalance, postBalanced } from "../ledger.js";
 import { walletId, type UniverseDomain } from "../universe.js";
 import { enqueueCargoPost } from "../../cargo/outbox.js";
+import { cargoForumContent } from "../../cargo/voyage-marker.js";
 import { requireAccess } from "./access.js";
 import type { AttendanceDomain } from "./attendance.js";
 import { createEvidenceRequest, openRequest, updateEvidenceRequest } from "./evidence-requests.js";
@@ -675,11 +676,18 @@ export function createCargoReview(
       | { forum_channel_id: string | null }
       | undefined;
     if (!forumId?.forum_channel_id) return;
-    enqueueCargoPost(sqlite, guildId, runId, "forum", {
-      channelId: forumId.forum_channel_id,
-      content: `Cargo run #${number} ${state.replaceAll("_", " ")}.`,
+    enqueueCargoPost(
+      sqlite,
+      guildId,
       runId,
-    });
+      "forum",
+      {
+        channelId: forumId.forum_channel_id,
+        content: cargoForumContent(`Cargo run #${number} ${state.replaceAll("_", " ")}.`, runId),
+        runId,
+      },
+      `forum:${runId}:${state}`,
+    );
   }
 }
 

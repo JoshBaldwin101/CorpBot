@@ -293,7 +293,33 @@ export function CargoSettings({ guildId }: { guildId: string }) {
         <button className="pill ghost" type="button" onClick={() => void apiSend(`/api/guilds/${guildId}/cargo/settings/repair`, "POST", {}).then(() => settings.reload())}>
           Repair
         </button>
+        <CargoDelivery guildId={guildId} />
       </details>
     </>
+  );
+}
+
+function CargoDelivery({ guildId }: { guildId: string }) {
+  const delivery = useGet<{ jobs: { id: string; kind: string; status: string; lastError: string | null; runId: string | null }[] }>(`/api/guilds/${guildId}/cargo/delivery`);
+  if (delivery.error) return <p className="cargo-note">Delivery jobs could not be loaded.</p>;
+  const jobs = delivery.data?.jobs ?? [];
+  return (
+    <div className="cargo-section">
+      <p className="cargo-note">Failed or waiting Discord posts stay here until they send or you retry them. A failed post does not undo the voyage.</p>
+      {jobs.length === 0 ? <p>No waiting delivery jobs.</p> : null}
+      {jobs.map((job) => (
+        <div className="cargo-kv" key={job.id}>
+          <span>
+            {job.kind} · {job.status}
+            {job.lastError ? ` · ${job.lastError}` : ""}
+          </span>
+          {job.status === "failed" || job.status === "held" ? (
+            <button className="linkish" type="button" onClick={() => void apiSend(`/api/guilds/${guildId}/cargo/delivery/${job.id}/retry`, "POST", {}).then(() => delivery.reload())}>
+              Retry
+            </button>
+          ) : null}
+        </div>
+      ))}
+    </div>
   );
 }

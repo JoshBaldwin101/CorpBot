@@ -4,6 +4,8 @@ Persistent record for the Revision 3 remediation. Nothing was committed, pushed,
 
 Status values: done, partial, unverified, blocked.
 
+This file remains the historical Revision 3 remediation record. Do not rewrite completed rows to match later notification work. Follow-on cargo notification and public-forum batches are tracked in `docs/CARGO-NOTIFICATION-CHECKLIST.md`. Overlapping entries are reconciled below without changing the original verification notes.
+
 | ID | Status | Implementation | Verification |
 | --- | --- | --- | --- |
 | C1 | done | Dashboard uses UUID request IDs; routes use `cargoRequestIdSchema`. | `cargo-phase1` UUID pause/submit at version 1. |
@@ -131,3 +133,16 @@ Status values: done, partial, unverified, blocked.
 - Live Discord announcement, forum, modal, CDN photo download, voice gateway and command registration remain unauthorized (M1–M7).
 - Discord photo upload stores a mocked CDN attachment locally; live Discord CDN download remains unauthorized.
 - Paid OpenAI reading-accuracy on real images remains unauthorized.
+
+## Reconciliation with cargo notification work
+
+The rows above stay as the Revision 3 historical record. Later notification and forum work does not erase them.
+
+| Earlier ID | Historical record | Later tracking |
+| --- | --- | --- |
+| C16 | Outbox leases, retries, backoff, held jobs, announcement reuse, and failed Discord sends that do not throw. | `docs/CARGO-NOTIFICATION-CHECKLIST.md` Batch 2 extends recovery, duplicate prevention, administrator-visible failures, and overdue reliability. |
+| F4 | Overdue flag sweep notifies the owner once; clarify and withdraw notices exist. | The owner notice remains. The later checklist adds reviewer Dashboard alerts, transactional overdue create, and a more frequent sweep. |
+| F14 | Announcement create/edit/reply, one forum thread reused for the outcome, Dashboard link and configured forum tags. Live Discord unverified. Cited tests enqueue some forum jobs by hand. | F14 remains historically marked done for that implementation claim. Live Discord is still unverified. The later checklist records the approved public-forum policy: concise titles, embeds, starter edits, no public View voyage button, internal-id reconciliation, and eventual photograph publication. |
+| F18 | Proposed privacy wording still needs Josh's approval. | Unchanged. Photograph-publication wording is drafted in the notification checklist and must not ship on the public privacy page until Josh approves it and Batch 7 enables publication. |
+| T4 | Discord suite covers announcement lifecycle, one forum thread, and related handlers. Live Discord remains unverified. | Later batches must drive forum lifecycle through domain submit, loss, cancel, and decision paths. Live QA stays unauthorized until explicitly approved. |
+| M1–M7 | Live Discord checks named but not enumerated in this file. | The numbered live QA script is in `docs/CARGO-NOTIFICATION-CHECKLIST.md`. It remains unverified and unauthorized. |

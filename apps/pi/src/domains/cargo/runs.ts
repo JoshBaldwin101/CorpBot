@@ -50,6 +50,7 @@ import { closeEvidenceRequests, openRequest, photosForRequest, replyToEvidenceRe
 import { closeFindings, listFindings, raiseFinding, recheckAutomaticFindings } from "./findings.js";
 import { ackKey, cargoHash } from "./hash.js";
 import { enqueueCargoPost } from "../../cargo/outbox.js";
+import { cargoForumContent } from "../../cargo/voyage-marker.js";
 import { cargoVoyageUrl, defaultPublicWebOrigin } from "../../cargo/voyage-url.js";
 import type { CargoSettingsDomain } from "./settings.js";
 
@@ -162,15 +163,25 @@ export function createCargoRuns(
     return out;
   }
 
-  function enqueueForum(guildId: string, runId: string): void {
+  function enqueueForum(guildId: string, runId: string, event: "submit" | "loss" | "cancel_request"): void {
     const forumId = settings.get(guildId).forumChannelId;
     if (!forumId) return;
     const submitted = load(guildId, runId);
-    enqueueCargoPost(sqlite, guildId, runId, "forum", {
-      channelId: forumId,
-      content: `Cargo run #${submitted.number} submitted. ${submitted.from_port_name} to ${submitted.to_port_name}. ${cargoVoyageUrl(publicWebOrigin, guildId, runId)}`,
+    enqueueCargoPost(
+      sqlite,
+      guildId,
       runId,
-    });
+      "forum",
+      {
+        channelId: forumId,
+        content: cargoForumContent(
+          `Cargo run #${submitted.number} submitted. ${submitted.from_port_name} to ${submitted.to_port_name}. ${cargoVoyageUrl(publicWebOrigin, guildId, runId)}`,
+          runId,
+        ),
+        runId,
+      },
+      `forum:${runId}:${event}`,
+    );
   }
 
   function now(): string {
@@ -1460,11 +1471,18 @@ export function createCargoRuns(
         });
         event(guildId, runId, actor.userId, "start", "player", { text: "Voyage started" });
         if (cargoSettings.announcementChannelId) {
-          enqueueCargoPost(sqlite, guildId, runId, "announce", {
-            channelId: cargoSettings.announcementChannelId,
-            content: `#${number} ${from.name} to ${to.name} · ${vessel.name} · ${actor.globalName || actor.username} · underway`,
+          enqueueCargoPost(
+            sqlite,
+            guildId,
             runId,
-          });
+            "announce",
+            {
+              channelId: cargoSettings.announcementChannelId,
+              content: `#${number} ${from.name} to ${to.name} · ${vessel.name} · ${actor.globalName || actor.username} · underway`,
+              runId,
+            },
+            `announce:${runId}`,
+          );
         }
         const row = refreshDerived(guildId, runId);
         const view = playerView(row);
@@ -1494,16 +1512,31 @@ export function createCargoRuns(
         event(guildId, runId, actor.userId, "pause", "player", { text: "Paused" });
         const pausedSettings = settings.get(guildId);
         if (pausedSettings.announcementChannelId) {
-          enqueueCargoPost(sqlite, guildId, runId, "announce_edit", {
-            channelId: pausedSettings.announcementChannelId,
-            content: `#${row.number} ${row.from_port_name} to ${row.to_port_name} · paused`,
+          const paused = load(guildId, runId);
+          enqueueCargoPost(
+            sqlite,
+            guildId,
             runId,
-          });
-          enqueueCargoPost(sqlite, guildId, runId, "announce_reply", {
-            channelId: pausedSettings.announcementChannelId,
-            content: `#${row.number} paused.`,
+            "announce_edit",
+            {
+              channelId: pausedSettings.announcementChannelId,
+              content: `#${row.number} ${row.from_port_name} to ${row.to_port_name} · paused`,
+              runId,
+            },
+            `announce_edit:${runId}:${paused.edit_version}`,
+          );
+          enqueueCargoPost(
+            sqlite,
+            guildId,
             runId,
-          });
+            "announce_reply",
+            {
+              channelId: pausedSettings.announcementChannelId,
+              content: `#${row.number} paused.`,
+              runId,
+            },
+            `announce_reply:${runId}:${paused.edit_version}`,
+          );
         }
         return ack(guildId, "pause", load(guildId, runId), actor.userId, requestId, {}, { expectedEditVersion });
       });
@@ -1534,16 +1567,31 @@ export function createCargoRuns(
         event(guildId, runId, actor.userId, "resume", "player", { text: "Resumed" });
         const resumedSettings = settings.get(guildId);
         if (resumedSettings.announcementChannelId) {
-          enqueueCargoPost(sqlite, guildId, runId, "announce_edit", {
-            channelId: resumedSettings.announcementChannelId,
-            content: `#${row.number} ${row.from_port_name} to ${row.to_port_name} · underway`,
+          const resumed = load(guildId, runId);
+          enqueueCargoPost(
+            sqlite,
+            guildId,
             runId,
-          });
-          enqueueCargoPost(sqlite, guildId, runId, "announce_reply", {
-            channelId: resumedSettings.announcementChannelId,
-            content: `#${row.number} resumed.`,
+            "announce_edit",
+            {
+              channelId: resumedSettings.announcementChannelId,
+              content: `#${row.number} ${row.from_port_name} to ${row.to_port_name} · underway`,
+              runId,
+            },
+            `announce_edit:${runId}:${resumed.edit_version}`,
+          );
+          enqueueCargoPost(
+            sqlite,
+            guildId,
             runId,
-          });
+            "announce_reply",
+            {
+              channelId: resumedSettings.announcementChannelId,
+              content: `#${row.number} resumed.`,
+              runId,
+            },
+            `announce_reply:${runId}:${resumed.edit_version}`,
+          );
         }
         return ack(guildId, "resume", load(guildId, runId), actor.userId, requestId, {}, { expectedEditVersion });
       });
@@ -1567,11 +1615,19 @@ export function createCargoRuns(
         event(guildId, runId, actor.userId, "finish", "player", { text: "Finished" });
         const finishedSettings = settings.get(guildId);
         if (finishedSettings.announcementChannelId) {
-          enqueueCargoPost(sqlite, guildId, runId, "announce_edit", {
-            channelId: finishedSettings.announcementChannelId,
-            content: `#${row.number} ${row.from_port_name} to ${row.to_port_name} · finished`,
+          const finished = load(guildId, runId);
+          enqueueCargoPost(
+            sqlite,
+            guildId,
             runId,
-          });
+            "announce_edit",
+            {
+              channelId: finishedSettings.announcementChannelId,
+              content: `#${row.number} ${row.from_port_name} to ${row.to_port_name} · finished`,
+              runId,
+            },
+            `announce_edit:${runId}:${finished.edit_version}`,
+          );
         }
         refreshDerived(guildId, runId);
         return ack(guildId, "finish", load(guildId, runId), actor.userId, requestId, {}, { expectedEditVersion });
@@ -1698,7 +1754,7 @@ export function createCargoRuns(
         refreshDerived(guildId, runId);
         event(guildId, runId, actor.userId, "submit", "player", { text: "Submitted" });
         const submitted = load(guildId, runId);
-        enqueueForum(guildId, runId);
+        enqueueForum(guildId, runId, "submit");
         return ack(guildId, "submit", submitted, actor.userId, requestId, {}, { expectedEditVersion, statement, declarations });
       });
     },
@@ -1740,7 +1796,7 @@ export function createCargoRuns(
           .run(JSON.stringify({ summary: attendance.summary(guildId, runId, stamp).row.text, ...totals }), guildId, runId);
         refreshDerived(guildId, runId);
         event(guildId, runId, actor.userId, "loss", "player", { text: "Loss reported" });
-        enqueueForum(guildId, runId);
+        enqueueForum(guildId, runId, "loss");
         return ack(guildId, "loss", load(guildId, runId), actor.userId, requestId, {}, { expectedEditVersion, outcome, inputLines, reason });
       });
     },
@@ -1788,7 +1844,7 @@ export function createCargoRuns(
           .run(now(), guildId, runId);
         attendance.closeOpen(guildId, runId, now());
         event(guildId, runId, actor.userId, "cancel_request", "player", { text: "Sent to a reviewer to close" });
-        enqueueForum(guildId, runId);
+        enqueueForum(guildId, runId, "cancel_request");
         return ack(guildId, "cancel", load(guildId, runId), actor.userId, requestId, {}, { expectedEditVersion, reason, statement });
       });
     },
@@ -1885,21 +1941,29 @@ export function createCargoRuns(
       const rows = sqlite.prepare("SELECT * FROM cargo_runs WHERE submitted_at IS NULL AND overdue_notified = 0 AND state IN ('active', 'paused', 'ended')").all() as RunRow[];
       for (const row of rows) {
         if (!isOverdue(row.started_at, now(), false)) continue;
-        sqlite.prepare("UPDATE cargo_runs SET overdue_notified = 1 WHERE guild_id = ? AND id = ?").run(row.guild_id, row.id);
-        refreshDerived(row.guild_id, row.id);
-        notifications?.create({
-          guildId: row.guild_id,
-          recipientUserId: row.owner_user_id,
-          kind: "cargo_update",
-          interactive: false,
-          title: "Cargo run overdue",
-          summary: `Cargo run #${row.number} has been at sea for more than 30 days.`,
-          icon: "info",
-          payload: { details: [{ label: "Voyage", type: "text", value: String(row.number), voyageId: row.id }] },
-          subjectType: "cargo_run",
-          subjectId: row.id,
-          dedupeKey: `cargo-overdue:${row.id}`,
-        });
+        try {
+          withImmediate(sqlite, () => {
+            const current = load(row.guild_id, row.id);
+            if (current.overdue_notified === 1 || current.submitted_at || !isOverdue(current.started_at, now(), false)) return;
+            sqlite.prepare("UPDATE cargo_runs SET overdue_notified = 1 WHERE guild_id = ? AND id = ? AND overdue_notified = 0").run(row.guild_id, row.id);
+            refreshDerived(row.guild_id, row.id);
+            notifications?.create({
+              guildId: row.guild_id,
+              recipientUserId: row.owner_user_id,
+              kind: "cargo_update",
+              interactive: false,
+              title: "Cargo run overdue",
+              summary: `Cargo run #${row.number} has been at sea for 30 days or more.`,
+              icon: "info",
+              payload: { details: [{ label: "Voyage", type: "text", value: String(row.number), voyageId: row.id }] },
+              subjectType: "cargo_run",
+              subjectId: row.id,
+              dedupeKey: `cargo-overdue:${row.id}`,
+            });
+          });
+        } catch {
+          // Leave overdue_notified unset so the next sweep can retry.
+        }
       }
     },
     visible(guildId: string, _userId: string): boolean {
