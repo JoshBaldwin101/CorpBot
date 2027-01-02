@@ -19,6 +19,7 @@ import {
 import { ReviewerDecision } from "./ReviewerDecision";
 import { ReviewerFindings } from "./ReviewerFindings";
 import { ReviewerGallery } from "./ReviewerGallery";
+import { MemberIdentity, memberIdentityFrom } from "../MemberIdentity";
 import { ReviewerTools, type ReviewerToolDialog } from "./ReviewerTools";
 
 function propulsionLabel(value?: string | null): string {
@@ -107,7 +108,7 @@ export function ReviewerVoyage({
           }}
         />
         <aside className="cargo-review-side">
-          {activeFindingId ? null : <ReviewerPaymentSummary run={run} money={money} />}
+          {activeFindingId ? null : <ReviewerPaymentSummary guildId={guildId} run={run} money={money} />}
           <ReviewerFindings
             guildId={guildId}
             run={run}
@@ -166,7 +167,7 @@ export function ReviewerVoyage({
   );
 }
 
-function ReviewerPaymentSummary({ run, money }: { run: CargoReviewerRun; money: ReviewerMoney }) {
+function ReviewerPaymentSummary({ guildId, run, money }: { guildId: string; run: CargoReviewerRun; money: ReviewerMoney }) {
   const kind = reviewerPaymentKind(run);
   const amount = reviewerPaymentAmount(run, money);
   const loss = reviewerLossCopy(run);
@@ -174,7 +175,17 @@ function ReviewerPaymentSummary({ run, money }: { run: CargoReviewerRun; money: 
   return (
     <div className="cargo-review-pay">
       <p className="muted cargo-review-owner">
-        {run.ownerName} · #{run.number}
+        <MemberIdentity
+          guildId={guildId}
+          person={memberIdentityFrom({
+            userId: run.ownerUserId,
+            name: run.ownerName,
+            username: run.ownerUsername,
+            avatar: run.ownerAvatar,
+            guildAvatar: run.ownerGuildAvatar,
+          })}
+        />{" "}
+        · #{run.number}
       </p>
       {loss ? (
         <>

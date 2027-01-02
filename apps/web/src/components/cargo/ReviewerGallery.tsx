@@ -13,6 +13,7 @@ import {
   reviewerGallerySlots,
   reviewerLossCopy,
 } from "../../lib/cargo-review";
+import { MemberIdentity, memberIdentityFrom } from "../MemberIdentity";
 import { CargoImage } from "./CargoImage";
 import { PhotoViewer } from "./PhotoViewer";
 
@@ -83,7 +84,24 @@ export function ReviewerGallery({
       </div>
       {run.photosRemoved ? <p>Photos removed.</p> : null}
       {calculatorScanNote(run) && run.outcome !== "sunk" && run.outcome !== "abandoned" && run.outcome !== "cargo_lost" && run.state !== "loss_recorded" ? (
-        <p className={calculatorUnreadable(run) ? "loss cargo-review-scan-note" : "muted cargo-review-scan-note"}>{calculatorScanNote(run)}</p>
+        <p className={calculatorUnreadable(run) ? "loss cargo-review-scan-note" : "muted cargo-review-scan-note"}>
+          {calculatorScanNote(run)}
+          {run.calculatorStatus === "verified" && run.calculatorVerification?.actorUserId ? (
+            <>
+              {" "}
+              <MemberIdentity
+                guildId={guildId}
+                person={memberIdentityFrom({
+                  userId: run.calculatorVerification.actorUserId,
+                  name: run.calculatorVerification.actorName?.trim() || "Reviewer",
+                  username: run.calculatorVerification.actorUsername,
+                  avatar: run.calculatorVerification.actorAvatar,
+                  guildAvatar: run.calculatorVerification.actorGuildAvatar,
+                })}
+              />
+            </>
+          ) : null}
+        </p>
       ) : null}
       {selected ? (
         <button

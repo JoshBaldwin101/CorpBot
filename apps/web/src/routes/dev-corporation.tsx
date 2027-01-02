@@ -13,7 +13,10 @@ function fixture(kind: "ceo" | "visitor"): CompanyDetail {
     id: "c0123456789abcdef01234567",
     name: ceo ? "Josh Corp" : "Atreides",
     ceoUserId: ceo ? "200000000000000001" : "200000000000000002",
-    ceoName: ceo ? "Josh" : "Ensign",
+    ceoName: ceo ? "Josh" : "Harbor Ensign",
+    ceoUsername: ceo ? "josh" : "ensign",
+    ceoAvatar: ceo ? "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" : "cccccccccccccccccccccccccccccccc",
+    ceoGuildAvatar: ceo ? "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" : "dddddddddddddddddddddddddddddddd",
     treasury: ceo ? 4 : 20,
     memberCount: ceo ? 2 : 1,
     joined: true,
@@ -26,28 +29,66 @@ function fixture(kind: "ceo" | "visitor"): CompanyDetail {
     publicationError: null,
     listingStatus: "private",
     founderUserId: ceo ? "200000000000000001" : "200000000000000002",
-    founderName: ceo ? "Josh" : "Ensign",
+    founderName: ceo ? "Josh" : "Harbor Ensign",
     issuedShares: 1000,
     corporateEfficiency: 1,
     members: ceo
       ? [
-          { userId: "200000000000000001", name: "Josh", joinedAt: "2026-01-01T00:00:00.000Z", avatar: null, wage: 12 },
-          { userId: "200000000000000002", name: "Ensign", joinedAt: "2026-01-02T00:00:00.000Z", avatar: null, wage: 8 },
+          {
+            userId: "200000000000000001",
+            name: "Josh",
+            username: "josh",
+            joinedAt: "2026-01-01T00:00:00.000Z",
+            avatar: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            guildAvatar: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            wage: 12,
+          },
+          {
+            userId: "200000000000000002",
+            name: "Harbor Ensign",
+            username: "ensign",
+            joinedAt: "2026-01-02T00:00:00.000Z",
+            avatar: "cccccccccccccccccccccccccccccccc",
+            guildAvatar: "dddddddddddddddddddddddddddddddd",
+            wage: 8,
+          },
         ]
-      : [{ userId: "200000000000000002", name: "Ensign", joinedAt: "2026-01-01T00:00:00.000Z", avatar: null, wage: null }],
+      : [
+          {
+            userId: "200000000000000002",
+            name: "Harbor Ensign",
+            username: "ensign",
+            joinedAt: "2026-01-01T00:00:00.000Z",
+            avatar: "cccccccccccccccccccccccccccccccc",
+            guildAvatar: "dddddddddddddddddddddddddddddddd",
+            wage: null,
+          },
+        ],
     pendingOffers: ceo
       ? [
           {
             id: "o0123456789abcdef01234567",
             recipientUserId: "200000000000000003",
             name: "Riley",
-            avatar: null,
+            username: "riley",
+            avatar: "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            guildAvatar: "ffffffffffffffffffffffffffffffff",
             wage: 6,
             expiresAt: "2027-01-07T00:00:00.000Z",
           },
         ]
       : [],
-    holdings: [{ holderType: "user", holderId: ceo ? "200000000000000001" : "200000000000000002", holderName: ceo ? "Josh" : "Ensign", avatar: null, shares: 1000 }],
+    holdings: [
+      {
+        holderType: "user",
+        holderId: ceo ? "200000000000000001" : "200000000000000002",
+        holderName: ceo ? "Josh" : "Harbor Ensign",
+        username: ceo ? "josh" : "ensign",
+        avatar: ceo ? "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" : "cccccccccccccccccccccccccccccccc",
+        guildAvatar: ceo ? "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" : "dddddddddddddddddddddddddddddddd",
+        shares: 1000,
+      },
+    ],
     moneyUnit: "custom",
     currencySymbol: "$MH",
     succession: { inProgress: false, publicOutcome: null },
@@ -115,7 +156,7 @@ export function DevCorporation() {
         <CompanyView
           guildId={guildId}
           company={company}
-          viewer={{ id: "200000000000000001", avatar: null }}
+          viewer={{ id: "200000000000000001", avatar: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" }}
           now={Date.now()}
           onReload={() => undefined}
           previewGovernance={governanceFixture(kind)}

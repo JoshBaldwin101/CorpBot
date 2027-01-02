@@ -1,4 +1,4 @@
-import { FOUNDING_SHARES, MAX_MONEY, corporateEfficiency, describeWageChange, discordAvatarHash, formatMoney, moneyUnitFor, ownershipPercent } from "@corpbot/shared";
+import { FOUNDING_SHARES, MAX_MONEY, corporateEfficiency, describeWageChange, formatMoney, moneyUnitFor, ownershipPercent } from "@corpbot/shared";
 import { createHash } from "node:crypto";
 import type { SqliteDatabase } from "../db/connection.js";
 import { withImmediate } from "../db/tx.js";
@@ -8,7 +8,7 @@ import type { CreateNotification } from "../notifications/service.js";
 import { profilePath, threadUrl } from "../publish/message.js";
 import { accountBalance, postBalanced, readReceiptReplay, writeReceipt } from "./ledger.js";
 import { validateLogo } from "./logo.js";
-import { displayUser, walletId, type UniverseDomain } from "./universe.js";
+import { createMemberIdentityLookup, displayUser, walletId, type UniverseDomain } from "./universe.js";
 
 const DRAFT_TTL_MS = 10 * 60 * 1000;
 
@@ -563,6 +563,7 @@ export function createCompanies(sqlite: SqliteDatabase, universe: UniverseDomain
       .get(guildId, companyId) as { issued: number } | undefined;
     const label = nameOf(guildId);
     const summarized = summarize(guildId, row, viewerUserId, label);
+    const lookup = createMemberIdentityLookup(sqlite, guildId);
     const viewerIsCeo = row.ceo_user_id === viewerUserId;
     const memberCap = universe.getSettings(guildId).memberCap;
     const pendingOffers = viewerIsCeo
@@ -582,36 +583,72 @@ export function createCompanies(sqlite: SqliteDatabase, universe: UniverseDomain
           avatar: string | null;
         }[])
       : [];
+    lookup.preload([
+      row.ceo_user_id,
+      row.founder_user_id,
+      ...members.map((member) => member.user_id),
+      ...pendingOffers.map((offer) => offer.recipient_user_id),
+      ...holdings.filter((holding) => holding.holder_type === "user").map((holding) => holding.holder_user_id),
+    ]);
+    const ceoIdentity = row.ceo_user_id ? lookup.get(row.ceo_user_id) : null;
     return {
       ...summarized,
       corporateEfficiency: corporateEfficiency(memberCap, summarized.memberCount),
       founderUserId: row.founder_user_id,
       founderName: label(row.founder_user_id),
+      ceoUsername: ceoIdentity?.username ?? null,
+      ceoAvatar: ceoIdentity?.avatar ?? null,
+      ceoGuildAvatar: ceoIdentity?.guildAvatar ?? null,
       issuedShares: issued?.issued ?? 0,
-      members: members.map((member) => ({
-        userId: member.user_id,
-        name: label(member.user_id),
-        joinedAt: member.joined_at,
-        avatar: discordAvatarHash(member.avatar),
-        wage: viewerIsCeo ? member.wage : null,
-      })),
-      pendingOffers: pendingOffers.map((offer) => ({
-        id: offer.id,
-        recipientUserId: offer.recipient_user_id,
-        name: label(offer.recipient_user_id),
-        avatar: discordAvatarHash(offer.avatar),
-        wage: offer.wage,
-        expiresAt: offer.expires_at,
-      })),
+      members: members.map((member) => {
+        const identity = lookup.get(member.user_id);
+        return {
+          userId: member.user_id,
+          name: identity.name,
+          joinedAt: member.joined_at,
+          avatar: identity.avatar,
+          username: identity.username,
+          guildAvatar: identity.guildAvatar,
+          wage: viewerIsCeo ? member.wage : null,
+        };
+      }),
+      pendingOffers: pendingOffers.map((offer) => {
+        const identity = lookup.get(offer.recipient_user_id);
+        return {
+          id: offer.id,
+          recipientUserId: offer.recipient_user_id,
+          name: identity.name,
+          avatar: identity.avatar,
+          username: identity.username,
+          guildAvatar: identity.guildAvatar,
+          wage: offer.wage,
+          expiresAt: offer.expires_at,
+        };
+      }),
       succession: publicSuccession(guildId, companyId),
-      holdings: holdings.map((holding) => ({
-        holderType: holding.holder_type,
-        holderId: holding.holder_user_id ?? holding.holder_company_id ?? "",
-        holderName:
-          holding.holder_type === "user" ? label(holding.holder_user_id ?? "") : companyName(guildId, holding.holder_company_id ?? ""),
-        avatar: holding.holder_type === "user" ? discordAvatarHash(holding.avatar) : null,
-        shares: holding.shares,
-      })),
+      holdings: holdings.map((holding) => {
+        if (holding.holder_type !== "user") {
+          return {
+            holderType: holding.holder_type,
+            holderId: holding.holder_company_id ?? "",
+            holderName: companyName(guildId, holding.holder_company_id ?? ""),
+            avatar: null,
+            username: null,
+            guildAvatar: null,
+            shares: holding.shares,
+          };
+        }
+        const identity = lookup.get(holding.holder_user_id ?? "");
+        return {
+          holderType: holding.holder_type,
+          holderId: holding.holder_user_id ?? "",
+          holderName: identity.name,
+          avatar: identity.avatar,
+          username: identity.username,
+          guildAvatar: identity.guildAvatar,
+          shares: holding.shares,
+        };
+      }),
     };
   }
 

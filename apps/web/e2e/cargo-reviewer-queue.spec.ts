@@ -10,6 +10,10 @@ function item(partial: Record<string, unknown>) {
     state: "submitted",
     outcome: "delivered",
     ownerName: "oMoxxie",
+    ownerUserId: "200000000000000002",
+    ownerUsername: "omoxxie",
+    ownerAvatar: "c1b2c3d4e5f6789012345678abcdef01",
+    ownerGuildAvatar: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
     vesselName: "Oconomowoc",
     fromPort: "North Harbour",
     toPort: "FJ Warner Docks",
@@ -201,6 +205,7 @@ for (const width of [1440, 390]) {
       expect(overflow).toBe(false);
 
       await page.getByRole("tab", { name: /Review · 4/ }).click();
+      await expect(page.getByRole("link", { name: /#1048/ }).getByText("oMoxxie")).toBeVisible();
       await page.getByRole("link", { name: /#1048/ }).click();
       await expect(page.getByRole("link", { name: "Cargo runs" })).toBeVisible();
       await page.getByRole("main").getByRole("link", { name: "Cargo runs" }).click();

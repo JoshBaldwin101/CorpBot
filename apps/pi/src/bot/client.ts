@@ -109,7 +109,7 @@ export async function fetchGuildNicknames(client: DiscordClient, guildId: string
     ids.map(async (userId) => {
       try {
         const member = await guild.members.fetch({ user: userId, force: true });
-        found.push({ userId: member.id, nickname: member.nickname });
+        found.push({ userId: member.id, nickname: member.nickname, guildAvatar: member.avatar });
       } catch {
         // Keep the stored nickname when Discord does not answer for this member.
       }
@@ -644,12 +644,14 @@ function noteServerNickname(
   services: Services,
   guildId: string | null,
   userId: string,
-  member: { nickname?: string | null; nick?: string | null } | null,
+  member: { nickname?: string | null; nick?: string | null; avatar?: string | null } | null,
 ): void {
   if (!guildId || !member) return;
   const nickname = "nickname" in member ? member.nickname ?? null : member.nick ?? null;
   try {
-    services.universe.rememberNicknames(guildId, [{ userId, nickname }]);
+    services.universe.rememberNicknames(guildId, [
+      { userId, nickname, ...(member.avatar !== undefined ? { guildAvatar: member.avatar } : {}) },
+    ]);
   } catch {
     // A server nickname is not worth failing the command.
   }

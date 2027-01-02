@@ -2,7 +2,6 @@ import {
   companyDetailSchema,
   currencyInputUnit,
   describeWageChange,
-  discordAvatarUrl,
   formatMoney,
   formatOwnership,
   ownershipPercent,
@@ -13,9 +12,10 @@ import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { ArrowRight, Bell, Briefcase, ChevronDown, LogOut, Pencil, Upload, Wallet } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
+import { MemberIdentity, memberIdentityFrom } from "../components/MemberIdentity";
 import { MemberPicker, useMemberPicker } from "../components/MemberPicker";
 import { UnitInput } from "../components/UnitInput";
-import { Avatar, MemberMenu, Modal, OfferMenu, StateMessage } from "../components/ui";
+import { MemberMenu, Modal, OfferMenu, StateMessage } from "../components/ui";
 import { apiSend, useGet } from "../lib/api";
 import { isCompanyId, isGuildId } from "../lib/app-route";
 import { formatEfficiencyStat, memberRoleLabel, shareCountLabel } from "../lib/company-format";
@@ -133,7 +133,22 @@ export function CompanyView({
         </div>
         <div className="corp-stat">
           <dt>CEO</dt>
-          <dd>{company.ceoUserId ? company.ceoName : "Vacant"}</dd>
+          <dd>
+            {company.ceoUserId ? (
+              <MemberIdentity
+                guildId={guildId}
+                person={memberIdentityFrom({
+                  userId: company.ceoUserId,
+                  name: company.ceoName,
+                  username: company.ceoUsername,
+                  avatar: company.ceoAvatar ?? (company.ceoUserId === viewer.id ? viewer.avatar : null),
+                  guildAvatar: company.ceoGuildAvatar,
+                })}
+              />
+            ) : (
+              "Vacant"
+            )}
+          </dd>
         </div>
       </dl>
       <div className="corp-tabs" role="tablist" aria-label="Corporation">
@@ -153,13 +168,17 @@ export function CompanyView({
             {company.members.map((member) => (
               <li className="member-row" key={member.userId}>
                 <div className="member-main">
-                  <Avatar
-                    className="avatar"
-                    src={discordAvatarUrl(member.userId, member.avatar ?? (member.userId === viewer.id ? viewer.avatar : null))}
-                    label={member.name}
+                  <MemberIdentity
+                    guildId={guildId}
+                    person={memberIdentityFrom({
+                      userId: member.userId,
+                      name: member.name,
+                      username: member.username,
+                      avatar: member.avatar ?? (member.userId === viewer.id ? viewer.avatar : null),
+                      guildAvatar: member.guildAvatar,
+                    })}
                   />
                   <div className="member-copy">
-                    <strong className="member-name">{member.name}</strong>
                     <div className="member-sub">
                       <span>{memberRoleLabel({ userId: member.userId, ceoUserId: company.ceoUserId, founderUserId: company.founderUserId })}</span>
                     </div>
@@ -201,13 +220,15 @@ export function CompanyView({
                 <li className="member-row" key={`${holding.holderType}:${holding.holderId}`}>
                   <div className="member-main">
                     {holding.holderType === "user" ? (
-                      <Avatar
-                        className="avatar"
-                        src={discordAvatarUrl(
-                          holding.holderId,
-                          holding.avatar ?? (holding.holderId === viewer.id ? viewer.avatar : null),
-                        )}
-                        label={holding.holderName}
+                      <MemberIdentity
+                        guildId={guildId}
+                        person={memberIdentityFrom({
+                          userId: holding.holderId,
+                          name: holding.holderName,
+                          username: holding.username,
+                          avatar: holding.avatar ?? (holding.holderId === viewer.id ? viewer.avatar : null),
+                          guildAvatar: holding.guildAvatar,
+                        })}
                       />
                     ) : (
                       <span className="corp-logo" aria-hidden="true">
@@ -215,7 +236,7 @@ export function CompanyView({
                       </span>
                     )}
                     <div className="member-copy">
-                      <strong className="member-name">{holding.holderName}</strong>
+                      {holding.holderType === "company" ? <strong className="member-name">{holding.holderName}</strong> : null}
                       <div className="member-sub">
                         <span>{holding.holderType === "company" ? "Corporation" : "Shareholder"}</span>
                       </div>
@@ -582,6 +603,7 @@ function JobOffersModal({
         }}
       >
         <MemberPicker
+          guildId={guildId}
           label="Recipient"
           labelId="job-offer-recipient-label"
           query={picker.query}
@@ -615,9 +637,17 @@ function JobOffersModal({
           {offers.map((offer) => (
             <li className="member-row" key={offer.id}>
               <div className="member-main">
-                <Avatar className="avatar" src={discordAvatarUrl(offer.recipientUserId, offer.avatar)} label={offer.name} />
+                <MemberIdentity
+                  guildId={guildId}
+                  person={memberIdentityFrom({
+                    userId: offer.recipientUserId,
+                    name: offer.name,
+                    username: offer.username,
+                    avatar: offer.avatar,
+                    guildAvatar: offer.guildAvatar,
+                  })}
+                />
                 <div className="member-copy">
-                  <strong className="member-name">{offer.name}</strong>
                   <div className="member-sub">
                     <span>
                       {money(offer.wage)} · {formatTimeRemaining(offer.expiresAt, now)}
@@ -648,6 +678,8 @@ type WageConfirm = {
   userId: string;
   name: string;
   avatar: string | null;
+  username: string | null;
+  guildAvatar: string | null;
   role: string;
   previous: number;
   next: number;
@@ -725,6 +757,8 @@ function PayrollModal({
       userId: member.userId,
       name: member.name,
       avatar: member.avatar ?? (member.userId === viewer.id ? viewer.avatar : null),
+      username: member.username ?? null,
+      guildAvatar: member.guildAvatar ?? null,
       role: memberRoleLabel({ userId: member.userId, ceoUserId: company.ceoUserId, founderUserId: company.founderUserId }),
       previous: member.wage,
       next,
@@ -773,9 +807,17 @@ function PayrollModal({
       {confirm ? (
         <div className="wage-confirm">
           <div className="member-main">
-            <Avatar className="avatar" src={discordAvatarUrl(confirm.userId, confirm.avatar)} label={confirm.name} />
+            <MemberIdentity
+              guildId={guildId}
+              person={memberIdentityFrom({
+                userId: confirm.userId,
+                name: confirm.name,
+                username: confirm.username,
+                avatar: confirm.avatar,
+                guildAvatar: confirm.guildAvatar,
+              })}
+            />
             <div className="member-copy">
-              <strong className="member-name">{confirm.name}</strong>
               <div className="member-sub">
                 <span>{confirm.role}</span>
               </div>
@@ -839,13 +881,17 @@ function PayrollModal({
               member.wage === null ? null : (
                 <li className="member-row" key={member.userId}>
                   <div className="member-main">
-                    <Avatar
-                      className="avatar"
-                      src={discordAvatarUrl(member.userId, member.avatar ?? (member.userId === viewer.id ? viewer.avatar : null))}
-                      label={member.name}
+                    <MemberIdentity
+                      guildId={guildId}
+                      person={memberIdentityFrom({
+                        userId: member.userId,
+                        name: member.name,
+                        username: member.username,
+                        avatar: member.avatar ?? (member.userId === viewer.id ? viewer.avatar : null),
+                        guildAvatar: member.guildAvatar,
+                      })}
                     />
                     <div className="member-copy">
-                      <strong className="member-name">{member.name}</strong>
                       <div className="member-sub">
                         <span>{memberRoleLabel({ userId: member.userId, ceoUserId: company.ceoUserId, founderUserId: company.founderUserId })}</span>
                       </div>

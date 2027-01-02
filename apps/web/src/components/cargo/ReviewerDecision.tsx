@@ -11,6 +11,7 @@ import {
   type ReviewerPrimaryAction,
 } from "../../lib/cargo-decision";
 import { confirmedBlockingFindings, outstandingFindings, type ReviewerMoney } from "../../lib/cargo-review";
+import { MemberIdentity, memberIdentityFrom } from "../MemberIdentity";
 import { Modal } from "../ui";
 
 type DialogKind =
@@ -263,12 +264,6 @@ export function ReviewerDecision({
               <span>{summary.paymentValue ?? "Unavailable"}</span>
             </div>
           )}
-          {summary.recipient ? (
-            <div className="cargo-kv">
-              <span>Recipient</span>
-              <span>{summary.recipient}</span>
-            </div>
-          ) : null}
           {summary.playerStatement && run.state !== "loss_recorded" && run.outcome !== "cancel_request" ? (
             <div className="cargo-review-receipt-copy">
               <p className="muted">Player statement</p>
@@ -284,7 +279,20 @@ export function ReviewerDecision({
           {summary.reviewerName ? (
             <div className="cargo-kv">
               <span>Reviewer</span>
-              <span>{summary.reviewerName}</span>
+              {run.decisionActorUserId ? (
+                <MemberIdentity
+                  guildId={guildId}
+                  person={memberIdentityFrom({
+                    userId: run.decisionActorUserId,
+                    name: summary.reviewerName ?? run.decisionActorName ?? "Reviewer",
+                    username: run.decisionActorUsername,
+                    avatar: run.decisionActorAvatar,
+                    guildAvatar: run.decisionActorGuildAvatar,
+                  })}
+                />
+              ) : (
+                <span>{summary.reviewerName}</span>
+              )}
             </div>
           ) : null}
           {summary.decidedAt ? <p className="muted">Resolved {formatReviewerWhen(summary.decidedAt)}</p> : null}
@@ -314,7 +322,16 @@ export function ReviewerDecision({
         </p>
         <div className="cargo-kv">
           <span>Recipient</span>
-          <span>{run.ownerName}</span>
+          <MemberIdentity
+            guildId={guildId}
+            person={memberIdentityFrom({
+              userId: run.ownerUserId,
+              name: run.ownerName,
+              username: run.ownerUsername,
+              avatar: run.ownerAvatar,
+              guildAvatar: run.ownerGuildAvatar,
+            })}
+          />
         </div>
         <div className="cargo-kv">
           <span>Total</span>

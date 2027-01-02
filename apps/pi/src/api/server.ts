@@ -70,7 +70,10 @@ export type ServerDeps = {
   lookupNicknames?: (guildId: string, userIds: string[]) => Promise<GuildNickname[]>;
   listCargoChannels?: (guildId: string) => Promise<{ id: string; name: string; type: number; tags?: { id: string; name: string }[] }[]>;
   listCargoRoles?: (guildId: string) => Promise<{ id: string; name: string }[]>;
-  listCargoMembers?: (guildId: string, query?: string) => Promise<{ id: string; name: string }[]>;
+  listCargoMembers?: (
+    guildId: string,
+    query?: string,
+  ) => Promise<{ id: string; name: string; username?: string | null; avatar?: string | null; guildAvatar?: string | null }[]>;
   searchMembers?: (guildId: string, query: string, limit?: number) => Promise<MemberHit[]>;
   readCargoReady?: (guildId: string, userId: string) => Promise<{ voiceChannel: string | null; streaming: boolean | null }>;
   logger?: boolean;
@@ -531,6 +534,8 @@ async function withFreshAvatars<T extends { userId: string; avatar: string | nul
 
 async function withFreshCompanyAvatars<
   T extends {
+    ceoUserId: string | null;
+    ceoAvatar?: string | null;
     members: { userId: string; avatar: string | null }[];
     pendingOffers: { recipientUserId: string; avatar: string | null }[];
     holdings: { holderType: string; holderId: string; avatar: string | null }[];
@@ -542,10 +547,12 @@ async function withFreshCompanyAvatars<
     ...detail.holdings
       .filter((holding) => holding.holderType === "user")
       .map((holding) => ({ userId: holding.holderId, avatar: holding.avatar })),
+    ...(detail.ceoUserId ? [{ userId: detail.ceoUserId, avatar: detail.ceoAvatar ?? null }] : []),
   ]);
   const hashes = new Map(refreshed.map((person) => [person.userId, person.avatar]));
   return {
     ...detail,
+    ceoAvatar: detail.ceoUserId && hashes.has(detail.ceoUserId) ? (hashes.get(detail.ceoUserId) ?? null) : detail.ceoAvatar,
     members: detail.members.map((member) => (hashes.has(member.userId) ? { ...member, avatar: hashes.get(member.userId) ?? null } : member)),
     pendingOffers: detail.pendingOffers.map((offer) =>
       hashes.has(offer.recipientUserId) ? { ...offer, avatar: hashes.get(offer.recipientUserId) ?? null } : offer,

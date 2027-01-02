@@ -178,7 +178,7 @@ for (const width of [1440, 390]) {
       await page.getByRole("button", { name: /Pay / }).dblclick();
       await expect.poll(() => approvals.length).toBe(1);
       await expect(page.getByText("Paid", { exact: true }).first()).toBeVisible();
-      await expect(page.getByText("Recipient")).toBeVisible();
+      await expect(page.getByRole("button", { name: "Identity for oMoxxie" })).toBeVisible();
       await shot(page, "reviewer-paid-receipt", width);
     });
 

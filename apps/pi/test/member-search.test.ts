@@ -28,6 +28,7 @@ function member(partial: Partial<DiscordMemberRecord> & Pick<DiscordMemberRecord
     globalName: partial.globalName ?? partial.username,
     nickname: partial.nickname ?? null,
     avatar: partial.avatar ?? null,
+    guildAvatar: partial.guildAvatar ?? null,
     bot: partial.bot ?? false,
     pending: partial.pending ?? false,
     ...partial,

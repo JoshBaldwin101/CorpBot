@@ -13,7 +13,7 @@ import {
 import type { SqliteDatabase } from "../db/connection.js";
 import { withImmediate } from "../db/tx.js";
 import type { UniverseDomain } from "../domains/universe.js";
-import { displayUser } from "../domains/universe.js";
+import { createMemberIdentityLookup, displayUser } from "../domains/universe.js";
 import { AppError } from "../errors.js";
 import { newId, nowIso } from "../ids.js";
 import type { KindContext, KindHandler, NotificationPayload, ResolvedVia } from "./kinds.js";
@@ -87,7 +87,7 @@ export function createNotifications(sqlite: SqliteDatabase, universe: UniverseDo
     }
   }
 
-  function present(row: NotificationRow): NotificationView {
+  function present(row: NotificationRow, identities = true): NotificationView {
     const settings = universe.getSettings(row.guild_id);
     const unit = moneyUnitFor(settings.currencyName, settings.currencySymbol);
     const stored = parsePayload(row.payload_json);
@@ -105,9 +105,14 @@ export function createNotifications(sqlite: SqliteDatabase, universe: UniverseDo
         : null;
     const payload = overlay?.payload ?? stored;
     const handler = kinds.get(row.kind);
+    const lookup = identities ? createMemberIdentityLookup(sqlite, row.guild_id) : null;
+    if (lookup) {
+      lookup.preload((payload.details ?? []).filter((detail) => detail.type === "user").map((detail) => detail.value));
+    }
     const details = (payload.details ?? []).map((detail) => {
       const linked = linkedCorporation(sqlite, row, detail);
       const display = displayDetail(sqlite, row.guild_id, detail, unit, settings.currencySymbol);
+      const identity = lookup && detail.type === "user" && snowflakeSchema.safeParse(detail.value).success ? lookup.get(detail.value) : null;
       return {
         label: detail.label,
         type: detail.type,
@@ -116,6 +121,9 @@ export function createNotifications(sqlite: SqliteDatabase, universe: UniverseDo
         companyId: linked.companyId,
         channelId: linked.channelId,
         voyageId: detail.voyageId ?? null,
+        ...(identity
+          ? { username: identity.username, avatar: identity.avatar, guildAvatar: identity.guildAvatar }
+          : {}),
       };
     });
     const outcome =
@@ -318,7 +326,7 @@ export function createNotifications(sqlite: SqliteDatabase, universe: UniverseDo
     const last = page.at(-1);
     const nextCursor = rows.length > limit && last ? encodeNotificationCursor(last.created_at, last.id) : null;
     return {
-      notifications: page.map(present),
+      notifications: page.map((row) => present(row, false)),
       nextCursor,
       unreadCount: unreadCount(input.guildId, input.userId),
     };
@@ -334,7 +342,7 @@ export function createNotifications(sqlite: SqliteDatabase, universe: UniverseDo
          LIMIT ?`,
       )
       .all(guildId, userId, SUMMARY_LIMIT) as NotificationRow[];
-    return { unreadCount: unreadCount(guildId, userId), notifications: rows.map(present) };
+    return { unreadCount: unreadCount(guildId, userId), notifications: rows.map((row) => present(row, false)) };
   }
 
   function get(guildId: string, userId: string, id: string, now = new Date()): NotificationView {

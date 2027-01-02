@@ -1,7 +1,6 @@
-import { discordAvatarUrl } from "@corpbot/shared";
 import { Search, X } from "lucide-react";
 import { useRef, useState } from "react";
-import { Avatar } from "./ui.js";
+import { MemberIdentity, memberIdentityFrom } from "./MemberIdentity.js";
 import { apiGet } from "../lib/api.js";
 import { displayPerson } from "../lib/governance.js";
 import { createMemberSearchSession } from "../lib/member-search-session.js";
@@ -98,21 +97,46 @@ export function useMemberPicker(searchPath: string | null) {
   return { query, selected, hits, status, error, search, choose, clear: reset, reset };
 }
 
-function MemberIdentity({ hit, fallback }: { hit: MemberHit | null; fallback: string }) {
+function MemberPickerIdentity({
+  guildId,
+  hit,
+  fallback,
+  interactive = false,
+}: {
+  guildId?: string;
+  hit: MemberHit | null;
+  fallback: string;
+  interactive?: boolean;
+}) {
   const name = hit ? memberHitDisplayName(hit) : displayPerson(fallback);
   const username = hit ? memberHitUsername(hit) : null;
-  return (
-    <>
-      <Avatar className="avatar offer-avatar" src={hit ? discordAvatarUrl(hit.userId, hit.avatar ?? null) : null} label={name} />
+  if (!hit) {
+    return (
       <span className="offer-person-copy">
         <strong className="offer-person-name">{name}</strong>
-        {username ? <span className="offer-person-username">{username}</span> : null}
       </span>
+    );
+  }
+  return (
+    <>
+      <MemberIdentity
+        guildId={guildId ?? ""}
+        interactive={interactive}
+        person={memberIdentityFrom({
+          userId: hit.userId,
+          name,
+          username,
+          avatar: hit.avatar ?? null,
+          guildAvatar: hit.guildAvatar ?? null,
+        })}
+      />
+      {username ? <span className="offer-person-username">{username}</span> : null}
     </>
   );
 }
 
 export function MemberPicker(props: {
+  guildId?: string;
   label: string;
   labelId: string;
   query: string;
@@ -132,7 +156,7 @@ export function MemberPicker(props: {
       <span id={props.labelId}>{props.label}</span>
       {props.selected ? (
         <div className="offer-selected">
-          <MemberIdentity hit={props.selected} fallback={props.query || props.selected.userId || "Member"} />
+          <MemberPickerIdentity guildId={props.guildId} hit={props.selected} fallback={props.query || props.selected.userId || "Member"} interactive />
           <button className="offer-clear" type="button" aria-label={`Clear ${props.label.toLowerCase()}`} onClick={props.onClear}>
             <X size={16} aria-hidden="true" />
           </button>
@@ -168,7 +192,7 @@ export function MemberPicker(props: {
                   key={hit.userId}
                   onClick={() => props.onChoose(hit)}
                 >
-                  <MemberIdentity hit={hit} fallback={memberHitDisplayName(hit)} />
+                  <MemberPickerIdentity guildId={props.guildId} hit={hit} fallback={memberHitDisplayName(hit)} />
                 </button>
               ))}
             </div>

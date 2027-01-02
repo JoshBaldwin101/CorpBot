@@ -9,7 +9,7 @@ import { MEMBER_SEARCH_DEBOUNCE_MS, memberSearchMessage, memberSearchQuery } fro
 import { SearchSelect } from "./SearchSelect";
 import { Modal } from "../ui";
 
-type Member = { id: string; name: string };
+type Member = { id: string; name: string; username?: string | null; avatar?: string | null; guildAvatar?: string | null };
 
 export function VoyageActions({ guildId, run, onDone }: { guildId: string; run: CargoPlayerRun; onDone: () => void }) {
   const [lossOpen, setLossOpen] = useState(false);
@@ -165,6 +165,7 @@ export function VoyageActions({ guildId, run, onDone }: { guildId: string; run: 
       </Modal>
       <Modal open={streamerOpen} title="Change streamer" onClose={closeStreamer}>
         <SearchSelect
+          guildId={guildId}
           label="Streamer"
           value={streamer}
           options={members.data?.members ?? []}

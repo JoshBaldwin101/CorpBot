@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { readFloor } from "../src/db/compat.js";
 import { openDatabase } from "../src/db/connection.js";
-import { snapshotTables, triggersReferenceExistingTables } from "../src/db/digest.js";
+import { digestTable, snapshotTables, triggersReferenceExistingTables } from "../src/db/digest.js";
 import { FatalMigrationError, applyMigrationSql, defaultMigrationsDir, migrate, migrationFiles } from "../src/db/migrate.js";
 
 const dirs: string[] = [];
@@ -58,12 +58,20 @@ describe("migration runner", () => {
     migrate(sqlite, migrationsThrough("0012_app_meta.sql"));
     seed(sqlite);
     const before = snapshotTables(sqlite);
+    const memberColumns = (sqlite.prepare("PRAGMA table_info(universe_members)").all() as { name: string }[]).map((column) => column.name);
     sqlite.close();
     const again = openDatabase(dbPath);
     const ran = migrate(again, defaultMigrationsDir(), { backupDir: join(dirs[0] ?? "", "backups") });
-    expect(ran).toEqual(["0013_companies_nullable_ceo.sql", "0014_share_offers.sql", "0015_succession.sql", "0016_cargo.sql", "0017_cargo_discord.sql", "0018_cargo_vessel_facts.sql", "0019_cargo_reading_reuse.sql", "0020_cargo_calculator_decode.sql", "0021_cargo_ruleset_immutable.sql", "0022_cargo_calculator_verification.sql"]);
+    expect(ran).toEqual(["0013_companies_nullable_ceo.sql", "0014_share_offers.sql", "0015_succession.sql", "0016_cargo.sql", "0017_cargo_discord.sql", "0018_cargo_vessel_facts.sql", "0019_cargo_reading_reuse.sql", "0020_cargo_calculator_decode.sql", "0021_cargo_ruleset_immutable.sql", "0022_cargo_calculator_verification.sql", "0023_guild_member_avatar.sql"]);
     const after = snapshotTables(again);
-    for (const [name, snap] of before) expect(after.get(name), name).toEqual(snap);
+    for (const [name, snap] of before) {
+      if (name === "universe_members") {
+        expect(digestTable(again, name, memberColumns), name).toEqual(snap);
+        expect((again.prepare("PRAGMA table_info(universe_members)").all() as { name: string }[]).some((column) => column.name === "guild_avatar")).toBe(true);
+        continue;
+      }
+      expect(after.get(name), name).toEqual(snap);
+    }
     const info = again.prepare("PRAGMA table_info(companies)").all() as { name: string; notnull: number }[];
     expect(info.find((column) => column.name === "ceo_user_id")?.notnull).toBe(0);
     expect(Number(again.pragma("foreign_keys", { simple: true }))).toBe(1);

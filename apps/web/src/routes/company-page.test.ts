@@ -87,7 +87,7 @@ describe("corporation page", () => {
     expect(html).toContain("700 shares");
     expect(html).toContain("200 shares");
     expect(html).toContain("100 shares");
-    expect(html).toContain("https://cdn.discordapp.com/avatars/200000000000000002/c1b2c3d4e5f6789012345678abcdef01.png?size=128");
+    expect(html).toContain("https://cdn.discordapp.com/avatars/200000000000000002/c1b2c3d4e5f6789012345678abcdef01.png?size=64");
   });
 
   it("still lists shareholders when an older payload omits avatars", () => {

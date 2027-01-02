@@ -7,6 +7,7 @@ import {
   defaultReviewerPhotoId,
   outstandingFindings,
   paymentBlocked,
+  paymentHeld,
   readingSourceLabel,
   reviewerBreakdownRows,
   reviewerEvidenceProgress,
@@ -126,6 +127,19 @@ describe("reviewer presentation", () => {
     expect(reviewerPaymentKind(flagged)).toBe("estimated");
     expect(reviewerStatusLabel(flagged)).toBe("Payment on hold");
     expect(outstandingFindings(flagged)[0]?.detail).toBe("Component mods reported during the voyage.");
+  });
+
+  it("holds payment when a submitted delivery has no readable calculator", () => {
+    const missing = run({
+      evidence: [],
+      calculatorEvidenceId: null,
+      calculatorStatus: "missing",
+      findings: [],
+      queue: "review",
+    });
+    expect(paymentHeld(missing)).toBe(true);
+    expect(reviewerPaymentKind(missing)).toBe("estimated");
+    expect(reviewerStatusLabel(missing)).toBe("Payment on hold");
   });
 
   it("does not present a confirmed violation or a reported loss as an approved payout", () => {

@@ -1,6 +1,13 @@
 import { useMemo, useState } from "react";
+import { MemberIdentity, memberIdentityFrom } from "../MemberIdentity";
 
-export type SearchOption = { id: string; name: string };
+export type SearchOption = {
+  id: string;
+  name: string;
+  username?: string | null;
+  avatar?: string | null;
+  guildAvatar?: string | null;
+};
 
 export function SearchSelect({
   label,
@@ -12,6 +19,7 @@ export function SearchSelect({
   onQueryChange,
   remote = false,
   status,
+  guildId,
 }: {
   label: string;
   value: string;
@@ -22,6 +30,7 @@ export function SearchSelect({
   onQueryChange?: (query: string) => void;
   remote?: boolean;
   status?: string | null;
+  guildId?: string;
 }) {
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
@@ -88,7 +97,24 @@ export function SearchSelect({
                   setOpen(false);
                 }}
               >
-                {option.name}
+                {guildId && (option.avatar !== undefined || option.username !== undefined || option.guildAvatar !== undefined) ? (
+                  <>
+                    <MemberIdentity
+                      guildId={guildId}
+                      interactive={false}
+                      person={memberIdentityFrom({
+                        userId: option.id,
+                        name: option.name,
+                        username: option.username,
+                        avatar: option.avatar,
+                        guildAvatar: option.guildAvatar,
+                      })}
+                    />
+                    {option.username ? <span className="muted">{option.username}</span> : null}
+                  </>
+                ) : (
+                  option.name
+                )}
               </button>
             </li>
           ))}

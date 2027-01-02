@@ -113,11 +113,21 @@ const avatarHashSchema = z
   .regex(/^(a_)?[0-9a-f]{32}$/i)
   .nullable();
 
+export const memberIdentitySchema = z.object({
+  userId: snowflakeSchema,
+  name: z.string(),
+  username: z.string().nullable().optional(),
+  avatar: avatarHashSchema.optional(),
+  guildAvatar: avatarHashSchema.optional(),
+});
+
 export const companyMemberSchema = z.object({
   userId: snowflakeSchema,
   name: z.string(),
   joinedAt: z.string(),
   avatar: avatarHashSchema,
+  username: z.string().nullable().optional(),
+  guildAvatar: avatarHashSchema.optional(),
   wage: z.number().int().nonnegative().nullable(),
 });
 
@@ -126,6 +136,8 @@ export const companyPendingOfferSchema = z.object({
   recipientUserId: snowflakeSchema,
   name: z.string(),
   avatar: avatarHashSchema,
+  username: z.string().nullable().optional(),
+  guildAvatar: avatarHashSchema.optional(),
   wage: z.number().int().nonnegative(),
   expiresAt: z.string(),
 });
@@ -135,6 +147,8 @@ export const shareHoldingSchema = z.object({
   holderId: z.string(),
   holderName: z.string(),
   avatar: avatarHashSchema.default(null),
+  username: z.string().nullable().optional(),
+  guildAvatar: avatarHashSchema.optional(),
   shares: z.number().int().nonnegative(),
 });
 
@@ -211,6 +225,9 @@ export const publicationListSchema = z.object({
 export const companyDetailSchema = companyListItemSchema.extend({
   founderUserId: snowflakeSchema,
   founderName: z.string(),
+  ceoUsername: z.string().nullable().optional(),
+  ceoAvatar: avatarHashSchema.optional(),
+  ceoGuildAvatar: avatarHashSchema.optional(),
   issuedShares: z.number().int().nonnegative(),
   corporateEfficiency: z.number().min(0).max(1),
   members: z.array(companyMemberSchema),
@@ -242,6 +259,7 @@ export type CorporationItem = z.infer<typeof corporationItemSchema>;
 export type SettingsResponse = z.infer<typeof settingsResponseSchema>;
 export type CompanyListItem = z.infer<typeof companyListItemSchema>;
 export type CompanyDetail = z.infer<typeof companyDetailSchema>;
+export type MemberIdentity = z.infer<typeof memberIdentitySchema>;
 export type LedgerTransactionView = z.infer<typeof transactionSchema>;
 export type PublicConfig = z.infer<typeof publicConfigSchema>;
 export type Me = z.infer<typeof meSchema>;

@@ -19,6 +19,10 @@ export type ReviewerQueueRow = {
   state: string;
   outcome: string | null;
   ownerName: string;
+  ownerUserId?: string;
+  ownerUsername?: string | null;
+  ownerAvatar?: string | null;
+  ownerGuildAvatar?: string | null;
   vesselName: string;
   fromPort: string;
   toPort: string;
@@ -259,6 +263,10 @@ export function asQueueRow(run: CargoReviewerQueueItem | CargoReviewerRun | Revi
     state: row.state,
     outcome: row.outcome,
     ownerName: row.ownerName ?? "",
+    ownerUserId: row.ownerUserId,
+    ownerUsername: row.ownerUsername,
+    ownerAvatar: row.ownerAvatar,
+    ownerGuildAvatar: row.ownerGuildAvatar,
     vesselName: row.vesselName,
     fromPort: row.fromPort,
     toPort: row.toPort,
