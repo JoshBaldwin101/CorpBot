@@ -3,7 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 const GUILD = "100000000000000001";
 const COMPANY = "c0123456789abcdef01234567";
 
-async function mockJobOfferSearch(page: Page, mode: "hit" | "empty" | "error") {
+async function mockJobOfferSearch(page: Page, mode: "hit" | "empty" | "error" | "pending") {
   await page.route("**/api/**", async (route) => {
     const url = new URL(route.request().url());
     if (url.pathname === `/api/guilds/${GUILD}/corporations/${COMPANY}/people-search`) {
@@ -15,11 +15,16 @@ async function mockJobOfferSearch(page: Page, mode: "hit" | "empty" | "error") {
         });
       }
       const query = url.searchParams.get("q") ?? "";
+      const pending = query.toLowerCase().startsWith("pen");
       const members =
         mode === "hit" && query.toLowerCase().startsWith("new")
           ? [{ userId: "200000000000000021", username: "newbie", globalName: "New Bee", displayName: "New Bee", avatar: null }]
           : [];
-      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ members }) });
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ members, notice: pending ? "They still need to accept this server's rules." : null }),
+      });
     }
     return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({}) });
   });
@@ -49,6 +54,13 @@ test.describe("dashboard member search", () => {
     await openJobOffers(page);
     await page.getByLabel("Recipient").fill("zz");
     await expect(page.getByText("No matching members.")).toBeVisible();
+  });
+
+  test("explains that a pending member still needs to accept the server rules", async ({ page }) => {
+    await mockJobOfferSearch(page, "pending");
+    await openJobOffers(page);
+    await page.getByLabel("Recipient").fill("pen");
+    await expect(page.getByText("They still need to accept this server's rules.")).toBeVisible();
   });
 
   test("shows an error state when Discord lookup fails", async ({ page }) => {

@@ -4,11 +4,11 @@ export type MemberSearchOutcome =
   | { kind: "idle" }
   | { kind: "loading" }
   | { kind: "ready"; members: MemberHit[]; selected: MemberHit | null }
-  | { kind: "empty" }
+  | { kind: "empty"; notice?: string | null }
   | { kind: "error"; message: string };
 
 export function createMemberSearchSession(input: {
-  search: (query: string) => Promise<MemberHit[]>;
+  search: (query: string) => Promise<MemberHit[] | { members: MemberHit[]; notice?: string | null }>;
   delayMs?: number;
   schedule?: (fn: () => void, ms: number) => number;
   cancel?: (id: number) => void;
@@ -44,8 +44,10 @@ export function createMemberSearchSession(input: {
         timer = null;
         void input
           .search(parsed.query!)
-          .then((members) => {
+          .then((found) => {
             if (current !== seq) return;
+            const members = Array.isArray(found) ? found : found.members;
+            const notice = Array.isArray(found) ? null : found.notice;
             if (parsed.userId) {
               const match = members.find((hit) => hit.userId === parsed.userId) ?? null;
               if (match) {
@@ -53,7 +55,7 @@ export function createMemberSearchSession(input: {
                 return;
               }
             }
-            onOutcome(members.length > 0 ? { kind: "ready", members, selected: null } : { kind: "empty" });
+            onOutcome(members.length > 0 ? { kind: "ready", members, selected: null } : { kind: "empty", notice });
           })
           .catch((caught: unknown) => {
             if (current !== seq) return;

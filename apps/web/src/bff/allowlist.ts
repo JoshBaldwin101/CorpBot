@@ -196,7 +196,8 @@ function notificationListPath(guildId: string, search: URLSearchParams): string 
 function searchParam(search: URLSearchParams, key: string): string {
   const value = (search.get(key) ?? "").trim();
   if (!value || value.length > 40) return "";
-  if (!/^[\p{L}\p{N} ._'-]+$/u.test(value)) return "";
+  if (/^<@!?\d{17,20}>$/.test(value) || /^\d{17,20}$/.test(value)) return value;
+  if ([...value].some((character) => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127)) return "";
   return value;
 }
 

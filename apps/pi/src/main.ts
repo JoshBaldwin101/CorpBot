@@ -2,9 +2,11 @@ import { ChannelType, REST, type Client } from "discord.js";
 import { buildServer } from "./api/server.js";
 import { createDiscordAdminChecker, fetchDiscordProfiles, fetchGuildNicknames, startBot } from "./bot/client.js";
 import { CARGO_MEMBER_SEARCH_LIMIT, createMemberSearch, createRestMemberDirectory } from "./discord/member-search.js";
+import { createGuildDirectory, createRestMemberLister } from "./discord/guild-directory.js";
 import { createIdentityRefresh } from "./discord/identity-refresh.js";
 import { lookupFromDirectory } from "./discord/membership.js";
 import { createCargoPermissionChecker } from "./bot/cargo-permissions.js";
+import { listVoiceChannelMembers } from "./bot/voice-members.js";
 import { retireLegacyGuildCommands } from "./bot/legacy-commands.js";
 import { loadConfig } from "./config.js";
 import { activateGovernance, assertBuildCompatible } from "./db/compat.js";
@@ -52,10 +54,14 @@ const live: {
 const rest = new REST({ version: "10" }).setToken(config.discordBotToken);
 const restDirectory = createRestMemberDirectory(rest);
 const memberDirectory = rememberDirectory(restDirectory);
+const guildDirectory = createGuildDirectory(sqlite);
+guildDirectory.invalidateCompletedSyncs();
+const listMembers = createRestMemberLister(rest);
 const memberSearch = createMemberSearch({
   directory: memberDirectory,
   sqlite,
   memberNameStyle: (guildId) => services.universe.getSettings(guildId).memberName,
+  guildDirectory,
 });
 const lookupMember = lookupFromDirectory(memberDirectory);
 const identityRefresh = createIdentityRefresh({
@@ -128,7 +134,7 @@ const app = buildServer({
   lookupGuildIdentity: (guildId, userId) => memberDirectory.get(guildId, userId),
   identityRefresh,
   lookupMember,
-  searchMembers: (guildId, query, limit) => memberSearch.search(guildId, query, limit),
+  searchMembers: (guildId, query, limit) => memberSearch.searchWithNotice(guildId, query, limit),
   listCargoChannels: async (guildId) => {
     if (!live.discord) return [];
     const guild = await live.discord.guilds.fetch(guildId).catch(() => null);
@@ -158,14 +164,17 @@ const app = buildServer({
       .map((role) => ({ id: role.id, name: role.name }));
   },
   listCargoMembers: async (guildId, query = "") => {
-    const members = await memberSearch.search(guildId, query, CARGO_MEMBER_SEARCH_LIMIT);
-    return members.map((member) => ({
-      id: member.userId,
-      name: member.displayName,
-      username: member.username,
-      avatar: member.avatar,
-      guildAvatar: member.guildAvatar,
-    }));
+    const found = await memberSearch.searchWithNotice(guildId, query, CARGO_MEMBER_SEARCH_LIMIT);
+    return {
+      members: found.members.map((member) => ({
+        id: member.userId,
+        name: member.displayName,
+        username: member.username,
+        avatar: member.avatar,
+        guildAvatar: member.guildAvatar,
+      })),
+      notice: found.notice,
+    };
   },
   readCargoReady: async (guildId, userId) => {
     if (!live.discord) return { voiceChannel: null, streaming: null };
@@ -218,6 +227,8 @@ const bot = await startBot({
     void live.notifier?.sweep();
   },
   lookupMember,
+  directory: guildDirectory,
+  listMembers,
 });
 live.discord = bot;
 live.forums = createDiscordForums(bot);
@@ -260,11 +271,10 @@ const cargoDirectory: VoiceDirectory = {
   },
   async channelMembers(guildId, channelId) {
     const guild = live.discord?.guilds.cache.get(guildId) ?? (await live.discord?.guilds.fetch(guildId).catch(() => null));
-    const channel = guild?.channels.cache.get(channelId) ?? (await guild?.channels.fetch(channelId).catch(() => null));
+    if (!guild) return [];
+    const channel = guild.channels.cache.get(channelId) ?? (await guild.channels.fetch(channelId).catch(() => null));
     if (!channel || channel.isThread() || !("members" in channel)) return [];
-    const members = channel.members;
-    if (!("values" in members)) return [];
-    return [...members.values()].map((member) => ({ userId: member.id, bot: member.user.bot }));
+    return listVoiceChannelMembers(guild, channelId);
   },
   async afkChannelId(guildId) {
     const guild = live.discord?.guilds.cache.get(guildId) ?? (await live.discord?.guilds.fetch(guildId).catch(() => null));

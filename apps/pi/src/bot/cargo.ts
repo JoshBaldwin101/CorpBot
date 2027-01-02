@@ -24,6 +24,7 @@ import { cargoHash } from "../domains/cargo/hash.js";
 import { EVIDENCE_SOURCE_MAX_BYTES } from "../cargo/evidence-store.js";
 import { readDiscordAttachment } from "./attachments.js";
 import { requireEligibleMembers, type MembershipLookup } from "../discord/membership.js";
+import { voiceMemberIsBot } from "./voice-members.js";
 
 type PendingStart = {
   guildId: string;
@@ -936,16 +937,17 @@ async function snapshotAttendance(guild: Guild | null, services: Services, runId
 
 export function wireCargoVoice(client: Client, services: Services): void {
   client.on("voiceStateUpdate", (_before: VoiceState, after: VoiceState) => {
-    void services.cargo.tracker
-      .voiceUpdate(after.guild.id, after.id, {
+    void (async () => {
+      const bot = await voiceMemberIsBot(after.guild, after.id, after.member);
+      await services.cargo.tracker.voiceUpdate(after.guild.id, after.id, {
         channelId: after.channelId,
         channelName: after.channel?.name ?? null,
         streaming: after.streaming ?? false,
-        bot: after.member?.user.bot === true || after.guild.members?.cache.get(after.id)?.user.bot === true,
-      })
-      .catch((error: unknown) => {
-        console.error("cargo voice update failed", error instanceof Error ? error.message : "error");
+        bot,
       });
+    })().catch((error: unknown) => {
+      console.error("cargo voice update failed", error instanceof Error ? error.message : "error");
+    });
     services.cargo.tracker.heartbeat();
   });
   client.on("shardDisconnect", () => {

@@ -37,7 +37,13 @@ export type CargoRouteDeps = {
   listMembers?: (
     guildId: string,
     query?: string,
-  ) => Promise<{ id: string; name: string; username?: string | null; avatar?: string | null; guildAvatar?: string | null }[]>;
+  ) => Promise<
+    | { id: string; name: string; username?: string | null; avatar?: string | null; guildAvatar?: string | null }[]
+    | {
+        members: { id: string; name: string; username?: string | null; avatar?: string | null; guildAvatar?: string | null }[];
+        notice: string | null;
+      }
+  >;
   readReady?: (guildId: string, userId: string) => Promise<{ voiceChannel: string | null; streaming: boolean | null }>;
   lookupMember?: MembershipLookup;
 };
@@ -738,10 +744,11 @@ export function registerCargoRoutes(app: FastifyInstance, deps: CargoRouteDeps):
     const who = await actor(session, guildId, false);
     requireAvailable(who);
     const query = String((request.query as { query?: string }).query ?? "").trim();
-    if (query && !parseMemberSearchQuery(query).query) return { members: [] };
+    if (query && !parseMemberSearchQuery(query).query) return { members: [], notice: null };
     cargoMemberLooks.hit(`cargo-members:${session.userId}:${guildId}`);
-    const members = deps.listMembers ? await deps.listMembers(guildId, query) : [];
-    return { members };
+    const found = deps.listMembers ? await deps.listMembers(guildId, query) : [];
+    if (Array.isArray(found)) return { members: found, notice: null };
+    return { members: found.members, notice: found.notice };
   });
 
   app.get("/v1/guilds/:guildId/cargo/ready", async (request) => {

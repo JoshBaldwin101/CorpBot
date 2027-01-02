@@ -1,8 +1,6 @@
 import {
   Client,
-  GatewayIntentBits,
   MessageFlags,
-  Partials,
   REST,
   Routes,
   type AutocompleteInteraction,
@@ -10,11 +8,16 @@ import {
   type ChatInputCommandInteraction,
   type Client as DiscordClient,
   type Guild,
+  type GuildMember,
   type Interaction,
+  type PartialGuildMember,
 } from "discord.js";
 import type { Services } from "../domains/services.js";
 import { createAttestation, type MemberLookup } from "../governance/attestation.js";
-import { requireEligibleMembers, type MembershipLookup } from "../discord/membership.js";
+import { lookupPreferringPayload, requireEligibleMembers, type MembershipLookup } from "../discord/membership.js";
+import type { GuildDirectory } from "../discord/guild-directory.js";
+import type { DirectoryMember, GuildMemberLister } from "../discord/guild-directory.js";
+import { discordClientOptions, intentAttempts, isDisallowedIntent, loginDiscordClient } from "./discord-client.js";
 import { AppError } from "../errors.js";
 import type { DiscordProfile, GuildNickname } from "../domains/universe.js";
 import { readDiscordAttachment } from "./attachments.js";
@@ -141,14 +144,28 @@ export async function startBot(input: {
   onPublicationQueued?: () => void;
   onNotificationQueued?: () => void;
   lookupMember?: MembershipLookup;
+  directory?: GuildDirectory;
+  listMembers?: GuildMemberLister;
 }): Promise<DiscordClient> {
-  try {
-    return await launch(input, input.messageContent);
-  } catch (error) {
-    if (!input.messageContent || !isDisallowedIntent(error)) throw error;
-    console.error("Message Content intent is not enabled. Prefix commands are off until it is. Slash commands stay on.");
-    return launch(input, false);
+  const attempts = intentAttempts(input.messageContent);
+  const wanted = attempts[0]!;
+  let lastError: unknown;
+  for (const [index, attempt] of attempts.entries()) {
+    try {
+      const client = await launch(input, attempt);
+      if (!attempt.guildMembers && wanted.guildMembers) {
+        console.error("Server Members intent is not enabled. Member discovery stays on Discord search until it is. Slash commands stay on.");
+      }
+      if (!attempt.messageContent && wanted.messageContent) {
+        console.error("Message Content intent is not enabled. Prefix commands are off until it is. Slash commands stay on.");
+      }
+      return client;
+    } catch (error) {
+      lastError = error;
+      if (!isDisallowedIntent(error) || index === attempts.length - 1) throw error;
+    }
   }
+  throw lastError;
 }
 
 async function launch(
@@ -160,19 +177,30 @@ async function launch(
     onPublicationQueued?: () => void;
     onNotificationQueued?: () => void;
     lookupMember?: MembershipLookup;
+    directory?: GuildDirectory;
+    listMembers?: GuildMemberLister;
   },
-  messageContent: boolean,
+  intents: { messageContent: boolean; guildMembers: boolean },
 ): Promise<DiscordClient> {
-  const client = new Client({
-    intents: messageContent
-      ? [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent, GatewayIntentBits.GuildVoiceStates]
-      : [GatewayIntentBits.Guilds, GatewayIntentBits.GuildVoiceStates],
-    partials: [Partials.Channel],
-    allowedMentions: { parse: [] },
-  });
-  wireBot(client, input.services, input.origin, input.onGuildReady, input.onPublicationQueued, input.onNotificationQueued, input.lookupMember);
-  await client.login(input.token);
-  return client;
+  const client = new Client(discordClientOptions(intents));
+  wireBot(
+    client,
+    input.services,
+    input.origin,
+    input.onGuildReady,
+    input.onPublicationQueued,
+    input.onNotificationQueued,
+    input.lookupMember,
+    input.directory,
+    intents.guildMembers ? input.listMembers : undefined,
+  );
+  try {
+    await loginDiscordClient(client, input.token);
+    return client;
+  } catch (error) {
+    client.destroy();
+    throw error;
+  }
 }
 
 export function wireBot(
@@ -183,20 +211,32 @@ export function wireBot(
   onPublicationQueued?: () => void,
   onNotificationQueued?: () => void,
   lookupMember?: MembershipLookup,
+  directory?: GuildDirectory,
+  listMembers?: GuildMemberLister,
 ): void {
   const lookup = lookupMember ?? ((guildId: string, userId: string) => fetchGuildMember(client, guildId, userId));
+  const syncGuild = (guildId: string) => {
+    if (!directory || !listMembers) return;
+    void directory.syncGuild(guildId, listMembers).then((status) => {
+      if (status !== "complete") console.error("guild member discovery sync failed", guildId);
+      sweepGuildMemberCache(client, guildId);
+    });
+  };
   client.once("ready", () => {
     for (const guild of client.guilds.cache.values()) {
       services.universe.ensureUniverse(guild.id, guild.name);
       onGuildReady?.(guild.id);
+      syncGuild(guild.id);
     }
   });
   client.on("guildCreate", (guild: Guild) => {
     services.universe.ensureUniverse(guild.id, guild.name);
     onGuildReady?.(guild.id);
+    syncGuild(guild.id);
   });
   client.on("guildDelete", (guild: Guild) => {
     services.universe.markRemoved(guild.id);
+    directory?.clearGuild(guild.id);
     try {
       services.cargo.settings.saveCommand(guild.id, null, null);
     } catch {
@@ -206,6 +246,13 @@ export function wireBot(
       services.cargo.attendance.closeOpen(guild.id, run.id, new Date().toISOString());
     }
   });
+  if (directory) {
+    client.on("guildMemberAdd", (member) => rememberDirectoryMember(services, directory, member));
+    client.on("guildMemberUpdate", (_previous, member) => rememberDirectoryMember(services, directory, member));
+    client.on("guildMemberRemove", (member) => {
+      directory.removeMember(member.guild.id, member.id);
+    });
+  }
   wireCargoVoice(client, services);
   client.on("interactionCreate", (interaction) => {
     if (interaction.isButton() || interaction.isAnySelectMenu() || interaction.isModalSubmit()) {
@@ -241,26 +288,41 @@ export function wireBot(
     if (message.author.bot) return;
     const invocation = parsePrefix(message.content);
     if (!invocation) return;
-    rememberSeenUser(services, message.author);
-    const mentioned = invocation.targetUserId ? message.mentions.users.get(invocation.targetUserId) : undefined;
-    if (mentioned) rememberSeenUser(services, mentioned);
-    const target = mentioned
-      ? { userId: mentioned.id, username: mentioned.username, globalName: mentioned.globalName, isBot: mentioned.bot }
-      : undefined;
-    const text = executePrefix(services, {
-      invocation,
-      target,
-      guildId: message.guild?.id ?? null,
-      user: personFromAuthor(message.author.id, message.author.username, message.author.globalName, message.author.bot),
-      idempotencyKey: `msg:${message.id}`,
-      origin,
-      guildOwnerId: message.guild?.ownerId ?? null,
-      memberPermissions: message.member?.permissions.bitfield ?? null,
+    void (async () => {
+      if (invocation.command === "work" && message.guild) {
+        try {
+          await requireEligibleMembers(lookupPreferringPayload(lookup, message.member, message.author), message.guild.id, [
+            { userId: message.author.id, role: "actor" },
+          ]);
+        } catch (error) {
+          const text = error instanceof Error ? error.message : "Discord could not confirm that member. Try again.";
+          await message.reply(text);
+          return;
+        }
+      }
+      rememberSeenUser(services, message.author);
+      const mentioned = invocation.targetUserId ? message.mentions.users.get(invocation.targetUserId) : undefined;
+      if (mentioned) rememberSeenUser(services, mentioned);
+      const target = mentioned
+        ? { userId: mentioned.id, username: mentioned.username, globalName: mentioned.globalName, isBot: mentioned.bot }
+        : undefined;
+      const text = executePrefix(services, {
+        invocation,
+        target,
+        guildId: message.guild?.id ?? null,
+        user: personFromAuthor(message.author.id, message.author.username, message.author.globalName, message.author.bot),
+        idempotencyKey: `msg:${message.id}`,
+        origin,
+        guildOwnerId: message.guild?.ownerId ?? null,
+        memberPermissions: message.member?.permissions.bitfield ?? null,
+      });
+      noteServerNickname(services, message.guild?.id ?? null, message.author.id, message.member);
+      const mentionedMember = invocation.targetUserId ? message.mentions.members?.get(invocation.targetUserId) : undefined;
+      if (mentionedMember) noteServerNickname(services, message.guild?.id ?? null, mentionedMember.id, mentionedMember);
+      await message.reply(text);
+    })().catch((error: unknown) => {
+      console.error("prefix command failed", error instanceof Error ? error.message : "error");
     });
-    noteServerNickname(services, message.guild?.id ?? null, message.author.id, message.member);
-    const mentionedMember = invocation.targetUserId ? message.mentions.members?.get(invocation.targetUserId) : undefined;
-    if (mentionedMember) noteServerNickname(services, message.guild?.id ?? null, mentionedMember.id, mentionedMember);
-    void message.reply(text);
   });
 }
 
@@ -377,6 +439,17 @@ async function replyToSlash(
   }
   const user = interaction.options.getUser("user");
   if (user) rememberSeenUser(services, user);
+  if (interaction.commandName === "work" && interaction.guildId) {
+    try {
+      await requireEligibleMembers(lookupPreferringPayload(lookup, interaction.member, interaction.user), interaction.guildId, [
+        { userId: interaction.user.id, role: "actor" },
+      ]);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Discord could not confirm that member. Try again.";
+      await interaction.reply({ content: message, flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
+      return;
+    }
+  }
   if (interaction.commandName === "pay" && interaction.guildId) {
     try {
       await requireEligibleMembers(lookup, interaction.guildId, [
@@ -657,7 +730,34 @@ function noteServerNickname(
   }
 }
 
-function isDisallowedIntent(error: unknown): boolean {
-  const message = error instanceof Error ? error.message : String(error);
-  return message.toLowerCase().includes("disallowed intent") || message.toLowerCase().includes("privileged intent");
+function rememberDirectoryMember(services: Services, directory: GuildDirectory, member: GuildMember | PartialGuildMember): void {
+  const record = directoryRecord(member);
+  if (!record) return;
+  directory.upsertEvent(member.guild.id, record);
+  try {
+    services.universe.rememberUsers([{ userId: record.userId, username: record.username, globalName: record.globalName, avatar: record.avatar }]);
+    services.universe.rememberNicknames(member.guild.id, [{ userId: record.userId, nickname: record.nickname, guildAvatar: record.guildAvatar }]);
+  } catch {
+    // Identity cache writes must not fail a membership event.
+  }
+}
+
+function directoryRecord(member: GuildMember | PartialGuildMember): DirectoryMember | null {
+  if (!member.user || member.user.partial || !member.user.username) return null;
+  return {
+    userId: member.id,
+    username: member.user.username,
+    globalName: member.user.globalName,
+    nickname: member.nickname,
+    avatar: member.user.avatar,
+    guildAvatar: member.avatar,
+    bot: member.user.bot,
+    pending: member.pending === true,
+  };
+}
+
+function sweepGuildMemberCache(client: DiscordClient, guildId: string): void {
+  const guild = client.guilds.cache.get(guildId);
+  if (!guild) return;
+  guild.members.cache.sweep((member) => member.id !== client.user?.id && !member.voice.channelId);
 }

@@ -64,6 +64,8 @@ describe("live member search", () => {
     expect(parseMemberSearchQuery(`<@${NEWCOMER}>`)).toEqual({ userId: NEWCOMER, query: NEWCOMER });
     expect(parseMemberSearchQuery(`<@!${NEWCOMER}>`)).toEqual({ userId: NEWCOMER, query: NEWCOMER });
     expect(parseMemberSearchQuery("a")).toEqual({ userId: null, query: null });
+    expect(parseMemberSearchQuery("@newbie")).toEqual({ userId: null, query: "newbie" });
+    expect(parseMemberSearchQuery("@a")).toEqual({ userId: null, query: null });
   });
 
   it("finds newly joined members who have never used CorpBot", async () => {
@@ -96,6 +98,10 @@ describe("live member search", () => {
       memberNameStyle: () => "display_name",
     });
     expect(await search.search(GUILD_A, "pen")).toEqual([]);
+    expect(await search.searchWithNotice(GUILD_A, "pen")).toEqual({
+      members: [],
+      notice: "They still need to accept this server's rules.",
+    });
     roster[0] = member({ userId: PENDING, username: "pendingpal", pending: false });
     const later = createMemberSearch({
       directory: directory({ [GUILD_A]: roster }),
@@ -183,6 +189,26 @@ describe("live member search", () => {
     expect(await search.search(GUILD_A, "hel")).toEqual([]);
     expect(await search.search(GUILD_A, "ad")).toEqual([expect.objectContaining({ userId: USER_A, displayName: "ada" })]);
     expect(fake.searches.every((entry) => entry.startsWith(`${GUILD_A}:`))).toBe(true);
+  });
+
+  it("does not revive a departed member from a stale local directory during an incomplete sync", async () => {
+    const app = tempApp();
+    apps.push(app);
+    primeWork(app.services, GUILD_A, 5);
+    const guildDirectory = {
+      syncComplete: () => false,
+      search: () => [member({ userId: DEPARTED, username: "fay", globalName: "Fay" })],
+      get: () => member({ userId: DEPARTED, username: "fay", globalName: "Fay" }),
+    };
+    const fake = directory({ [GUILD_A]: [] });
+    const search = createMemberSearch({
+      directory: fake,
+      sqlite: app.sqlite,
+      memberNameStyle: () => "display_name",
+      guildDirectory,
+    });
+    expect(await search.search(GUILD_A, "Fay")).toEqual([]);
+    expect(fake.gets).toContain(`${GUILD_A}:${DEPARTED}`);
   });
 
   it("surfaces Discord lookup failures", async () => {

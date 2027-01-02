@@ -8,7 +8,8 @@ export function parseMemberQuery(raw: string): { userId: string | null; search: 
   const mention = /^<@!?(\d{17,20})>$/.exec(trimmed);
   if (mention?.[1]) return { userId: mention[1], search: null };
   if (/^\d{17,20}$/.test(trimmed)) return { userId: trimmed, search: null };
-  if (trimmed.length >= 2) return { userId: null, search: trimmed };
+  const search = trimmed.startsWith("@") ? trimmed.slice(1).trim() : trimmed;
+  if (search.length >= 2) return { userId: null, search };
   return { userId: null, search: null };
 }
 

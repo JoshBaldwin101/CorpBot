@@ -13,6 +13,7 @@ describe("governance display", () => {
     expect(parseMemberQuery("<@!200000000000000002>")).toEqual({ userId: "200000000000000002", search: null });
     expect(parseMemberQuery("200000000000000002")).toEqual({ userId: "200000000000000002", search: null });
     expect(parseMemberQuery("ada_b")).toEqual({ userId: null, search: "ada_b" });
+    expect(parseMemberQuery("@ada")).toEqual({ userId: null, search: "ada" });
     expect(parseMemberQuery("a")).toEqual({ userId: null, search: null });
   });
 

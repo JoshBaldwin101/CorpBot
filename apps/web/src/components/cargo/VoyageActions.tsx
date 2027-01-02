@@ -24,7 +24,7 @@ export function VoyageActions({ guildId, run, onDone }: { guildId: string; run: 
   const [error, setError] = useState<string | null>(null);
   const debouncedMemberQuery = useDebouncedValue(memberQuery, MEMBER_SEARCH_DEBOUNCE_MS);
   const memberSearch = memberSearchQuery(debouncedMemberQuery);
-  const members = useGet<{ members: Member[] }>(
+  const members = useGet<{ members: Member[]; notice?: string | null }>(
     streamerOpen && memberSearch.query ? `/api/guilds/${guildId}/cargo/members?query=${encodeURIComponent(memberSearch.query)}` : null,
   );
   const closeLoss = useCallback(() => setLossOpen(false), []);
@@ -181,7 +181,7 @@ export function VoyageActions({ guildId, run, onDone }: { guildId: string; run: 
                 : members.error
                   ? memberSearchMessage("error", members.error)
                   : memberSearch.query && (members.data?.members.length ?? 0) === 0
-                    ? memberSearchMessage("empty")
+                    ? memberSearchMessage("empty", null, members.data?.notice)
                     : null
           }
         />

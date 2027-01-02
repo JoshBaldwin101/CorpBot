@@ -31,6 +31,24 @@ describe("governance routes", () => {
     expect(toPiPath(`${base}/member-search`, new URLSearchParams({ q: "ada_b" }))).toBe(
       `/v1/guilds/${GUILD}/corporations/${COMPANY}/member-search?q=ada_b`,
     );
+    expect(toPiPath(`${base}/member-search`, new URLSearchParams({ q: "@ada" }))).toBe(
+      `/v1/guilds/${GUILD}/corporations/${COMPANY}/member-search?q=%40ada`,
+    );
+    expect(toPiPath(`${base}/people-search`, new URLSearchParams({ q: "<@200000000000000002>" }))).toBe(
+      `/v1/guilds/${GUILD}/corporations/${COMPANY}/people-search?q=%3C%40200000000000000002%3E`,
+    );
+    expect(toPiPath(`${base}/member-search`, new URLSearchParams({ q: "José" }))).toBe(
+      `/v1/guilds/${GUILD}/corporations/${COMPANY}/member-search?q=Jos%C3%A9`,
+    );
+    expect(toPiPath(`${base}/member-search`, new URLSearchParams({ q: "O'Brien" }))).toBe(
+      `/v1/guilds/${GUILD}/corporations/${COMPANY}/member-search?q=O'Brien`,
+    );
+    expect(toPiPath(`${base}/member-search`, new URLSearchParams({ q: "Ada!" }))).toBe(
+      `/v1/guilds/${GUILD}/corporations/${COMPANY}/member-search?q=Ada!`,
+    );
+    expect(toPiPath(`${base}/member-search`, new URLSearchParams({ q: "東京" }))).toBe(
+      `/v1/guilds/${GUILD}/corporations/${COMPANY}/member-search?q=%E6%9D%B1%E4%BA%AC`,
+    );
     expect(toPiPath(`${base}/share-offers/${OFFER}/rescind`, new URLSearchParams())).toBe(
       `/v1/guilds/${GUILD}/corporations/${COMPANY}/share-offers/${OFFER}/rescind`,
     );

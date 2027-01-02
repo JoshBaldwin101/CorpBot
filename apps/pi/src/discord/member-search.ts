@@ -48,7 +48,8 @@ export function parseMemberSearchQuery(raw: string): { userId: string | null; qu
   const mention = /^<@!?(\d{17,20})>$/.exec(trimmed);
   if (mention?.[1]) return { userId: mention[1], query: mention[1] };
   if (snowflakeSchema.safeParse(trimmed).success) return { userId: trimmed, query: trimmed };
-  if (trimmed.length >= 2 && trimmed.length <= 40) return { userId: null, query: trimmed };
+  const query = trimmed.startsWith("@") ? trimmed.slice(1).trim() : trimmed;
+  if (query.length >= 2 && query.length <= 40) return { userId: null, query };
   return { userId: null, query: null };
 }
 
@@ -107,6 +108,11 @@ export function createMemberSearch(input: {
   directory: MemberDirectory;
   sqlite: SqliteDatabase;
   memberNameStyle: (guildId: string) => MemberNameStyle;
+  guildDirectory?: {
+    syncComplete(guildId: string): boolean;
+    search(guildId: string, query: string, limit: number): DiscordMemberRecord[];
+    get(guildId: string, userId: string): DiscordMemberRecord | null;
+  };
   now?: () => number;
 }) {
   const searchCache = new Map<string, CacheEntry<DiscordMemberRecord[]>>();
@@ -131,26 +137,35 @@ export function createMemberSearch(input: {
     return value;
   }
 
+  function hitsFor(found: DiscordMemberRecord[], style: MemberNameStyle, bounded: number): MemberSearchResult {
+    const eligible = found.filter(eligibleMember);
+    const members = eligible
+      .slice(0, bounded)
+      .map((member) => toMemberHit(member, style))
+      .sort((left, right) => left.displayName.localeCompare(right.displayName) || left.userId.localeCompare(right.userId));
+    const pendingOnly = members.length === 0 && found.some((member) => member.pending && !member.bot);
+    return { members, notice: pendingOnly ? "They still need to accept this server's rules." : null };
+  }
+
+  async function searchWithNotice(guildId: string, rawQuery: string, limit = MEMBER_SEARCH_LIMIT): Promise<MemberSearchResult> {
+    if (!snowflakeSchema.safeParse(guildId).success) throw new AppError("INVALID", "That server isn't available.", 422);
+    const parsed = parseMemberSearchQuery(rawQuery);
+    if (!parsed.query) return { members: [], notice: null };
+    const style = input.memberNameStyle(guildId);
+    const bounded = Math.min(Math.max(limit, 1), CARGO_MEMBER_SEARCH_LIMIT);
+    try {
+      const found = parsed.userId ? await lookupId(guildId, parsed.userId) : await lookupName(guildId, parsed.query, bounded);
+      return hitsFor(found, style, bounded);
+    } catch (error) {
+      if (error instanceof AppError) throw error;
+      throw discordSearchError(error);
+    }
+  }
+
   return {
+    searchWithNotice,
     async search(guildId: string, rawQuery: string, limit = MEMBER_SEARCH_LIMIT): Promise<MemberHit[]> {
-      if (!snowflakeSchema.safeParse(guildId).success) throw new AppError("INVALID", "That server isn't available.", 422);
-      const parsed = parseMemberSearchQuery(rawQuery);
-      if (!parsed.query) return [];
-      const style = input.memberNameStyle(guildId);
-      const bounded = Math.min(Math.max(limit, 1), CARGO_MEMBER_SEARCH_LIMIT);
-      try {
-        const found = parsed.userId
-          ? await lookupId(guildId, parsed.userId)
-          : await lookupName(guildId, parsed.query, bounded);
-        return found
-          .filter(eligibleMember)
-          .slice(0, bounded)
-          .map((member) => toMemberHit(member, style))
-          .sort((left, right) => left.displayName.localeCompare(right.displayName) || left.userId.localeCompare(right.userId));
-      } catch (error) {
-        if (error instanceof AppError) throw error;
-        throw discordSearchError(error);
-      }
+      return (await searchWithNotice(guildId, rawQuery, limit)).members;
     },
   };
 
@@ -160,10 +175,17 @@ export function createMemberSearch(input: {
   }
 
   async function lookupName(guildId: string, query: string, limit: number): Promise<DiscordMemberRecord[]> {
+    if (input.guildDirectory?.syncComplete(guildId)) {
+      return input.guildDirectory.search(guildId, query, limit);
+    }
     const remote = await cachedSearch(guildId, query, limit);
     const seen = new Set(remote.map((member) => member.userId));
     const extras: DiscordMemberRecord[] = [];
-    for (const userId of localCandidateIds(input.sqlite, guildId, query)) {
+    const localIds = [
+      ...localCandidateIds(input.sqlite, guildId, query),
+      ...(input.guildDirectory?.search(guildId, query, limit).map((member) => member.userId) ?? []),
+    ];
+    for (const userId of localIds) {
       if (seen.has(userId)) continue;
       const member = await cachedGet(guildId, userId);
       if (!member) continue;
@@ -173,6 +195,8 @@ export function createMemberSearch(input: {
     return [...remote, ...extras];
   }
 }
+
+export type MemberSearchResult = { members: MemberHit[]; notice: string | null };
 
 export type MemberSearch = ReturnType<typeof createMemberSearch>;
 

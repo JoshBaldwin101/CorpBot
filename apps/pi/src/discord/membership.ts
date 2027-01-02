@@ -6,6 +6,32 @@ export type MembershipRole = "actor" | "recipient" | "candidate" | "streamer" | 
 
 export type MembershipLookup = (guildId: string, userId: string) => Promise<MemberLookup>;
 
+export type MemberPayload = {
+  user?: { bot?: boolean; username?: string; globalName?: string | null; global_name?: string | null } | null;
+  pending?: boolean | null;
+  nick?: string | null;
+} | null;
+
+export function lookupFromMemberPayload(payload: MemberPayload, user?: { bot?: boolean; username?: string; globalName?: string | null }): MemberLookup | null {
+  if (!payload || typeof payload.pending !== "boolean") return null;
+  return {
+    status: "member",
+    isBot: payload.user?.bot === true || user?.bot === true,
+    pending: payload.pending,
+    username: payload.user?.username ?? user?.username,
+    globalName: payload.user?.globalName ?? payload.user?.global_name ?? user?.globalName ?? null,
+  };
+}
+
+export function lookupPreferringPayload(lookup: MembershipLookup | undefined, payload: MemberPayload, user?: { bot?: boolean; username?: string; globalName?: string | null }): MembershipLookup {
+  return async (guildId, userId) => {
+    const fromPayload = lookupFromMemberPayload(payload, user);
+    if (fromPayload) return fromPayload;
+    if (!lookup) return { status: "unknown" };
+    return lookup(guildId, userId);
+  };
+}
+
 export function lookupFromDirectory(directory: MemberDirectory): MembershipLookup {
   return async (guildId, userId) => {
     try {
