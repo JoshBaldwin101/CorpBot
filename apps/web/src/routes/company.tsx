@@ -611,6 +611,7 @@ function JobOffersModal({
           hits={picker.hits}
           status={picker.status}
           error={picker.error}
+          notice={picker.notice}
           resultsLabel="Recipient search results"
           onQueryChange={(value) => void picker.search(value)}
           onChoose={picker.choose}

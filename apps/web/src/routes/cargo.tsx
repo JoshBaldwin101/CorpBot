@@ -591,7 +591,7 @@ function StartDialog({ guildId, open, onClose }: { guildId: string; open: boolea
   const [memberQuery, setMemberQuery] = useState("");
   const debouncedMemberQuery = useDebouncedValue(memberQuery, MEMBER_SEARCH_DEBOUNCE_MS);
   const memberSearch = memberSearchQuery(debouncedMemberQuery);
-  const members = useGet<{ members: Member[] }>(
+  const members = useGet<{ members: Member[]; notice?: string | null }>(
     open && isGuildId(guildId) && memberSearch.query
       ? `/api/guilds/${guildId}/cargo/members?query=${encodeURIComponent(memberSearch.query)}`
       : null,
@@ -793,7 +793,7 @@ function StartDialog({ guildId, open, onClose }: { guildId: string; open: boolea
                 : members.error
                   ? memberSearchMessage("error", members.error)
                   : memberSearch.query && (members.data?.members.length ?? 0) === 0
-                    ? memberSearchMessage("empty")
+                    ? memberSearchMessage("empty", null, members.data?.notice)
                     : null
           }
         />
@@ -1476,7 +1476,7 @@ function PlayerMore({ guildId, run, onDone }: { guildId: string; run: CargoPlaye
   const [memberQuery, setMemberQuery] = useState("");
   const debouncedMemberQuery = useDebouncedValue(memberQuery, MEMBER_SEARCH_DEBOUNCE_MS);
   const memberSearch = memberSearchQuery(debouncedMemberQuery);
-  const members = useGet<{ members: Member[] }>(
+  const members = useGet<{ members: Member[]; notice?: string | null }>(
     memberSearch.query ? `/api/guilds/${guildId}/cargo/members?query=${encodeURIComponent(memberSearch.query)}` : null,
   );
   const [streamer, setStreamer] = useState("");
@@ -1501,7 +1501,7 @@ function PlayerMore({ guildId, run, onDone }: { guildId: string; run: CargoPlaye
               : members.error
                 ? memberSearchMessage("error", members.error)
                 : memberSearch.query && (members.data?.members.length ?? 0) === 0
-                  ? memberSearchMessage("empty")
+                  ? memberSearchMessage("empty", null, members.data?.notice)
                   : null
         }
       />
@@ -1781,6 +1781,8 @@ export function PrivacyPage() {
       <section className="privacy-page">
         <h1>Privacy</h1>
         <p>CorpBot stores cargo voyage records, payout decisions, review decisions and ledger entries as the financial record for a Discord server.</p>
+        <p>CorpBot stores the Discord username, display name, server nickname, avatar hashes, bot flag and membership-screening status of current members of a server where CorpBot is installed. This lets people find members for offers and other server actions without those members using CorpBot first. Discovery records are not wallets or employment records.</p>
+        <p>CorpBot deletes a member's discovery record when they leave the server. If CorpBot was offline when they left, the record is deleted after the next complete member-list reconciliation. If CorpBot is removed from the server, it deletes that server's discovery records. Financial records, corporation history and other retained records stay as described on this page.</p>
         <p>Voyage photos and private attendance details, including channels, witnesses, stream links and verification notes, are deleted on the earliest applicable deadline. A closed voyage is deleted 90 days after it closes. A voyage that is never submitted is deleted 120 days after it starts. If cargo access is switched off while a voyage is unfinished, including a submitted voyage that is still open, those details are deleted 90 days after that switch-off unless access is restored first. A submitted voyage that stays open is otherwise kept until the voyage closes.</p>
         <p>CorpBot uses GoatCounter for aggregate website usage on corpbot.app and sends general page labels without server or corporation IDs.</p>
         <p>After that deletion, CorpBot keeps attendance totals and percentages, without names, channels or times, together with the route, ship, cargo, final values, findings, decisions, reasons, payout breakdown and ledger rows.</p>

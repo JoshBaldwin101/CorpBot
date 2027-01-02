@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { memberHitDisplayName, memberHitUsername, memberSearchQuery } from "./members.js";
+import { memberHitDisplayName, memberHitUsername, memberSearchMessage, memberSearchQuery } from "./members.js";
 
 describe("member search", () => {
   it("prefers a display name and keeps the Discord username", () => {
@@ -21,5 +21,13 @@ describe("member search", () => {
       query: "200000000000000002",
     });
     expect(memberSearchQuery("a")).toEqual({ userId: null, query: null });
+    expect(memberSearchQuery("@ada")).toEqual({ userId: null, query: "ada" });
+  });
+
+  it("explains pending screening instead of a blank miss", () => {
+    expect(memberSearchMessage("empty")).toBe("No matching members.");
+    expect(memberSearchMessage("empty", null, "They still need to accept this server's rules.")).toBe(
+      "They still need to accept this server's rules.",
+    );
   });
 });

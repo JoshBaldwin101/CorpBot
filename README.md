@@ -152,6 +152,8 @@ CorpBot/
 
 `!work` and `!w` remain prefix aliases for work. `!bal` remains a prefix alias for balance.
 
+Enable Message Content Intent for prefix commands and Server Members Intent so CorpBot can keep a guild discovery directory. Apps under Discord's 10,000-user privileged-intent review threshold can toggle those intents in the Developer Portal. Turn Server Members Intent on before deploying a release that requests it.
+
 ## Development
 
 ### Requirements

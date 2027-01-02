@@ -20,8 +20,7 @@ export function useMemberPicker(searchPath: string | null) {
       search: async (query) => {
         const path = pathRef.current;
         if (!path) return [];
-        const found = await apiGet<{ members: MemberHit[] }>(`${path}?q=${encodeURIComponent(query)}`);
-        return found.members;
+        return apiGet<{ members: MemberHit[]; notice?: string | null }>(`${path}?q=${encodeURIComponent(query)}`);
       },
     }),
   );
@@ -30,6 +29,7 @@ export function useMemberPicker(searchPath: string | null) {
   const [hits, setHits] = useState<MemberHit[]>([]);
   const [status, setStatus] = useState<MemberSearchStatus>("idle");
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   function reset() {
     session.current.reset();
@@ -38,6 +38,7 @@ export function useMemberPicker(searchPath: string | null) {
     setHits([]);
     setStatus("idle");
     setError(null);
+    setNotice(null);
   }
 
   function choose(hit: MemberHit) {
@@ -47,6 +48,7 @@ export function useMemberPicker(searchPath: string | null) {
     setHits([]);
     setStatus("idle");
     setError(null);
+    setNotice(null);
   }
 
   function search(raw: string) {
@@ -57,6 +59,7 @@ export function useMemberPicker(searchPath: string | null) {
       setHits([]);
       setStatus("idle");
       setError(null);
+      setNotice(null);
       return;
     }
     session.current.search(raw, (outcome) => {
@@ -64,12 +67,14 @@ export function useMemberPicker(searchPath: string | null) {
         setHits([]);
         setStatus("idle");
         setError(null);
+        setNotice(null);
         return;
       }
       if (outcome.kind === "loading") {
         setHits([]);
         setStatus("loading");
         setError(null);
+        setNotice(null);
         return;
       }
       if (outcome.kind === "ready") {
@@ -80,21 +85,24 @@ export function useMemberPicker(searchPath: string | null) {
         setHits(outcome.members);
         setStatus("ready");
         setError(null);
+        setNotice(null);
         return;
       }
       if (outcome.kind === "empty") {
         setHits([]);
         setStatus("empty");
         setError(null);
+        setNotice(outcome.notice ?? null);
         return;
       }
       setHits([]);
       setStatus("error");
       setError(outcome.message);
+      setNotice(null);
     });
   }
 
-  return { query, selected, hits, status, error, search, choose, clear: reset, reset };
+  return { query, selected, hits, status, error, notice, search, choose, clear: reset, reset };
 }
 
 function MemberPickerIdentity({
@@ -144,13 +152,14 @@ export function MemberPicker(props: {
   hits: MemberHit[];
   status?: MemberSearchStatus;
   error?: string | null;
+  notice?: string | null;
   resultsLabel: string;
   placeholder?: string;
   onQueryChange: (value: string) => void;
   onChoose: (hit: MemberHit) => void;
   onClear: () => void;
 }) {
-  const message = memberSearchMessage(props.status ?? (props.hits.length > 0 ? "ready" : "idle"), props.error);
+  const message = memberSearchMessage(props.status ?? (props.hits.length > 0 ? "ready" : "idle"), props.error, props.notice);
   return (
     <div className="offer-field">
       <span id={props.labelId}>{props.label}</span>

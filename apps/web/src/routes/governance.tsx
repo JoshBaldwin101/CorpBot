@@ -288,6 +288,7 @@ export function GovernanceTab(props: {
                 hits={picker.hits}
                 status={picker.status}
                 error={picker.error}
+                notice={picker.notice}
                 resultsLabel="Candidate search results"
                 onQueryChange={(value) => void picker.search(value)}
                 onChoose={picker.choose}
@@ -635,6 +636,7 @@ export function ShareOffersPanel(props: {
                       hits={picker.hits}
                       status={picker.status}
                       error={picker.error}
+                      notice={picker.notice}
                       resultsLabel="Recipient search results"
                       onQueryChange={(value) => void picker.search(value)}
                       onChoose={picker.choose}

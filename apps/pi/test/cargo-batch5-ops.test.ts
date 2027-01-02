@@ -42,7 +42,7 @@ describe("batch 5 operations and disabled cargo", () => {
   it("migrates a fresh database in order and upgrades a previous release", () => {
     const files = migrationFiles(defaultMigrationsDir());
     expect(files[0]).toBe("0001_init.sql");
-    expect(files.at(-1)).toBe("0024_identity_freshness.sql");
+    expect(files.at(-1)).toBe("0025_guild_member_directory.sql");
     expect(files).toEqual([...files].sort());
 
     const dir = mkdtempSync(join(tmpdir(), "corpbot-upgrade-"));

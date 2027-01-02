@@ -28,9 +28,9 @@ export function memberSearchQuery(raw: string): { userId: string | null; query: 
   return { userId: parsed.userId, query: parsed.userId ?? parsed.search };
 }
 
-export function memberSearchMessage(status: MemberSearchStatus, error?: string | null): string | null {
+export function memberSearchMessage(status: MemberSearchStatus, error?: string | null, notice?: string | null): string | null {
   if (status === "loading") return "Searching…";
-  if (status === "empty") return "No matching members.";
+  if (status === "empty") return notice?.trim() || "No matching members.";
   if (status === "error") return error?.trim() || "Discord could not search members. Try again.";
   return null;
 }

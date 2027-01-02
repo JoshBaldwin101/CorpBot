@@ -1,5 +1,5 @@
 import { discordAvatarHash, isNotificationFilter, isOverviewRange, MAX_MONEY, snowflakeSchema } from "@corpbot/shared";
-import { MEMBER_SEARCH_LIMIT, parseMemberSearchQuery, type MemberHit } from "../discord/member-search.js";
+import { MEMBER_SEARCH_LIMIT, parseMemberSearchQuery, type MemberHit, type MemberSearchResult } from "../discord/member-search.js";
 import { createAttestation, type AttestationPurpose, type MemberLookup } from "../governance/attestation.js";
 import { requireEligibleMembers } from "../discord/membership.js";
 import { createRateLimit } from "../governance/limit.js";
@@ -76,8 +76,14 @@ export type ServerDeps = {
   listCargoMembers?: (
     guildId: string,
     query?: string,
-  ) => Promise<{ id: string; name: string; username?: string | null; avatar?: string | null; guildAvatar?: string | null }[]>;
-  searchMembers?: (guildId: string, query: string, limit?: number) => Promise<MemberHit[]>;
+  ) => Promise<
+    | { id: string; name: string; username?: string | null; avatar?: string | null; guildAvatar?: string | null }[]
+    | {
+        members: { id: string; name: string; username?: string | null; avatar?: string | null; guildAvatar?: string | null }[];
+        notice: string | null;
+      }
+  >;
+  searchMembers?: (guildId: string, query: string, limit?: number) => Promise<MemberHit[] | MemberSearchResult>;
   readCargoReady?: (guildId: string, userId: string) => Promise<{ voiceChannel: string | null; streaming: boolean | null }>;
   logger?: boolean;
 };
@@ -546,7 +552,7 @@ function registerCompanyRoutes(
     const query = ((request.query as { q?: string }).q ?? "").trim();
     if (!parseMemberSearchQuery(query).query) throw new AppError("INVALID", "Enter at least two characters.", 422);
     governanceLooks.hit(`people:${session.userId}:${guildId}`);
-    return { members: await searchGuildPeople(deps, guildId, query, MEMBER_SEARCH_LIMIT) };
+    return searchGuildPeople(deps, guildId, query, MEMBER_SEARCH_LIMIT);
   });
 }
 
@@ -680,7 +686,7 @@ function registerGovernanceRoutes(app: FastifyInstance, deps: ServerDeps, identi
     const query = ((request.query as { q?: string }).q ?? "").trim();
     if (!parseMemberSearchQuery(query).query) throw new AppError("INVALID", "Enter at least two characters.", 422);
     governanceLooks.hit(`search:${session.userId}:${guildId}`);
-    return { members: await searchGuildPeople(deps, guildId, query, MEMBER_SEARCH_LIMIT) };
+    return searchGuildPeople(deps, guildId, query, MEMBER_SEARCH_LIMIT);
   });
 }
 
@@ -695,7 +701,9 @@ async function attest(deps: ServerDeps, guildId: string, userId: string, purpose
 
 async function searchGuildPeople(deps: ServerDeps, guildId: string, query: string, limit: number) {
   if (!deps.searchMembers) throw new AppError("UNAVAILABLE", "Discord could not search members. Try again.", 503);
-  return deps.searchMembers(guildId, query, limit);
+  const found = await deps.searchMembers(guildId, query, limit);
+  if (Array.isArray(found)) return { members: found, notice: null };
+  return { members: found.members, notice: found.notice };
 }
 
 function decodeLogo(value: string): Buffer {

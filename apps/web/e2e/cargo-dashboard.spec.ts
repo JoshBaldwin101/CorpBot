@@ -494,6 +494,8 @@ for (const width of [1440, 390]) {
       await expect(page.getByRole("heading", { name: "Privacy" })).toBeVisible();
       await expect(page.getByText("privacy@corpbot.app")).toBeVisible();
       await expect(page.getByText("CorpBot does not record voice audio or stream video.")).toBeVisible();
+      await expect(page.getByText("Discovery records are not wallets or employment records.")).toBeVisible();
+      await expect(page.getByText("If CorpBot was offline when they left, the record is deleted after the next complete member-list reconciliation.")).toBeVisible();
       await expect(page.getByText("CorpBot uses GoatCounter for aggregate website usage on corpbot.app and sends general page labels without server or corporation IDs.")).toBeVisible();
       await expect(page.getByText("the earliest applicable deadline")).toBeVisible();
       await shot(page, "privacy", width);
