@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CargoReviewerRun } from "@corpbot/shared";
-import { CALCULATOR_EVIDENCE_REQUEST, suggestedEvidenceRequest } from "./cargo-request";
+import { CALCULATOR_EVIDENCE_REQUEST, correctionEvidenceNote, suggestedEvidenceRequest } from "./cargo-request";
 
 function run(partial: Partial<CargoReviewerRun> = {}): CargoReviewerRun {
   return {
@@ -61,5 +61,15 @@ describe("evidence request suggestions", () => {
       findings: [{ id: "fd0123456789abcdef01234568", ruleId: "missing_photo", class: "discretionary", status: "excepted", source: "automatic", playerMessage: null, internalNote: null, reason: "Player was offline" }],
     });
     expect(suggestedEvidenceRequest(voyage)).toBe("");
+  });
+
+  it("shows a supporting calculator screenshot when a player-entered reading has no bound photograph", () => {
+    const voyage = run({
+      readings: [{ field: "travelledKm", value: "37.4", source: "player", actorUserId: "200000000000000002", createdAt: "2026-12-28T16:00:00.000Z", evidenceId: null }],
+    });
+    const evidence = correctionEvidenceNote(voyage, "travelledKm");
+    expect(evidence.photoId).toBe("ev0123456789abcdef01234567");
+    expect(evidence.provenance).toContain("Player-entered");
+    expect(evidence.caption).toContain("Supporting");
   });
 });

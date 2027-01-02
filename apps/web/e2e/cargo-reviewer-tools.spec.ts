@@ -118,18 +118,18 @@ for (const width of [1440, 390]) {
       await expect(page.getByText("Ask for evidence")).toHaveCount(0);
       await page.getByRole("button", { name: "37.4 km" }).click();
       await expect(page.getByRole("dialog", { name: "Correct a reading" })).toBeVisible();
-      await expect(page.getByText("Current source · Image scan")).toBeVisible();
-      await expect(page.getByText("Associated photograph")).toBeVisible();
+      await expect(page.getByText("Reading taken from the image scan.")).toBeVisible();
+      await expect(page.getByText("Photograph associated with this reading")).toBeVisible();
       await page.getByRole("button", { name: "Cancel" }).click();
 
-      await page.getByRole("button", { name: "More reviewer actions" }).click();
+      await page.getByRole("button", { name: "More actions" }).click();
       await page.getByRole("menuitem", { name: "Request evidence" }).click();
       await expect(page.getByRole("dialog", { name: "Request evidence" })).toBeVisible();
       await expect(page.getByText("Message to player")).toBeVisible();
       await expect(page.getByText("Payment stays on hold while you wait.")).toBeVisible();
       await page.getByRole("button", { name: "Cancel" }).click();
 
-      await page.getByRole("button", { name: "More reviewer actions" }).click();
+      await page.getByRole("button", { name: "More actions" }).click();
       await page.getByRole("menuitem", { name: "Review history" }).click();
       await expect(page.getByText("Voyage submitted")).toBeVisible();
       await expect(page.getByRole("dialog", { name: "Review history" }).getByText("Image scan", { exact: true })).toBeVisible();
@@ -161,8 +161,8 @@ for (const width of [1440, 390]) {
       await expect(page.getByText("Vessel abandoned").first()).toBeVisible();
       await expect(page.getByText("Coal delivered")).toHaveCount(0);
       await expect(page.getByText("Max speed")).toHaveCount(0);
-      await expect(page.getByText("Not reached")).toBeVisible();
-      await page.getByRole("button", { name: "More reviewer actions" }).click();
+      await expect(page.getByText("Not reached", { exact: true })).toBeVisible();
+      await page.getByRole("button", { name: "More actions" }).click();
       await expect(page.getByRole("menuitem", { name: "Correct a reading" })).toHaveCount(0);
     });
   });

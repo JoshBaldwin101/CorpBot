@@ -43,7 +43,7 @@ import { buildDraftPayload, initialDraftState, nextSubmitEditVersion, previewEst
 import { confirmedConsent } from "../lib/cargo-consent";
 import { runBoundedUploads } from "../lib/cargo-upload";
 import { isGuildId } from "../lib/app-route";
-import { REVIEWER_QUEUE_TABS, asQueueRow, reviewerQueueCountKey } from "../lib/cargo-queue";
+import { REVIEWER_QUEUE_TABS, asQueueRow, combineReviewerReviewQueue, isReviewerReviewScope, reviewerReviewTabCount, voyageCountLabel } from "../lib/cargo-queue";
 import {
   recalledHistoryFilters,
   recalledReviewerScroll,
@@ -197,13 +197,17 @@ export function CargoHome({ start = false }: { start?: boolean }) {
     requested === "mine"
       ? "mine"
       : reviewerScope
-        ? reviewerScope
+        ? isReviewerReviewScope(reviewerScope)
+          ? "review"
+          : reviewerScope
         : requested === "history"
           ? "history"
           : reviewer
             ? "review"
             : "mine";
   const reviewerQueue = reviewer && tab !== "mine" && tab !== "history" ? tab : reviewer && tab === "history" ? "history" : null;
+  const reviewTab = reviewer && tab === "review";
+  const tabsRef = useRef<HTMLDivElement | null>(null);
   const [startOpen, setStartOpen] = useState(start);
   const savedHistory = guildId ? recalledHistoryFilters(guildId) : { query: "", status: "", month: "", offset: 0 };
   const [historyQuery, setHistoryQuery] = useState(savedHistory.query);
@@ -225,26 +229,49 @@ export function CargoHome({ start = false }: { start?: boolean }) {
       ? `/api/guilds/${guildId}/cargo/runs?${historyParams.toString()}`
       : `/api/guilds/${guildId}/cargo/runs?scope=${scope}`;
   const list = useGet<RunList>(listPath, reviewer && tab !== "mine" ? QUEUE_REFRESH_MS : 0);
+  const flaggedList = useGet<RunList>(reviewTab && isGuildId(guildId) ? `/api/guilds/${guildId}/cargo/runs?scope=flagged` : null, reviewTab ? QUEUE_REFRESH_MS : 0);
   const vessels = useGet<{ vessels: Vessel[] }>(isGuildId(guildId) ? `/api/guilds/${guildId}/cargo/vessels` : null);
   const money = useMoney(me.data);
-  usePageFault(Boolean(me.error || list.error), () => {
+  const reviewQueue = combineReviewerReviewQueue({
+    reviewRuns: reviewTab ? list.data?.runs?.map((run) => asQueueRow(run)) : undefined,
+    flaggedRuns: reviewTab ? flaggedList.data?.runs?.map((run) => asQueueRow(run)) : undefined,
+    reviewError: reviewTab ? list.error : undefined,
+    flaggedError: reviewTab ? flaggedList.error : undefined,
+    reviewLoading: reviewTab ? list.loading : false,
+    flaggedLoading: reviewTab ? flaggedList.loading : false,
+  });
+  usePageFault(Boolean(me.error || (reviewTab ? reviewQueue.error : list.error)), () => {
     me.reload();
     list.reload();
+    flaggedList.reload();
   });
   const restoredScroll = useRef<string | null>(null);
   useEffect(() => {
     if (!guildId || !reviewerQueue || !list.data) return;
-    rememberReviewerScope(guildId, reviewerQueue);
+    if (reviewTab && !flaggedList.data && !flaggedList.error) return;
+    rememberReviewerScope(guildId, reviewerQueue === "flagged" ? "review" : reviewerQueue);
     const key = `${guildId}:${reviewerQueue}`;
     if (restoredScroll.current === key) return;
     restoredScroll.current = key;
     const top = recalledReviewerScroll(guildId, reviewerQueue);
     if (top > 0) window.scrollTo(0, top);
-  }, [guildId, reviewerQueue, list.data]);
+  }, [guildId, reviewerQueue, reviewTab, list.data, flaggedList.data, flaggedList.error]);
   useEffect(() => {
     if (!guildId || tab !== "history" || !(reviewer || admin)) return;
     rememberHistoryFilters(guildId, { query: historyQuery, status: historyStatus, month: historyPeriod, offset: historyOffset });
   }, [guildId, tab, reviewer, admin, historyQuery, historyStatus, historyPeriod, historyOffset]);
+  useEffect(() => {
+    const tabs = tabsRef.current;
+    const selected = tabs?.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (!tabs || !selected) return;
+    const left = selected.offsetLeft - 16;
+    const right = selected.offsetLeft + selected.offsetWidth + 16;
+    if (left < tabs.scrollLeft) tabs.scrollLeft = Math.max(0, left);
+    else if (right > tabs.scrollLeft + tabs.clientWidth) tabs.scrollLeft = right - tabs.clientWidth;
+    tabs.classList.toggle("cargo-tabs-overflow", tabs.scrollWidth > tabs.clientWidth + 1);
+    tabs.classList.toggle("cargo-tabs-overflow-start", tabs.scrollLeft > 2);
+    tabs.classList.toggle("cargo-tabs-overflow-end", tabs.scrollLeft + tabs.clientWidth < tabs.scrollWidth - 2);
+  }, [tab, requested, reviewer, me.data]);
   if (!me.data) return <p className="muted">Loading</p>;
   if (!me.data.cargoVisible) {
     return <p className="muted">{me.data.accessOn ? "Cargo runs are off in this server." : "Cargo runs are temporarily unavailable."}</p>;
@@ -266,22 +293,30 @@ export function CargoHome({ start = false }: { start?: boolean }) {
       : history.filter((run) => run.state === "paid").reduce((sum, run) => sum + (("payout" in run && run.payout != null ? run.payout : run.estimate) ?? 0), 0);
   const historyTotal = list.data?.total ?? history.length;
   const queueCounts = {
-    reviewCount: list.data?.counts?.review ?? me.data.reviewCount,
-    flaggedCount: list.data?.counts?.flagged ?? me.data.flaggedCount,
-    waitingCount: list.data?.counts?.waiting ?? me.data.waitingCount ?? 0,
-    liveCount: list.data?.counts?.live ?? me.data.liveCount ?? 0,
-    historyCount: list.data?.counts?.history ?? me.data.historyCount ?? 0,
+    reviewCount: list.data?.counts?.review ?? flaggedList.data?.counts?.review ?? me.data.reviewCount,
+    flaggedCount: list.data?.counts?.flagged ?? flaggedList.data?.counts?.flagged ?? me.data.flaggedCount,
+    waitingCount: list.data?.counts?.waiting ?? flaggedList.data?.counts?.waiting ?? me.data.waitingCount ?? 0,
+    liveCount: list.data?.counts?.live ?? flaggedList.data?.counts?.live ?? me.data.liveCount ?? 0,
+    historyCount: list.data?.counts?.history ?? flaggedList.data?.counts?.history ?? me.data.historyCount ?? 0,
   };
   const queueEmpty =
     tab === "review"
       ? "No voyages waiting for review."
-      : tab === "flagged"
-        ? "No flagged voyages."
-        : tab === "waiting"
-          ? "No voyages waiting for evidence."
-          : tab === "live"
-            ? "No voyages underway."
-            : "No completed voyages.";
+      : tab === "waiting"
+        ? "No voyages waiting for evidence."
+        : tab === "live"
+          ? "No voyages underway."
+          : "No completed voyages.";
+  const reviewRuns = reviewQueue.runs;
+  const reviewLoading = reviewQueue.loading;
+  const reviewError = reviewQueue.error;
+  const reviewPartialError = reviewQueue.partialError;
+  const reviewTabCount = reviewerReviewTabCount({
+    mergedCount: reviewRuns.length,
+    bothLoaded: Boolean(reviewTab && list.data && flaggedList.data && !list.error && !flaggedList.error),
+    reviewCount: queueCounts.reviewCount,
+    flaggedCount: queueCounts.flaggedCount,
+  });
   return (
     <section className="cargo-page">
       <div className="cargo-head">
@@ -292,7 +327,18 @@ export function CargoHome({ start = false }: { start?: boolean }) {
           </button>
         ) : null}
       </div>
-      <div className="cargo-tabs" role="tablist" aria-label="Cargo sections">
+      <div
+        className="cargo-tabs"
+        role="tablist"
+        aria-label="Cargo sections"
+        ref={tabsRef}
+        onScroll={(event) => {
+          const tabs = event.currentTarget;
+          tabs.classList.toggle("cargo-tabs-overflow", tabs.scrollWidth > tabs.clientWidth + 1);
+          tabs.classList.toggle("cargo-tabs-overflow-start", tabs.scrollLeft > 2);
+          tabs.classList.toggle("cargo-tabs-overflow-end", tabs.scrollLeft + tabs.clientWidth < tabs.scrollWidth - 2);
+        }}
+      >
         <button type="button" role="tab" aria-selected={tab === "mine"} onClick={() => setParams(reviewer ? { scope: "mine" } : {})}>
           My runs
         </button>
@@ -307,7 +353,7 @@ export function CargoHome({ start = false }: { start?: boolean }) {
                 className={`cargo-tab-${item.group}`}
                 onClick={() => setParams({ scope: item.scope })}
               >
-                {item.label} · {queueCounts[reviewerQueueCountKey(item.scope)]}
+                {item.label} · {item.scope === "review" ? reviewTabCount : queueCounts[item.scope === "waiting" ? "waitingCount" : "liveCount"]}
               </button>
             ))}
           </>
@@ -364,7 +410,19 @@ export function CargoHome({ start = false }: { start?: boolean }) {
           </aside>
         </div>
       ) : null}
-      {reviewer && (tab === "review" || tab === "flagged" || tab === "waiting" || tab === "live") ? (
+      {reviewer && tab === "review" ? (
+        <ReviewerQueueList
+          guildId={guildId}
+          scope="review"
+          runs={reviewRuns}
+          money={money}
+          empty={queueEmpty}
+          loading={reviewLoading}
+          error={reviewError}
+          partialError={reviewPartialError}
+        />
+      ) : null}
+      {reviewer && (tab === "waiting" || tab === "live") ? (
         <ReviewerQueueList
           guildId={guildId}
           scope={tab}
@@ -419,7 +477,7 @@ export function CargoHome({ start = false }: { start?: boolean }) {
             </label>
           </div>
           <p className="muted">
-            {historyTotal} voyages · {money.money(historyPaid)} paid
+            {voyageCountLabel(historyTotal)} · {money.money(historyPaid)} paid
           </p>
           {reviewer || admin ? (
             <ReviewerQueueList

@@ -183,13 +183,12 @@ function ReviewerPaymentSummary({ run, money }: { run: CargoReviewerRun; money: 
           {loss.statement ? <p>{loss.statement}</p> : null}
         </>
       ) : null}
-      {kind === "paid" ? <h2 className="gain cargo-review-paid">Paid</h2> : null}
       <div className="cargo-review-pay-total">
         <span>{kind === "none" ? "Payment" : reviewerPaymentLabel(kind)}</span>
         {kind === "none" ? (
-          <strong>None</strong>
+          <strong className="muted">No payment issued</strong>
         ) : amount ? (
-          <strong className={kind === "eligible" || kind === "paid" ? "gain" : ""}>{amount}</strong>
+          <strong className={kind === "eligible" || kind === "paid" ? "gain" : kind === "estimated" ? "muted" : ""}>{amount}</strong>
         ) : (
           <strong className="muted">Unavailable</strong>
         )}

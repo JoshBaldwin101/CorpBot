@@ -265,7 +265,8 @@ for (const width of [1440, 390]) {
       await expect(page.getByRole("dialog", { name: "Record loss" })).toBeVisible();
       await page.getByLabel(/Reason shown to player/).fill("Abandonment confirmed.");
       await page.getByRole("dialog").getByRole("button", { name: "Record loss" }).click();
-      await expect(page.getByRole("heading", { name: "Loss recorded" })).toBeVisible();
+      await expect(page.getByText("Loss recorded").first()).toBeVisible();
+      await expect(page.getByText("Took on water and left the ship.")).toHaveCount(1);
       await shot(page, "reviewer-loss-recorded", width);
 
       current = {
@@ -384,7 +385,7 @@ for (const width of [1440, 390]) {
       await expect(page.getByRole("button", { name: "Approve & Pay" })).toBeVisible();
       await expect(page.getByRole("button", { name: "Verify attendance" })).toHaveCount(0);
       await page.getByText("Resolved findings").click();
-      await expect(page.getByText("Exception allowed")).toBeVisible();
+      await expect(page.getByRole("button", { name: "Exception allowed", exact: true })).toBeVisible();
 
       const mixed = {
         ...excused,

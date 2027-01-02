@@ -263,18 +263,31 @@ export function voyageArrived(input: {
   return input.evidenceCategories.some((category) => (ARRIVAL_PHOTO_CATEGORIES as readonly string[]).includes(category));
 }
 
+export type DestinationArrival = "confirmed" | "failed" | "unknown";
+
+export function voyageDestinationArrival(input: {
+  state: string;
+  outcome?: string | null;
+  evidenceCategories: readonly string[];
+}): DestinationArrival {
+  if (voyageArrived(input)) return "confirmed";
+  if ((input.state === "submitted" || input.state === "loss_recorded") && (input.outcome === "sunk" || input.outcome === "abandoned")) {
+    return "failed";
+  }
+  return "unknown";
+}
+
 export function voyageRouteProgress(input: {
   departure: string;
   state: string;
   outcome?: string | null;
   evidenceCategories: readonly string[];
 }): { departure: RouteStopTone; destination: RouteStopTone } {
-  if (input.departure !== "yes") return { departure: "neutral", destination: "neutral" };
-  if (voyageArrived(input)) return { departure: "confirmed", destination: "confirmed" };
-  if (input.state === "loss_recorded" && (input.outcome === "sunk" || input.outcome === "abandoned")) {
-    return { departure: "confirmed", destination: "failed" };
-  }
-  return { departure: "confirmed", destination: "neutral" };
+  const arrival = voyageDestinationArrival(input);
+  return {
+    departure: input.departure === "yes" ? "confirmed" : "neutral",
+    destination: arrival === "confirmed" ? "confirmed" : arrival === "failed" ? "failed" : "neutral",
+  };
 }
 
 export function routeStopLabel(stop: "departure" | "destination", tone: RouteStopTone): string {

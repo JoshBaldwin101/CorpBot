@@ -111,9 +111,10 @@ describe("finding resolution helpers", () => {
 
   it("builds finding-specific context from actual voyage data", () => {
     const voyage = run({ playerStatement: "I used a different seed.", declarations: ["seed_or_host"] });
-    expect(findingContext(voyage, finding({ ruleId: "declared_exception" })).lines[0]).toBe("I used a different seed.");
-    expect(findingContext(voyage, finding({ ruleId: "speed_high", class: "check" })).lines[0]).toContain("24.1 kn");
-    expect(findingContext(voyage, finding({ ruleId: "speed_high", class: "check" })).lines[0]).toContain("20.0 kn");
+    expect(findingContext(voyage, finding({ ruleId: "declared_exception" })).lines).toContain("I used a different seed.");
+    expect(findingContext(voyage, finding({ ruleId: "declared_exception" })).lines[0]).toBe("Raised by a reviewer.");
+    expect(findingContext(voyage, finding({ ruleId: "speed_high", class: "check" })).lines.join(" ")).toContain("24.1 kn");
+    expect(findingContext(voyage, finding({ ruleId: "speed_high", class: "check" })).lines.join(" ")).toContain("20.0 kn");
     expect(
       findingContext(voyage, finding({ ruleId: "attendance", class: "discretionary" }), {
         attendance: {
@@ -121,8 +122,11 @@ describe("finding resolution helpers", () => {
             totals: { activeMs: 180_000, voiceAbsentMs: 180_000, voiceUnknownMs: 0, streamAbsentMs: 180_000, streamUnknownMs: 0 },
           },
         },
-      }).lines[0],
+      }).lines.join(" "),
     ).toContain("Voice absent 3 min (100%)");
+    expect(findingContext(voyage, finding({ ruleId: "missing_photo", class: "discretionary" })).title).toBe("5 missing photos");
+    expect(findingContext(voyage, finding({ ruleId: "missing_photo", class: "discretionary" })).lines.join(" ")).not.toContain("One finding covers every missing required category.");
+    expect(findingContext(voyage, finding({ ruleId: "component_mods" })).lines.join(" ")).not.toContain("No additional finding details are available.");
   });
 
   it("advances to the next outstanding finding", () => {

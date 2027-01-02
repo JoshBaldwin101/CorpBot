@@ -73,7 +73,7 @@ for (const width of [1440, 390]) {
       await expect(page.getByText("Paid", { exact: true }).first()).toBeVisible({ timeout: 15_000 });
       await page.getByRole("main").getByRole("link", { name: "Cargo runs" }).click();
       await expect(page.getByText("No voyages waiting for review.")).toBeVisible({ timeout: 15_000 });
-      await expect(page.getByRole("tab", { name: "Pending review · 0" })).toBeVisible();
+      await expect(page.getByRole("tab", { name: "Review · 0" })).toBeVisible();
       await page.getByRole("tab", { name: /History/ }).click();
       await expect(page.getByText("+605 CR").first()).toBeVisible();
     });

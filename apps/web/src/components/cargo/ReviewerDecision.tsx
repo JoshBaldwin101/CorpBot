@@ -256,8 +256,8 @@ export function ReviewerDecision({
       ) : null}
       {summary ? (
         <div className="cargo-review-receipt">
-          {run.state === "paid" ? null : <h2 className={summary.tone}>{summary.outcome}</h2>}
-          {run.state === "paid" ? null : (
+          {run.state === "paid" || run.state === "loss_recorded" ? null : <h2 className={summary.tone}>{summary.outcome}</h2>}
+          {run.state === "paid" || summary.paymentValue === "No payment issued" ? null : (
             <div className="cargo-kv">
               <span>{summary.paymentLabel}</span>
               <span>{summary.paymentValue ?? "Unavailable"}</span>
@@ -269,7 +269,7 @@ export function ReviewerDecision({
               <span>{summary.recipient}</span>
             </div>
           ) : null}
-          {summary.playerStatement ? (
+          {summary.playerStatement && run.state !== "loss_recorded" && run.outcome !== "cancel_request" ? (
             <div className="cargo-review-receipt-copy">
               <p className="muted">Player statement</p>
               <p>{summary.playerStatement}</p>

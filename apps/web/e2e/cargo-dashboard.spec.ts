@@ -438,16 +438,16 @@ for (const width of [1440, 390]) {
 
       await mockApi(page, "reviewer");
       await page.goto(`/app/${GUILD}/cargo?scope=review`);
-      await expect(page.getByRole("tab", { name: /Pending review/ })).toBeVisible();
+      await expect(page.getByRole("tab", { name: /Review · 2/ })).toBeVisible();
       await expect(page.getByRole("button", { name: "Approve & pay" })).toHaveCount(0);
-      await expect(page.getByText("oMoxxie")).toBeVisible();
+      await expect(page.getByRole("link", { name: /#1048/ })).toBeVisible();
       await expect(page.getByText("Ready to pay")).toBeVisible();
       await shot(page, "cargo-review", width);
 
       await page.getByRole("link", { name: /#1048/ }).click();
-      await expect(page.getByRole("button", { name: "Approve & pay" })).toBeVisible();
-      await expect(page.getByRole("button", { name: "More reviewer actions" })).toBeVisible();
-      await page.getByRole("button", { name: "More reviewer actions" }).click();
+      await expect(page.getByRole("button", { name: "Approve & pay" })).toBeEnabled();
+      await expect(page.getByRole("button", { name: "More actions" })).toBeVisible();
+      await page.getByRole("button", { name: "More actions" }).click();
       await page.getByRole("menuitem", { name: "Correct a reading" }).click();
       await expect(page.getByRole("button", { name: "Save correction" })).toBeVisible();
       await page.getByRole("button", { name: "Cancel" }).click();
@@ -458,12 +458,13 @@ for (const width of [1440, 390]) {
       await page.keyboard.press("Escape");
 
       await page.goto(`/app/${GUILD}/cargo?scope=flagged`);
-      await expect(page.getByText("oMoxxie")).toBeVisible();
+      await expect(page.getByRole("tab", { name: /Review · 2/ })).toHaveAttribute("aria-selected", "true");
+      await expect(page.getByRole("link", { name: /#1041/ })).toBeVisible();
       await shot(page, "cargo-flagged", width);
 
       await page.goto(`/app/${GUILD}/cargo/${RUN_FLAGGED}`);
       await expect(page.getByText("Component mods reported during the voyage.").first()).toBeVisible();
-      await page.getByRole("button", { name: "More reviewer actions" }).click();
+      await page.getByRole("button", { name: "More actions" }).click();
       await expect(page.getByRole("menuitem", { name: "Remove distance bonus" })).toBeVisible();
       await expect(page.getByRole("menuitem", { name: "Restore distance bonus" })).toHaveCount(0);
       await page.keyboard.press("Escape");
@@ -471,6 +472,12 @@ for (const width of [1440, 390]) {
 
       await page.goto(`/app/${GUILD}/cargo?scope=history`);
       await expect(page.getByText("North Harbour")).toBeVisible();
+      await expect(page.getByRole("tab", { name: /History/ })).toBeInViewport();
+      const historyTab = page.getByRole("tab", { name: /History/ });
+      const historyBox = await historyTab.boundingBox();
+      const tabsBox = await page.getByRole("tablist", { name: "Cargo sections" }).boundingBox();
+      expect(historyBox && tabsBox ? historyBox.x >= tabsBox.x - 1 && historyBox.x + historyBox.width <= tabsBox.x + tabsBox.width + 1 : false).toBe(true);
+      await expect(page.getByText(/1 voyage/)).toBeVisible();
       await shot(page, "cargo-history", width);
 
       await page.goto(`/app/${GUILD}/cargo/${RUN_PAID}`);
@@ -649,7 +656,7 @@ for (const width of [1440, 390]) {
 
       await page.goto(`/app/${GUILD}/cargo/${RUN_PAID}`);
       await expect(page.getByRole("button", { name: "Approve & pay" })).toHaveCount(0);
-      await page.getByRole("button", { name: "More reviewer actions" }).click();
+      await page.getByRole("button", { name: "More actions" }).click();
       await expect(page.getByRole("menuitem", { name: "Correct a reading" })).toHaveCount(0);
       await page.getByRole("menuitem", { name: "Reverse payment" }).click();
       await expect(page.getByRole("heading", { name: "Reverse payment" })).toBeVisible();
@@ -786,7 +793,7 @@ test.describe("cargo form focus and local month", () => {
     await expect(page.locator(".cargo-stat").filter({ hasText: "Distance sailed" }).locator("strong")).toHaveText("37.4 km");
     await page.getByRole("tab", { name: "History" }).click();
     await page.getByLabel("Month").fill("2026-12");
-    await expect(page.getByText("1 voyages")).toBeVisible();
+    await expect(page.getByText("1 voyage")).toBeVisible();
     await page.getByLabel("Month").fill("2027-01");
     await expect(page.getByText("0 voyages")).toBeVisible();
   });

@@ -20,6 +20,7 @@ export function ReviewerQueueList({
   empty,
   loading,
   error,
+  partialError,
 }: {
   guildId: string;
   scope: ReviewerQueueScope;
@@ -28,12 +29,14 @@ export function ReviewerQueueList({
   empty: string;
   loading: boolean;
   error?: string;
+  partialError?: string;
 }) {
-  if (error) return <p className="muted">{error}</p>;
+  if (error && runs.length === 0) return <p className="muted">{error}</p>;
   if (loading && runs.length === 0) return <p className="muted">Loading voyages</p>;
   if (runs.length === 0) return <p className="muted">{empty}</p>;
   return (
     <div className="cargo-queue" role="list">
+      {partialError ? <p className="muted cargo-queue-partial">{partialError}</p> : null}
       {runs.map((run) => {
         const row = asQueueRow(run);
         const status = reviewerQueueStatus(row, scope);
@@ -47,8 +50,8 @@ export function ReviewerQueueList({
               className={`cargo-queue-row ${status.tone}`}
               to={`/app/${guildId}/cargo/${row.id}`}
               onClick={() => {
-                rememberReviewerScope(guildId, scope);
-                rememberReviewerScroll(guildId, scope, window.scrollY);
+                rememberReviewerScope(guildId, scope === "flagged" ? "review" : scope);
+                rememberReviewerScroll(guildId, scope === "flagged" ? "review" : scope, window.scrollY);
               }}
             >
               <div className="cargo-queue-main">
@@ -63,7 +66,7 @@ export function ReviewerQueueList({
               </div>
               <div className="cargo-queue-meta">
                 {payment ? <span className={`cargo-queue-pay ${payment.tone}`}>{payment.text}</span> : null}
-                <span className={`cargo-queue-status ${status.tone}`}>{status.label}</span>
+                <span className={`cargo-queue-status ${status.tone}${status.outline ? " outline" : ""}`}>{status.label}</span>
                 {detail && detail !== status.label ? <span className={`cargo-queue-issue ${status.tone === "loss" ? "loss" : ""}`}>{detail}</span> : null}
                 {when ? <span className="cargo-queue-time">{when}</span> : null}
               </div>

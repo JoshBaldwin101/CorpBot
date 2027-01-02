@@ -53,7 +53,7 @@ test("reviewer clarification, admin reversal and unauthorized access use the rea
 
   await login(page, "reviewer", voyageUrl);
   await expect(page.getByRole("button", { name: "Approve & pay" })).toBeVisible();
-  await page.getByRole("button", { name: "More reviewer actions" }).click();
+  await page.getByRole("button", { name: "More actions" }).click();
   await page.getByRole("menuitem", { name: "Request evidence" }).click();
   await page.getByLabel(/Message to player/).fill("Please confirm the arrival photo.");
   await page.getByRole("button", { name: "Send request" }).click();
@@ -78,7 +78,7 @@ test("reviewer clarification, admin reversal and unauthorized access use the rea
   await login(page, "reviewer", voyageUrl);
   await page.getByRole("button", { name: "Review evidence" }).click();
   await page.getByRole("button", { name: "Resolve request" }).click();
-  await page.getByRole("button", { name: "More reviewer actions" }).click();
+  await page.getByRole("button", { name: "More actions" }).click();
   await page.getByRole("menuitem", { name: "Review history" }).click();
   await expect(page.getByText("Voyage submitted")).toBeVisible();
   await page.keyboard.press("Escape");
@@ -89,19 +89,19 @@ test("reviewer clarification, admin reversal and unauthorized access use the rea
   await expect(page.getByRole("dialog", { name: "Confirm payment" })).toBeVisible();
   await page.getByRole("button", { name: /Pay / }).click();
   await expect(page.getByText("Paid", { exact: true }).first()).toBeVisible({ timeout: 15_000 });
-  await page.getByRole("button", { name: "More reviewer actions" }).click();
+  await page.getByRole("button", { name: "More actions" }).click();
   await expect(page.getByRole("menuitem", { name: "Reverse payment" })).toHaveCount(0);
   await page.keyboard.press("Escape");
 
   await login(page, "admin", voyageUrl);
-  await page.getByRole("button", { name: "More reviewer actions" }).click();
+  await page.getByRole("button", { name: "More actions" }).click();
   await expect(page.getByRole("menuitem", { name: "Reverse payment" })).toBeVisible();
   await page.getByRole("menuitem", { name: "Review history" }).click();
   await expect(page.getByText("Payment approved")).toBeVisible();
   await page.keyboard.press("Escape");
 
   await login(page, "owner", voyageUrl);
-  await page.getByRole("button", { name: "More reviewer actions" }).click();
+  await page.getByRole("button", { name: "More actions" }).click();
   await expect(page.getByRole("menuitem", { name: "Reverse payment" })).toBeVisible();
   await page.keyboard.press("Escape");
 

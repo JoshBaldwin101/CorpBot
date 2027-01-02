@@ -40,11 +40,44 @@ export function associatedReadingPhoto(run: CargoReviewerRun, field: string): { 
   if (reading?.evidenceId && run.evidence.some((item) => item.id === reading.evidenceId)) {
     return { photoId: reading.evidenceId, definitive: true };
   }
-  if (field === "travelledKm" || field === "directKm" || field === "maxSpeedKn" || field === "travelled" || field === "direct") {
+  if (field === "travelledKm" || field === "directKm" || field === "maxSpeedKn" || field === "travelled" || field === "direct" || field === "speed") {
     const calculator = calculatorPhoto(run);
     if (calculator) return { photoId: calculator.id, definitive: false };
   }
+  if (field.startsWith("cargoAmount")) {
+    const cargo = run.evidence.find((item) => item.category === "cargo_amount" && !item.reviewerOnly && !item.removed);
+    if (cargo) return { photoId: cargo.id, definitive: false };
+  }
   return null;
+}
+
+export function correctionEvidenceNote(run: CargoReviewerRun, field: string): { photoId: string | null; caption: string; provenance: string } {
+  const source = readingSourceLabelForField(run, field === "travelled" ? "travelledKm" : field === "direct" ? "directKm" : field === "speed" ? "maxSpeedKn" : field);
+  const photo = associatedReadingPhoto(run, field === "travelled" ? "travelledKm" : field === "direct" ? "directKm" : field === "speed" ? "maxSpeedKn" : field);
+  const calculator = calculatorPhoto(run);
+  const provenance =
+    source === "Player"
+      ? "Player-entered reading."
+      : source === "Reviewer"
+        ? "Reviewer-corrected reading."
+        : source === "Image scan"
+          ? "Reading taken from the image scan."
+          : "Current recorded reading.";
+  if (photo) {
+    return {
+      photoId: photo.photoId,
+      caption: photo.definitive ? "Photograph associated with this reading" : "Supporting screenshot for inspection",
+      provenance,
+    };
+  }
+  if (calculator) {
+    return {
+      photoId: calculator.id,
+      caption: "Supporting calculator screenshot",
+      provenance: `${provenance} This reading is not bound to a photograph.`,
+    };
+  }
+  return { photoId: null, caption: "No supporting photograph is attached.", provenance };
 }
 
 export function declaredExceptionLabels(run: CargoReviewerRun): string[] {

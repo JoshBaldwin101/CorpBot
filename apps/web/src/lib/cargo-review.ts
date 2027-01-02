@@ -1,20 +1,19 @@
 import {
   CARGO_RULE_BY_ID,
-  cargoTypeLabel,
   findingHoldsPayment,
   formatCargoKm,
   formatCargoKnots,
-  formatCargoQuantity,
   isClosedState,
   isFullLossOutcome,
   lossOutcomeLabel,
   genuineCargoPlayerStatement,
   photoCategoryLabel,
-  voyageArrived,
+  voyageDestinationArrival,
   type CargoReviewerRun,
   type EvidenceCategory,
 } from "@corpbot/shared";
 import { optionalCategories, photosForCategory, requiredCategories } from "./cargo-evidence";
+import { formatCargoAmount } from "./cargo-format";
 
 export type ReviewerMoney = {
   money: (amount: number) => string;
@@ -244,7 +243,7 @@ export function reviewerBreakdownRows(run: CargoReviewerRun, money: ReviewerMone
   const rows: Array<{ label: string; value: string }> = [];
   const delivered = run.lines
     .filter((line) => line.delivered != null)
-    .map((line) => `${cargoTypeLabel(line.type)} ${formatCargoQuantity(line.type, line.delivered)}`);
+    .map((line) => formatCargoAmount(line.type, line.delivered));
   if (breakdown.baseMillionths) {
     rows.push({
       label: delivered.length > 0 ? delivered.join(" · ") : "Cargo",
@@ -255,8 +254,8 @@ export function reviewerBreakdownRows(run: CargoReviewerRun, money: ReviewerMone
   } else if (delivered.length > 0 && ordinaryPayableDelivery(run)) {
     for (const line of run.lines) {
       rows.push({
-        label: `${cargoTypeLabel(line.type)} delivered`,
-        value: formatCargoQuantity(line.type, line.delivered),
+        label: "Delivered",
+        value: formatCargoAmount(line.type, line.delivered),
       });
     }
   }
@@ -307,15 +306,13 @@ function findingItem(
 }
 
 export function arrivalMeasurement(run: CargoReviewerRun): { label: string; tone: ReviewerTone } {
-  const arrived = voyageArrived({
+  const arrival = voyageDestinationArrival({
     state: run.state,
     outcome: run.outcome,
     evidenceCategories: run.evidence.map((item) => item.category),
   });
-  if (arrived) return { label: "At destination", tone: "gain" };
-  if ((run.state === "submitted" || run.state === "loss_recorded") && (run.outcome === "sunk" || run.outcome === "abandoned")) {
-    return { label: "Not reached", tone: "loss" };
-  }
+  if (arrival === "confirmed") return { label: "At destination", tone: "gain" };
+  if (arrival === "failed") return { label: "Not reached", tone: "loss" };
   if (run.departure === "no") return { label: "Not departed", tone: "muted" };
   if (run.departure === "unknown") return { label: "Unknown", tone: "muted" };
   return { label: "Unconfirmed", tone: "muted" };

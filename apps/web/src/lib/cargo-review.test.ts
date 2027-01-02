@@ -13,8 +13,10 @@ import {
   reviewerGallerySlots,
   reviewerPaymentKind,
   reviewerPaymentLabel,
+  arrivalMeasurement,
   reviewerStatusLabel,
 } from "./cargo-review";
+import { voyageRouteProgress } from "@corpbot/shared";
 
 const money = {
   money: (amount: number) => `${amount} $MH`,
@@ -166,8 +168,8 @@ describe("reviewer presentation", () => {
       ],
     });
     const rows = reviewerBreakdownRows(mixed, money);
-    expect(rows[0]?.label).toContain("Coal");
-    expect(rows[0]?.label).toContain("Oil");
+    expect(rows[0]?.label).toContain("pieces of coal");
+    expect(rows[0]?.label).toContain("litres of oil");
     expect(rows[0]?.value).toBe("525.917 $MH");
   });
 
@@ -193,5 +195,22 @@ describe("reviewer presentation", () => {
     });
     expect(reviewerStatusLabel(replied)).toBe("Evidence received");
     expect(reviewerPaymentKind(replied)).toBe("estimated");
+  });
+
+  it("keeps arrival text aligned with the destination indicator", () => {
+    const arrivedLoss = run({
+      outcome: "abandoned",
+      evidence: [{ id: "ev0123456789abcdef01234565", category: "arrival", resized: false, removed: false, reviewerOnly: false, createdAt: "2026-12-28T15:50:00.000Z", readingStatus: "none" }],
+    });
+    expect(arrivalMeasurement(arrivedLoss)).toEqual({ label: "At destination", tone: "gain" });
+    expect(voyageRouteProgress({ departure: arrivedLoss.departure, state: arrivedLoss.state, outcome: arrivedLoss.outcome, evidenceCategories: arrivedLoss.evidence.map((item) => item.category) }).destination).toBe("confirmed");
+
+    const missed = run({ outcome: "abandoned", evidence: [], calculatorEvidenceId: null });
+    expect(arrivalMeasurement(missed)).toEqual({ label: "Not reached", tone: "loss" });
+    expect(voyageRouteProgress({ departure: missed.departure, state: missed.state, outcome: missed.outcome, evidenceCategories: [] }).destination).toBe("failed");
+
+    const unknown = run({ outcome: "cargo_lost", evidence: [], calculatorEvidenceId: null });
+    expect(arrivalMeasurement(unknown).label).toBe("Unconfirmed");
+    expect(voyageRouteProgress({ departure: unknown.departure, state: unknown.state, outcome: unknown.outcome, evidenceCategories: [] }).destination).toBe("neutral");
   });
 });

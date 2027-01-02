@@ -197,7 +197,7 @@ export function reviewerDecisionSummary(run: CargoReviewerRun, money: (amount: n
     tone: "loss",
     paymentLabel: "Payment",
     paymentValue: "No payment issued",
-    recipient: run.ownerName,
+    recipient: null,
     playerStatement: genuineCargoPlayerStatement(run.playerStatement),
     decisionReason: run.decisionReason ?? null,
     reviewerName: run.decisionActorName ?? run.decisionActorUserId ?? null,

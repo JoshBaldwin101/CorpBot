@@ -82,7 +82,9 @@ export function ReviewerGallery({
         ) : null}
       </div>
       {run.photosRemoved ? <p>Photos removed.</p> : null}
-      {calculatorScanNote(run) ? <p className={calculatorUnreadable(run) ? "loss cargo-review-scan-note" : "muted cargo-review-scan-note"}>{calculatorScanNote(run)}</p> : null}
+      {calculatorScanNote(run) && run.outcome !== "sunk" && run.outcome !== "abandoned" && run.outcome !== "cargo_lost" && run.state !== "loss_recorded" ? (
+        <p className={calculatorUnreadable(run) ? "loss cargo-review-scan-note" : "muted cargo-review-scan-note"}>{calculatorScanNote(run)}</p>
+      ) : null}
       {selected ? (
         <button
           className="cargo-review-primary"
@@ -140,12 +142,6 @@ export function ReviewerGallery({
           )}
         </div>
       ) : null}
-      {loss ? (
-        <div className="cargo-review-statement">
-          <p className="muted">Player statement</p>
-          <p>{loss.statement ?? "No player statement."}</p>
-        </div>
-      ) : null}
       <ReviewerMeasurements run={run} onCorrect={onCorrect} />
       {viewer != null ? <PhotoViewer guildId={guildId} run={run} index={viewer} onClose={() => setViewer(null)} onIndex={setViewer} /> : null}
     </div>
@@ -190,7 +186,7 @@ function ReviewerMeasurements({ run, onCorrect }: { run: CargoReviewerRun; onCor
       </div>
       {run.lines.map((line) => (
         <div key={line.type}>
-          <span>{cargoTypeLabel(line.type)} delivered</span>
+          <span>{cargoTypeLabel(line.type)}</span>
           {!closed && onCorrect ? (
             <button className="cargo-review-text-button" type="button" onClick={() => onCorrect(`cargoAmount:${line.type}`)}>
               <strong className={line.delivered == null ? "muted" : ""}>{formatCargoQuantity(line.type, line.delivered)}</strong>
