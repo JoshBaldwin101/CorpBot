@@ -49,6 +49,7 @@ import {
 import { closeEvidenceRequests, openRequest, photosForRequest, replyToEvidenceRequest } from "./evidence-requests.js";
 import { closeFindings, listFindings, raiseFinding, recheckAutomaticFindings } from "./findings.js";
 import { ackKey, cargoHash } from "./hash.js";
+import { renderCargoAnnouncement } from "../../cargo/announcement.js";
 import { enqueueCargoPost } from "../../cargo/outbox.js";
 import { cargoForumContent } from "../../cargo/voyage-marker.js";
 import { cargoVoyageUrl, defaultPublicWebOrigin } from "../../cargo/voyage-url.js";
@@ -181,6 +182,26 @@ export function createCargoRuns(
         runId,
       },
       `forum:${runId}:${event}`,
+    );
+  }
+
+  function enqueueAnnouncement(guildId: string, runId: string, kind: "announce" | "announce_edit"): void {
+    const channelId = settings.get(guildId).announcementChannelId;
+    if (!channelId) return;
+    const row = load(guildId, runId);
+    const rendered = renderCargoAnnouncement(sqlite, guildId, runId);
+    enqueueCargoPost(
+      sqlite,
+      guildId,
+      runId,
+      kind,
+      {
+        channelId,
+        content: rendered?.fingerprint ?? `#${row.number} ${row.from_port_name} to ${row.to_port_name}`,
+        runId,
+        editVersion: row.edit_version,
+      },
+      kind === "announce" ? `announce:${runId}` : `announce_edit:${runId}:${row.edit_version}`,
     );
   }
 
@@ -1115,6 +1136,7 @@ export function createCargoRuns(
     closeFindings(sqlite, row.guild_id, row.id);
     closeEvidenceRequests(sqlite, row.guild_id, row.id);
     event(row.guild_id, row.id, actor, action, "player", reason?.trim() ? { text: action, reason: reason.trim() } : { text: action });
+    enqueueAnnouncement(row.guild_id, row.id, "announce_edit");
     return load(row.guild_id, row.id);
   }
 
@@ -1470,20 +1492,7 @@ export function createCargoRuns(
           at: started,
         });
         event(guildId, runId, actor.userId, "start", "player", { text: "Voyage started" });
-        if (cargoSettings.announcementChannelId) {
-          enqueueCargoPost(
-            sqlite,
-            guildId,
-            runId,
-            "announce",
-            {
-              channelId: cargoSettings.announcementChannelId,
-              content: `#${number} ${from.name} to ${to.name} · ${vessel.name} · ${actor.globalName || actor.username} · underway`,
-              runId,
-            },
-            `announce:${runId}`,
-          );
-        }
+        enqueueAnnouncement(guildId, runId, "announce");
         const row = refreshDerived(guildId, runId);
         const view = playerView(row);
         const result = { ack: ack(guildId, "start", row, actor.userId, input.requestId, {}, input), run: view };
@@ -1510,34 +1519,7 @@ export function createCargoRuns(
         attendance.closeOpen(guildId, runId, now());
         hooks?.stop(guildId, runId);
         event(guildId, runId, actor.userId, "pause", "player", { text: "Paused" });
-        const pausedSettings = settings.get(guildId);
-        if (pausedSettings.announcementChannelId) {
-          const paused = load(guildId, runId);
-          enqueueCargoPost(
-            sqlite,
-            guildId,
-            runId,
-            "announce_edit",
-            {
-              channelId: pausedSettings.announcementChannelId,
-              content: `#${row.number} ${row.from_port_name} to ${row.to_port_name} · paused`,
-              runId,
-            },
-            `announce_edit:${runId}:${paused.edit_version}`,
-          );
-          enqueueCargoPost(
-            sqlite,
-            guildId,
-            runId,
-            "announce_reply",
-            {
-              channelId: pausedSettings.announcementChannelId,
-              content: `#${row.number} paused.`,
-              runId,
-            },
-            `announce_reply:${runId}:${paused.edit_version}`,
-          );
-        }
+        enqueueAnnouncement(guildId, runId, "announce_edit");
         return ack(guildId, "pause", load(guildId, runId), actor.userId, requestId, {}, { expectedEditVersion });
       });
     },
@@ -1565,34 +1547,7 @@ export function createCargoRuns(
           at: stamp,
         });
         event(guildId, runId, actor.userId, "resume", "player", { text: "Resumed" });
-        const resumedSettings = settings.get(guildId);
-        if (resumedSettings.announcementChannelId) {
-          const resumed = load(guildId, runId);
-          enqueueCargoPost(
-            sqlite,
-            guildId,
-            runId,
-            "announce_edit",
-            {
-              channelId: resumedSettings.announcementChannelId,
-              content: `#${row.number} ${row.from_port_name} to ${row.to_port_name} · underway`,
-              runId,
-            },
-            `announce_edit:${runId}:${resumed.edit_version}`,
-          );
-          enqueueCargoPost(
-            sqlite,
-            guildId,
-            runId,
-            "announce_reply",
-            {
-              channelId: resumedSettings.announcementChannelId,
-              content: `#${row.number} resumed.`,
-              runId,
-            },
-            `announce_reply:${runId}:${resumed.edit_version}`,
-          );
-        }
+        enqueueAnnouncement(guildId, runId, "announce_edit");
         return ack(guildId, "resume", load(guildId, runId), actor.userId, requestId, {}, { expectedEditVersion });
       });
     },
@@ -1613,22 +1568,7 @@ export function createCargoRuns(
           .prepare("UPDATE cargo_runs SET attendance_json = ? WHERE guild_id = ? AND id = ?")
           .run(JSON.stringify({ summary: attendance.summary(guildId, runId, stamp).row.text, ...totals }), guildId, runId);
         event(guildId, runId, actor.userId, "finish", "player", { text: "Finished" });
-        const finishedSettings = settings.get(guildId);
-        if (finishedSettings.announcementChannelId) {
-          const finished = load(guildId, runId);
-          enqueueCargoPost(
-            sqlite,
-            guildId,
-            runId,
-            "announce_edit",
-            {
-              channelId: finishedSettings.announcementChannelId,
-              content: `#${row.number} ${row.from_port_name} to ${row.to_port_name} · finished`,
-              runId,
-            },
-            `announce_edit:${runId}:${finished.edit_version}`,
-          );
-        }
+        enqueueAnnouncement(guildId, runId, "announce_edit");
         refreshDerived(guildId, runId);
         return ack(guildId, "finish", load(guildId, runId), actor.userId, requestId, {}, { expectedEditVersion });
       });
@@ -1754,6 +1694,7 @@ export function createCargoRuns(
         refreshDerived(guildId, runId);
         event(guildId, runId, actor.userId, "submit", "player", { text: "Submitted" });
         const submitted = load(guildId, runId);
+        enqueueAnnouncement(guildId, runId, "announce_edit");
         enqueueForum(guildId, runId, "submit");
         return ack(guildId, "submit", submitted, actor.userId, requestId, {}, { expectedEditVersion, statement, declarations });
       });
@@ -1796,6 +1737,7 @@ export function createCargoRuns(
           .run(JSON.stringify({ summary: attendance.summary(guildId, runId, stamp).row.text, ...totals }), guildId, runId);
         refreshDerived(guildId, runId);
         event(guildId, runId, actor.userId, "loss", "player", { text: "Loss reported" });
+        enqueueAnnouncement(guildId, runId, "announce_edit");
         enqueueForum(guildId, runId, "loss");
         return ack(guildId, "loss", load(guildId, runId), actor.userId, requestId, {}, { expectedEditVersion, outcome, inputLines, reason });
       });
@@ -1844,6 +1786,7 @@ export function createCargoRuns(
           .run(now(), guildId, runId);
         attendance.closeOpen(guildId, runId, now());
         event(guildId, runId, actor.userId, "cancel_request", "player", { text: "Sent to a reviewer to close" });
+        enqueueAnnouncement(guildId, runId, "announce_edit");
         enqueueForum(guildId, runId, "cancel_request");
         return ack(guildId, "cancel", load(guildId, runId), actor.userId, requestId, {}, { expectedEditVersion, reason, statement });
       });

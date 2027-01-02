@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import sharp from "sharp";
 import { writeAccess } from "../src/domains/cargo/access.js";
 import { cargoCommandWanted, createCommandSync } from "../src/cargo/command-sync.js";
-import { createCargoDiscordSender, type CargoDiscordAdapter } from "../src/cargo/discord-posts.js";
+import { cargoDiscordPreview, createCargoDiscordSender, type CargoDiscordAdapter } from "../src/cargo/discord-posts.js";
 import { createCargoOutbox, enqueueCargoPost } from "../src/cargo/outbox.js";
 import { replyToCargoComponent, replyToCargoSlash, wireCargoVoice } from "../src/bot/cargo.js";
 import { withImmediate } from "../src/db/tx.js";
@@ -365,12 +365,12 @@ describe("batch 3 Discord lifecycle", () => {
     });
     const calls: string[] = [];
     const adapter: CargoDiscordAdapter = {
-      async sendAnnouncement(_channel, content) {
-        calls.push(`announce:${content}`);
+      async sendAnnouncement(_channel, message) {
+        calls.push(`announce:${cargoDiscordPreview(message)}`);
         return "msg-1";
       },
-      async editMessage(_channel, messageId, content) {
-        calls.push(`edit:${messageId}:${content}`);
+      async editMessage(_channel, messageId, message) {
+        calls.push(`edit:${messageId}:${cargoDiscordPreview(message)}`);
         return true;
       },
       async reply(_channel, messageId, content) {

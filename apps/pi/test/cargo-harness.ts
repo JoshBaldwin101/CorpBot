@@ -38,6 +38,7 @@ export async function createCargoHarness(options: {
     canReadHistory: boolean;
     canSendInThreads: boolean;
     canManageThreads: boolean;
+    canEmbed: boolean;
   } | null>;
 } = {}) {
   const app = tempApp(options.clock ? { clock: options.clock } : {});
@@ -92,6 +93,7 @@ export async function createCargoHarness(options: {
         canReadHistory: true,
         canSendInThreads: true,
         canManageThreads: true,
+        canEmbed: true,
       })),
     listCargoMembers: async (_guild, query = "") => {
       const roster = [

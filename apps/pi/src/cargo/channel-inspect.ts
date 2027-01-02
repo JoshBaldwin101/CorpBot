@@ -5,6 +5,7 @@ const SEND = PermissionFlagsBits.SendMessages;
 const HISTORY = PermissionFlagsBits.ReadMessageHistory;
 const THREADS = PermissionFlagsBits.SendMessagesInThreads;
 const MANAGE_THREADS = PermissionFlagsBits.ManageThreads;
+const EMBED = PermissionFlagsBits.EmbedLinks;
 const ADMINISTRATOR = PermissionFlagsBits.Administrator;
 const UNKNOWN_CHANNEL = 10003;
 const UNKNOWN_GUILD = 10004;
@@ -30,6 +31,7 @@ export type CargoChannelInspection = {
   canReadHistory: boolean;
   canSendInThreads: boolean;
   canManageThreads: boolean;
+  canEmbed: boolean;
 };
 
 function bitsFor(channel: GuildBasedChannel, meId: string): bigint {
@@ -69,6 +71,7 @@ export async function inspectCargoChannel(client: Client, guildId: string, chann
     canReadHistory: admin || (bits & HISTORY) === HISTORY,
     canSendInThreads: admin || (bits & THREADS) === THREADS,
     canManageThreads: admin || (bits & MANAGE_THREADS) === MANAGE_THREADS,
+    canEmbed: admin || (bits & EMBED) === EMBED,
   };
 }
 
@@ -77,8 +80,8 @@ export function cargoAnnouncementBlocker(channel: CargoChannelInspection | null,
   if (channel.type !== ChannelType.GuildText && channel.type !== ChannelType.GuildAnnouncement) {
     return "Choose a text or announcement channel.";
   }
-  if (!channel.canView || !channel.canPost || !channel.canReadHistory) {
-    return "CorpBot needs View Channel, Send Messages, and Read Message History in that announcement channel.";
+  if (!channel.canView || !channel.canPost || !channel.canReadHistory || !channel.canEmbed) {
+    return "CorpBot needs View Channel, Send Messages, Embed Links, and Read Message History in that announcement channel.";
   }
   return null;
 }
