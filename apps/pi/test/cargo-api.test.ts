@@ -144,6 +144,9 @@ describe("cargo api", () => {
       lookupUsers: async () => {
         throw new Error("Cargo identity reads must not fetch Discord users.");
       },
+      lookupGuildIdentity: async () => {
+        throw new Error("Cargo identity reads must not fetch Discord members.");
+      },
     });
     const auth = { authorization: "Bearer pi-test-token" };
     await server.inject({
@@ -192,7 +195,9 @@ describe("cargo api", () => {
     });
     expect(started.statusCode).toBe(200);
     const runId = (started.json() as { run: { id: string } }).run.id;
-    const before = app.sqlite.prepare("SELECT guild_avatar FROM universe_members WHERE guild_id = ? AND user_id = ?").get(GUILD_A, USER_B);
+    const before = app.sqlite
+      .prepare("SELECT guild_avatar, identity_viewed_at, identity_refreshed_at FROM universe_members WHERE guild_id = ? AND user_id = ?")
+      .get(GUILD_A, USER_B);
     const queue = await server.inject({
       method: "GET",
       url: `/v1/guilds/${GUILD_A}/cargo/runs?scope=live`,
@@ -225,7 +230,11 @@ describe("cargo api", () => {
       headers: { ...auth, "x-session-hash": hashB },
     });
     expect(player.json().run.ownerUserId).toBeUndefined();
-    expect(app.sqlite.prepare("SELECT guild_avatar FROM universe_members WHERE guild_id = ? AND user_id = ?").get(GUILD_A, USER_B)).toEqual(before);
+    expect(
+      app.sqlite
+        .prepare("SELECT guild_avatar, identity_viewed_at, identity_refreshed_at FROM universe_members WHERE guild_id = ? AND user_id = ?")
+        .get(GUILD_A, USER_B),
+    ).toEqual(before);
     await server.close();
   });
 });

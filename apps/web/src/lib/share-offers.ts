@@ -10,8 +10,7 @@ export function shareOfferRecipientLabel(hit: MemberHit | null, raw: string, use
     return username && username !== name ? `${name} (${username})` : name;
   }
   const trimmed = raw.trim();
-  if (trimmed) return trimmed;
-  if (userId) return userId;
+  if (trimmed && trimmed !== userId) return trimmed;
   return "Member";
 }
 

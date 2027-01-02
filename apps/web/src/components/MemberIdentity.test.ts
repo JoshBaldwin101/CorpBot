@@ -18,7 +18,7 @@ describe("member identity", () => {
     expect(html).toContain("Ada");
     expect(html).toContain("Identity for Ada");
     expect(html).toContain(
-      "https://cdn.discordapp.com/guilds/100000000000000001/users/200000000000000001/avatars/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png?size=64",
+      "https://cdn.discordapp.com/guilds/100000000000000001/users/200000000000000001/avatars/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png?size=128",
     );
   });
 
@@ -40,8 +40,10 @@ describe("member identity", () => {
     expect(sources[2]).toBe(discordDefaultAvatarUrl(person.userId));
   });
 
-  it("keeps copy confirmation available to assistive tech", () => {
+  it("does not render a raw Discord user ID on the closed chip", () => {
     const html = renderToStaticMarkup(createElement(MemberIdentity, { guildId: "100000000000000001", person }));
     expect(html).toContain("Identity for Ada");
+    expect(html).not.toContain("Copy user ID");
+    expect(html).not.toContain(`>${person.userId}<`);
   });
 });

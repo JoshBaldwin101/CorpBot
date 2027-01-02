@@ -176,7 +176,6 @@ test("hides cargo navigation when the module is off and keeps the rest of the Da
 });
 
 test("keeps vessel input when saved vessels arrive after the Start Run dialog opens", async ({ page }) => {
-  await login(page, "player");
   let release!: () => void;
   const held = new Promise<void>((resolve) => {
     release = resolve;
@@ -189,6 +188,7 @@ test("keeps vessel input when saved vessels arrive after the Start Run dialog op
     await held;
     await route.continue();
   });
+  await login(page, "player");
   await page.getByRole("button", { name: "Start run" }).click();
   await expect(page.getByRole("heading", { name: "Start cargo run" })).toBeVisible();
   await expect(page.locator(".cargo-start form")).toHaveAttribute("data-ready", "false");

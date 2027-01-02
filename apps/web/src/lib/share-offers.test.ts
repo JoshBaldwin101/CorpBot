@@ -15,6 +15,8 @@ describe("share offer form", () => {
     expect(memberHitDisplayName({ globalName: "  ", username: "ensign" })).toBe("ensign");
     expect(memberHitUsername({ username: " ensign " })).toBe("ensign");
     expect(memberHitUsername({ username: null })).toBeNull();
+    expect(shareOfferRecipientLabel(null, "", "200000000000000002")).toBe("Member");
+    expect(shareOfferRecipientLabel(null, "200000000000000002", "200000000000000002")).toBe("Member");
   });
 
   it("identifies the recipient, share count, and price in the confirmation", () => {

@@ -64,7 +64,7 @@ describe("migrated test template", () => {
     try {
       const applied = (sqlite.prepare("SELECT id FROM schema_migrations ORDER BY id").all() as { id: string }[]).map((row) => row.id);
       expect(applied).toEqual(files);
-      expect(applied).toHaveLength(23);
+      expect(applied).toHaveLength(24);
       expect(sqlite.prepare("SELECT value FROM app_meta WHERE key = 'min_app_generation'").get()).toEqual({ value: "1" });
       const tables = (sqlite.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all() as { name: string }[]).map(
         (row) => row.name,
@@ -143,7 +143,7 @@ describe("migrated test template", () => {
     const inspectPath = join(inspectDir, "corpbot.sqlite");
     installMigratedDatabase(inspectPath);
     const sqlite = openDatabase(inspectPath);
-    expect((sqlite.prepare("SELECT COUNT(*) AS count FROM schema_migrations").get() as { count: number }).count).toBe(23);
+    expect((sqlite.prepare("SELECT COUNT(*) AS count FROM schema_migrations").get() as { count: number }).count).toBe(24);
     sqlite.close();
   });
 
@@ -161,7 +161,7 @@ describe("migrated test template", () => {
     const inspectPath = join(inspectDir, "corpbot.sqlite");
     installMigratedDatabase(inspectPath);
     const sqlite = openDatabase(inspectPath);
-    expect((sqlite.prepare("SELECT COUNT(*) AS count FROM schema_migrations").get() as { count: number }).count).toBe(23);
+    expect((sqlite.prepare("SELECT COUNT(*) AS count FROM schema_migrations").get() as { count: number }).count).toBe(24);
     sqlite.close();
   });
 
@@ -186,7 +186,7 @@ describe("migrated test template", () => {
     const inspectPath = join(inspectDir, "corpbot.sqlite");
     installMigratedDatabase(inspectPath);
     const sqlite = openDatabase(inspectPath);
-    expect((sqlite.prepare("SELECT COUNT(*) AS count FROM schema_migrations").get() as { count: number }).count).toBe(23);
+    expect((sqlite.prepare("SELECT COUNT(*) AS count FROM schema_migrations").get() as { count: number }).count).toBe(24);
     sqlite.close();
   });
 
@@ -241,7 +241,7 @@ describe("migrated test template", () => {
     installMigratedDatabase(inspectPath);
     expect(readFileSync(inspectPath).equals(readFileSync(template))).toBe(true);
     const sqlite = openDatabase(inspectPath);
-    expect((sqlite.prepare("SELECT COUNT(*) AS count FROM schema_migrations").get() as { count: number }).count).toBe(23);
+    expect((sqlite.prepare("SELECT COUNT(*) AS count FROM schema_migrations").get() as { count: number }).count).toBe(24);
     sqlite.close();
     rmSync(partial, { force: true });
   });

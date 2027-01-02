@@ -1,7 +1,5 @@
 import { discordMemberAvatarSources } from "@corpbot/shared";
 import * as Popover from "@radix-ui/react-popover";
-import { Copy } from "lucide-react";
-import { useEffect, useState } from "react";
 import { noteMemberIdentityPopoverClosed } from "../lib/member-identity-overlay.js";
 import { Avatar } from "./ui.js";
 
@@ -36,7 +34,7 @@ export function MemberIdentity({
     userId: person.userId,
     guildAvatar: person.guildAvatar ?? null,
     avatar: person.avatar ?? null,
-    size: size === "large" ? 128 : 64,
+    size: 128,
   });
   const body = (
     <>
@@ -64,11 +62,7 @@ export function MemberIdentity({
           collisionPadding={12}
           align="start"
           onOpenAutoFocus={(event) => {
-            const content = event.currentTarget as HTMLElement;
-            const target = content.querySelector<HTMLElement>("button");
-            if (!target) return;
             event.preventDefault();
-            target.focus();
           }}
           onEscapeKeyDown={(event) => {
             event.stopPropagation();
@@ -91,37 +85,12 @@ function MemberIdentityCard({ guildId, person }: { guildId: string; person: Memb
     avatar: person.avatar ?? null,
     size: 128,
   });
-  const [copied, setCopied] = useState(false);
-  useEffect(() => {
-    if (!copied) return;
-    const timer = window.setTimeout(() => setCopied(false), 1600);
-    return () => window.clearTimeout(timer);
-  }, [copied]);
   return (
     <div className="member-identity-card">
       <Avatar className="avatar member-identity-avatar large" sources={sources} label={name} />
       <div className="member-identity-card-copy">
         <strong>{name}</strong>
         {username ? <span className="muted">@{username}</span> : null}
-        <div className="member-identity-id">
-          <code>{person.userId}</code>
-          <button
-            className="icon-button"
-            type="button"
-            aria-label={copied ? "Copied" : "Copy user ID"}
-            onClick={() => {
-              void navigator.clipboard.writeText(person.userId).then(
-                () => setCopied(true),
-                () => setCopied(false),
-              );
-            }}
-          >
-            <Copy size={14} aria-hidden="true" />
-          </button>
-        </div>
-        <span className="member-identity-copied" aria-live="polite">
-          {copied ? "Copied" : ""}
-        </span>
       </div>
     </div>
   );

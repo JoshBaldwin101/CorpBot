@@ -156,7 +156,7 @@ export function MemberPicker(props: {
       <span id={props.labelId}>{props.label}</span>
       {props.selected ? (
         <div className="offer-selected">
-          <MemberPickerIdentity guildId={props.guildId} hit={props.selected} fallback={props.query || props.selected.userId || "Member"} interactive />
+          <MemberPickerIdentity guildId={props.guildId} hit={props.selected} fallback={props.query || "Member"} interactive />
           <button className="offer-clear" type="button" aria-label={`Clear ${props.label.toLowerCase()}`} onClick={props.onClear}>
             <X size={16} aria-hidden="true" />
           </button>
@@ -171,7 +171,7 @@ export function MemberPicker(props: {
               onKeyDown={(event) => {
                 if (event.key === "Enter") event.preventDefault();
               }}
-              placeholder={props.placeholder ?? "Name or user ID"}
+              placeholder={props.placeholder ?? "Search by name or username"}
               aria-labelledby={props.labelId}
               autoComplete="off"
             />

@@ -102,9 +102,6 @@ a { color: inherit; }
 .member-identity-card { display: flex; align-items: flex-start; gap: 12px; min-width: 0; }
 .member-identity-card-copy { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .member-identity-card-copy strong { font-weight: 560; overflow-wrap: anywhere; }
-.member-identity-id { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.member-identity-id code { font-size: 0.78rem; color: #a6acaf; overflow-wrap: anywhere; }
-.member-identity-copied { color: #a8f07a; font-size: 0.78rem; }
 .view-all { display: inline-block; margin-top: 12px; color: #a8f07a; }
 .linkish { border: 0; padding: 0; color: #a8f07a; cursor: pointer; text-decoration: underline; }
 .linkish:disabled { opacity: 0.4; cursor: default; }

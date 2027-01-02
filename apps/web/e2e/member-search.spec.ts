@@ -36,6 +36,7 @@ test.describe("dashboard member search", () => {
   test("finds a newly joined member after debounce", async ({ page }) => {
     await mockJobOfferSearch(page, "hit");
     await openJobOffers(page);
+    await expect(page.getByPlaceholder("Search by name or username")).toBeVisible();
     await page.getByLabel("Recipient").fill("new");
     await expect(page.getByText("Searching…")).toBeVisible();
     await expect(page.getByRole("option", { name: /New Bee/ })).toBeVisible();

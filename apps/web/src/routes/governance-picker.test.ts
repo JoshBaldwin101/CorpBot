@@ -54,7 +54,7 @@ describe("governance candidate picker", () => {
       ),
     );
     expect(html).toContain("Candidate");
-    expect(html).toContain("Name or user ID");
+    expect(html).toContain("Search by name or username");
     expect(html).toContain("vote-candidate-label");
     expect(html).not.toContain("Candidate name, user ID, or mention");
   });

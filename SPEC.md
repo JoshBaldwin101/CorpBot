@@ -508,6 +508,8 @@ Define tokens once in CSS/Tailwind and reuse consistently. Favor white-on-black 
 
 **Design quality bar:** A user seeing the first deployed web version should immediately recognize the visual direction and believe it can evolve into a Robinhood-style market app without a frontend rewrite. The design must be established during the initial implementation, not postponed to IPO/market features.
 
+**Discord identity:** Users never need to see, copy, or manually enter raw Discord user IDs, and they are never instructed to interact with Discord IDs. Identifiers stay internal for authorization, persistence, and identity resolution. The Dashboard shows display names and `@username`.
+
 ### 8.3 Components and future continuity
 
 Implement a small consistent set: wordmark/monogram; pill button; navigation; Universe picker; monetary value with tabular digits; Delta indicator; financial list row; section header; chart placeholder/empty state; modal/dialog; form input; skeleton/loading; contextual error; mobile tabs. `shadcn/ui` primitives are building blocks; restyle them rather than accepting default aesthetics.
