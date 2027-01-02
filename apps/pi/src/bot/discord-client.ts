@@ -1,6 +1,7 @@
 import { GatewayIntentBits, Options, Partials, type Client, type ClientOptions } from "discord.js";
 
 export const GUILD_MEMBER_CACHE_LIMIT = 50;
+export const DIRECTORY_RESYNC_MS = 15 * 60 * 1000;
 
 export function discordIntentList(input: { messageContent: boolean; guildMembers: boolean }): GatewayIntentBits[] {
   const intents = [GatewayIntentBits.Guilds, GatewayIntentBits.GuildVoiceStates];
@@ -12,7 +13,7 @@ export function discordIntentList(input: { messageContent: boolean; guildMembers
 export function discordClientOptions(input: { messageContent: boolean; guildMembers: boolean; selfId?: () => string | undefined }): ClientOptions {
   return {
     intents: discordIntentList(input),
-    partials: [Partials.Channel],
+    partials: [Partials.Channel, Partials.GuildMember, Partials.User],
     allowedMentions: { parse: [] },
     makeCache: Options.cacheWithLimits({
       ...Options.DefaultMakeCacheSettings,

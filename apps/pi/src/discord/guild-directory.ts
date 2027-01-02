@@ -30,6 +30,8 @@ type SyncRow = {
 export type GuildMemberLister = (guildId: string) => AsyncIterable<DirectoryMember[]>;
 
 export function createGuildDirectory(sqlite: SqliteDatabase, now: () => string = nowIso) {
+  const inflight = new Map<string, Promise<"complete" | "failed">>();
+
   function currentRevision(guildId: string): number {
     const row = sqlite.prepare("SELECT revision FROM guild_member_clock WHERE guild_id = ?").get(guildId) as { revision: number } | undefined;
     return row?.revision ?? 0;
@@ -154,10 +156,12 @@ export function createGuildDirectory(sqlite: SqliteDatabase, now: () => string =
         const leftAt = tombstoneRevision(guildId, member.userId);
         if (leftAt !== null && leftAt > sync.started_revision) continue;
         const existing = readRow(guildId, member.userId);
-        if (existing && existing.revision > sync.started_revision) {
-          sqlite
-            .prepare("UPDATE guild_member_directory SET seen_sync_id = ? WHERE guild_id = ? AND user_id = ?")
-            .run(syncId, guildId, member.userId);
+        if (existing && (existing.revision > sync.started_revision || sameMember(existing, member))) {
+          if (existing.seen_sync_id !== syncId) {
+            sqlite
+              .prepare("UPDATE guild_member_directory SET seen_sync_id = ? WHERE guild_id = ? AND user_id = ?")
+              .run(syncId, guildId, member.userId);
+          }
           continue;
         }
         const revision = nextRevision(guildId);
@@ -213,16 +217,26 @@ export function createGuildDirectory(sqlite: SqliteDatabase, now: () => string =
   }
 
   async function syncGuild(guildId: string, listMembers: GuildMemberLister): Promise<"complete" | "failed"> {
-    const { syncId } = beginSync(guildId);
-    try {
-      for await (const chunk of listMembers(guildId)) {
-        applyChunk(guildId, syncId, chunk);
+    const active = inflight.get(guildId);
+    if (active) return active;
+    const work = (async () => {
+      const { syncId } = beginSync(guildId);
+      try {
+        for await (const chunk of listMembers(guildId)) {
+          applyChunk(guildId, syncId, chunk);
+        }
+        completeSync(guildId, syncId);
+        return syncState(guildId).status === "complete" ? "complete" : "failed";
+      } catch {
+        failSync(guildId, syncId);
+        return "failed";
       }
-      completeSync(guildId, syncId);
-      return syncState(guildId).status === "complete" ? "complete" : "failed";
-    } catch {
-      failSync(guildId, syncId);
-      return "failed";
+    })();
+    inflight.set(guildId, work);
+    try {
+      return await work;
+    } finally {
+      inflight.delete(guildId);
     }
   }
 
@@ -272,6 +286,18 @@ export function createGuildDirectory(sqlite: SqliteDatabase, now: () => string =
     search,
     syncState,
   };
+}
+
+function sameMember(row: DirectoryRow, member: DirectoryMember): boolean {
+  return (
+    row.username === member.username &&
+    row.global_name === member.globalName &&
+    row.nickname === member.nickname &&
+    row.avatar === member.avatar &&
+    row.guild_avatar === member.guildAvatar &&
+    row.bot === (member.bot ? 1 : 0) &&
+    row.pending === (member.pending ? 1 : 0)
+  );
 }
 
 export type GuildDirectory = ReturnType<typeof createGuildDirectory>;

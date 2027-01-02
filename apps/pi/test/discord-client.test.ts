@@ -1,4 +1,4 @@
-import { GatewayIntentBits } from "discord.js";
+import { GatewayIntentBits, Partials } from "discord.js";
 import { describe, expect, it } from "vitest";
 import { discordClientOptions, discordIntentList, GUILD_MEMBER_CACHE_LIMIT, intentAttempts, isDisallowedIntent, loginDiscordClient } from "../src/bot/discord-client.js";
 import { listVoiceChannelMembers, voiceMemberIsBot } from "../src/bot/voice-members.js";
@@ -11,6 +11,8 @@ describe("discord client options", () => {
       expect.arrayContaining([GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildVoiceStates, GatewayIntentBits.MessageContent]),
     );
     const options = discordClientOptions({ messageContent: true, guildMembers: true });
+    expect(options.partials).toEqual(expect.arrayContaining([Partials.Channel, Partials.GuildMember, Partials.User]));
+    expect(options.partials).toHaveLength(3);
     expect(options.makeCache).toEqual(expect.any(Function));
     expect(GUILD_MEMBER_CACHE_LIMIT).toBe(50);
     expect(options.sweepers?.guildMembers).toEqual(expect.objectContaining({ interval: 300 }));
