@@ -7,6 +7,7 @@ import { Pagination } from "../components/Pagination";
 import { StateMessage } from "../components/ui";
 import { useGet } from "../lib/api";
 import { isGuildId } from "../lib/app-route";
+import { SERVER_INSTALLATION_ENABLED } from "../lib/features";
 import {
   corporationCountLabel,
   filterCorporations,
@@ -72,9 +73,13 @@ export function Companies() {
   if (!guild.botInstalled) {
     return (
       <section className="narrow">
-        <StateMessage title={`${guild.name} does not have CorpBot yet.`}>
-          Install it, then refresh this page. Existing records are kept if it was here before.
-        </StateMessage>
+        {SERVER_INSTALLATION_ENABLED ? (
+          <StateMessage title={`${guild.name} does not have CorpBot yet.`}>
+            Install it, then refresh this page. Existing records are kept if it was here before.
+          </StateMessage>
+        ) : (
+          <StateMessage title={`${guild.name} is unavailable.`}>CorpBot isn't available on this server.</StateMessage>
+        )}
       </section>
     );
   }
