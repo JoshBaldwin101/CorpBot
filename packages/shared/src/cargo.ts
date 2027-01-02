@@ -694,14 +694,19 @@ export function attendanceCoverageFromStored(
   };
 }
 
+function negligibleUnknownWithKnownAbsence(absentMs: number, unknownMs: number, activeMs: number): boolean {
+  return absentMs > 0 && unknownMs < 500 && unknownMs < activeMs * 0.005;
+}
+
 function channelNeedsAttendanceVerification(
   presentMsValue: number,
   absentMs: number,
   unknownMs: number,
   observedPresent: boolean | undefined,
+  activeMs: number,
 ): boolean {
   if (presentMsValue > 0 || observedPresent === true) return false;
-  if (unknownMs > 0) return true;
+  if (unknownMs > 0) return !negligibleUnknownWithKnownAbsence(absentMs, unknownMs, activeMs);
   if (absentMs > 0) return false;
   return true;
 }
@@ -710,8 +715,20 @@ function channelNeedsAttendanceVerification(
 export function attendanceVerificationRequired(coverage: AttendanceCoverage | null): boolean {
   if (!coverage) return true;
   return (
-    channelNeedsAttendanceVerification(coverage.voicePresentMs, coverage.voiceAbsentMs, coverage.voiceUnknownMs, coverage.voiceObserved) ||
-    channelNeedsAttendanceVerification(coverage.streamPresentMs, coverage.streamAbsentMs, coverage.streamUnknownMs, coverage.streamObserved)
+    channelNeedsAttendanceVerification(
+      coverage.voicePresentMs,
+      coverage.voiceAbsentMs,
+      coverage.voiceUnknownMs,
+      coverage.voiceObserved,
+      coverage.activeMs,
+    ) ||
+    channelNeedsAttendanceVerification(
+      coverage.streamPresentMs,
+      coverage.streamAbsentMs,
+      coverage.streamUnknownMs,
+      coverage.streamObserved,
+      coverage.activeMs,
+    )
   );
 }
 
